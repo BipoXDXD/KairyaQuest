@@ -48,7 +48,11 @@ def test_campo_extra_vira_400_com_code(client: TestClient, corpo: Any) -> None:
     "corpo", [{"locale": "fr"}, {"locale": None}, {}, [], "en", None]
 )
 def test_sem_campo_extra_continua_422_nativo(client: TestClient, corpo: Any) -> None:
-    resposta = client.patch("/api/me", json=corpo)
+    # HTTPX omite o media type com json=None; ainda estamos testando o
+    # contrato JSON da rota, nao a recusa 415 do transporte sem cabecalho.
+    resposta = client.patch(
+        "/api/me", json=corpo, headers={"Content-Type": "application/json"}
+    )
     assert resposta.status_code == 422
     assert "code" not in resposta.json()
 

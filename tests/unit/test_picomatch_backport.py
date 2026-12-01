@@ -21,6 +21,15 @@ _SPEC.loader.exec_module(gate)
 VERSION = "0.76.2"
 
 
+def _ambiente_git_isolado() -> dict[str, str]:
+    """Git das fixtures nao pode herdar o repositorio/indice de um hook."""
+    return {
+        chave: valor
+        for chave, valor in os.environ.items()
+        if not chave.startswith("GIT_")
+    } | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def advisory(
     identifier: str = "CVE-2026-112366",
     package: str = gate.PACKAGE,
@@ -155,7 +164,10 @@ class BackportNpm(unittest.TestCase):
 
 class IndiceGit(unittest.TestCase):
     def test_indice_aceita_conteudo_staged_e_recusa_divergencia(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.dict(os.environ, _ambiente_git_isolado(), clear=True),
+        ):
             root = Path(temp)
             subprocess.run(["git", "init", "--quiet", str(root)], check=True)
             target = root / "arquivo.json"
@@ -173,7 +185,10 @@ class IndiceGit(unittest.TestCase):
 
 class IdentidadeLocalECI(unittest.TestCase):
     def test_diferenca_do_indice_e_permitida_so_no_hook_local(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.dict(os.environ, _ambiente_git_isolado(), clear=True),
+        ):
             root = Path(temp)
             subprocess.run(["git", "init", "--quiet", str(root)], check=True)
 
