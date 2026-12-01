@@ -319,8 +319,11 @@ test('(3) a Kairya propoe reagendar, a pessoa confirma e o quadro mostra o prazo
 
   await proposta
     .getByRole('button', { name: `Confirmar o reagendamento: ${criada.instructions}` })
-    .click()
+    .focus()
+  await page.keyboard.press('Enter')
   await expect(proposta.getByTestId('proposal-rescheduled')).toHaveText('Prazo reagendado')
+  await expect(proposta.getByTestId('proposal-rescheduled')).toBeFocused()
+  await expect(proposta.getByRole('status')).toBeEmpty()
 
   // O quadro recarregou sozinho: o cartao da missao tem o prazo novo e o elo.
   const cartao = cartaoDa(page, criada)
@@ -350,6 +353,81 @@ test('(3) a Kairya propoe reagendar, a pessoa confirma e o quadro mostra o prazo
   await expect(cartao.getByTestId('mission-reschedule-entry')).toHaveText([
     /· Mudança de prioridade · proposto pela Kairya$/,
   ])
+})
+
+test('(4) recusar o reagendamento por teclado persiste a recusa sem alterar prazo ou historico', async ({
+  page,
+  request,
+}) => {
+  const criada = await criarMissao(request, 'Manter o compromisso combinado', daquiADias(20))
+  const antes = await lerMissao(request, criada.id)
+  const novoPrazo = daquiADias(40)
+  await definirRoteiro({
+    blocks: [
+      { text: [`Podemos mover o compromisso (e2e ${EXECUCAO}).`] },
+      {
+        tool_name: 'reschedule_mission',
+        tool_input: {
+          mission_id: criada.id,
+          new_deadline: novoPrazo,
+          reason: 'falta_de_tempo',
+        },
+      },
+    ],
+  })
+  await page.goto('/')
+  await expect(page.getByLabel('Sua mensagem para a Kairya')).toBeEnabled()
+  await page
+    .getByLabel('Sua mensagem para a Kairya')
+    .fill(`Vamos conversar sobre outro prazo (e2e ${EXECUCAO})`)
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+
+  const proposta = page
+    .getByTestId('tutor-reschedule-proposal')
+    .filter({ hasText: criada.instructions })
+  await expect(proposta).toHaveAttribute('data-state', 'proposta')
+  const actionId = await proposta.getAttribute('data-action-id')
+  const respostaPendente = page.waitForResponse(
+    (resposta) =>
+      resposta.request().method() === 'POST' &&
+      new URL(resposta.url()).pathname === `/api/tutoring/actions/${actionId}/reject`,
+  )
+  await proposta
+    .getByRole('button', { name: `Recusar o reagendamento: ${criada.instructions}` })
+    .focus()
+  await page.keyboard.press('Enter')
+  const resposta = await respostaPendente
+  expect(resposta.status()).toBe(200)
+  expect(resposta.request().headers()['content-type']).toBe('application/json')
+  expect(resposta.request().postDataJSON()).toEqual({})
+  await expect(proposta.getByTestId('proposal-rejected')).toHaveText('Proposta recusada')
+  await expect(proposta.getByTestId('proposal-rejected')).toBeFocused()
+  await expect(proposta.getByRole('status')).toBeEmpty()
+  await expect(proposta.getByRole('button')).toHaveCount(0)
+
+  // API e banco reais: a decisão foi gravada, mas o compromisso não mudou.
+  const historico = await request.get('/api/tutoring/messages')
+  expect(historico.status()).toBe(200)
+  const mensagens = (await historico.json()) as {
+    actions: { id: number; kind: string; state: string; mission_id: number | null }[]
+  }[]
+  expect(
+    mensagens.flatMap((mensagem) => mensagem.actions).find((acao) => String(acao.id) === actionId),
+  ).toMatchObject({ kind: 'reschedule_mission', state: 'recusada', mission_id: null })
+  const depois = await lerMissao(request, criada.id)
+  expect(depois).toEqual(antes)
+  const cartao = cartaoDa(page, criada)
+  await expect(cartao.getByTestId('mission-deadline')).toHaveText(naTela(antes.deadline))
+  await expect(cartao.getByTestId('mission-reschedule-history')).toHaveCount(0)
+  expect(await requisicoes()).toHaveLength(1)
+  await semViolacoes(page)
+
+  await page.reload()
+  await expect(proposta).toHaveAttribute('data-state', 'recusada')
+  await expect(proposta.getByTestId('proposal-rejected')).not.toBeFocused()
+  await expect(proposta.getByRole('status')).toBeEmpty()
+  await expect(cartao.getByTestId('mission-deadline')).toHaveText(naTela(antes.deadline))
+  expect(await lerMissao(request, criada.id)).toEqual(antes)
 })
 
 test('prazo com segundos sem editar e recusado sem criar historico', async ({ page, request }) => {

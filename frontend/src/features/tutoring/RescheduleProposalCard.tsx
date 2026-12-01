@@ -1,9 +1,10 @@
-import type { ReactElement } from 'react'
+import { useId, type ReactElement, type RefObject } from 'react'
 import { formatDeadline } from '../../shared/lib/deadline'
 import { RESCHEDULE_REASON_LABELS } from '../../shared/types/mission'
 import { BoardLink, DecisionControls, RecordedFailure } from './DecisionControls'
 import type { ProposalCardProps, RescheduleMissionAction } from './types'
-import { useDecideAction, type DecisionState } from './useDecideAction'
+import type { DecisionState } from './useDecideAction'
+import { useProposalDecisionFeedback } from './useProposalDecisionFeedback'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT } from '../../shared/i18n/useT'
 import { Panel } from '../../shared/ui'
@@ -23,6 +24,8 @@ function Outcome({
   onRefresh,
   boardHref,
   onGoToBoard,
+  outcomeRef,
+  instructionsId,
 }: {
   action: RescheduleMissionAction
   decision: DecisionState
@@ -31,6 +34,8 @@ function Outcome({
   onRefresh: () => void
   boardHref: string
   onGoToBoard?: () => void
+  outcomeRef: RefObject<HTMLParagraphElement | null>
+  instructionsId: string
 }): ReactElement {
   const t = useT()
   switch (action.state) {
@@ -47,7 +52,13 @@ function Outcome({
     case 'executada':
       return (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-          <p data-testid="proposal-rescheduled" className="font-bold text-feedback-success">
+          <p
+            ref={outcomeRef}
+            tabIndex={-1}
+            aria-describedby={instructionsId}
+            data-testid="proposal-rescheduled"
+            className="rounded-ui font-bold text-feedback-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          >
             {t('tutoring.reschedule.done')}
           </p>
           <BoardLink href={boardHref} onGoToBoard={onGoToBoard} />
@@ -55,7 +66,13 @@ function Outcome({
       )
     case 'recusada':
       return (
-        <p data-testid="proposal-rejected" className="mt-3 text-sm text-text-muted">
+        <p
+          ref={outcomeRef}
+          tabIndex={-1}
+          aria-describedby={instructionsId}
+          data-testid="proposal-rejected"
+          className="mt-3 rounded-ui text-sm text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+        >
           {t('tutoring.proposal.rejected')}
         </p>
       )
@@ -89,19 +106,33 @@ export function RescheduleProposalCard({
   onGoToBoard,
 }: ProposalCardProps<RescheduleMissionAction>) {
   const t = useT()
+  const instructionsId = useId()
   const { locale } = useLocale()
   const {
     state: decision,
     confirm,
     reject,
-  } = useDecideAction(action, keys, {
-    changed: onChanged,
-    missionCreated: onMissionCreated,
-  })
+    cardRef,
+    outcomeRef,
+    announcement,
+  } = useProposalDecisionFeedback(
+    action,
+    keys,
+    { changed: onChanged, missionCreated: onMissionCreated },
+    {
+      confirmed: t('tutoring.reschedule.doneAnnouncement', {
+        instructions: action.payload.instructions,
+      }),
+      rejected: t('tutoring.proposal.rejectedAnnouncement', {
+        instructions: action.payload.instructions,
+      }),
+    },
+  )
   const { payload } = action
 
   return (
     <div
+      ref={cardRef}
       data-testid="tutor-reschedule-proposal"
       data-action-id={action.id}
       data-state={action.state}
@@ -109,7 +140,11 @@ export function RescheduleProposalCard({
     >
       <Panel>
         <h3 className="text-sm text-text-primary">{t('tutoring.reschedule.title')}</h3>
-        <p data-testid="reschedule-instructions" className="mt-1 text-sm text-text-primary">
+        <p
+          id={instructionsId}
+          data-testid="reschedule-instructions"
+          className="mt-1 text-sm text-text-primary"
+        >
           {payload.instructions}
         </p>
         <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-sm text-text-primary">
@@ -139,8 +174,13 @@ export function RescheduleProposalCard({
           onRefresh={onRefresh}
           boardHref={boardHref}
           onGoToBoard={onGoToBoard}
+          outcomeRef={outcomeRef}
+          instructionsId={instructionsId}
         />
       </Panel>
+      <p role="status" aria-atomic="true" className="sr-only">
+        {announcement}
+      </p>
     </div>
   )
 }
