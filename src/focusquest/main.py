@@ -54,6 +54,7 @@ from focusquest.core.errors import (
     SemanaEncerradaError,
     SemEvidenciaError,
 )
+from focusquest.core.json_mutacao import exigir_json_na_mutacao
 from focusquest.core.log import configurar_logging
 from focusquest.modules.evaluation.errors import AvaliacaoFalhouError
 from focusquest.modules.evaluation.router import router as evaluation_router
@@ -122,7 +123,11 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
             app_logger.setLevel(nivel_de_antes)
 
 
-app = FastAPI(title="KairyaQuest", lifespan=_ciclo_de_vida)
+app = FastAPI(
+    title="KairyaQuest",
+    lifespan=_ciclo_de_vida,
+    dependencies=[Depends(exigir_json_na_mutacao)],
+)
 app.include_router(missions_router)
 app.include_router(cycle_router)
 app.include_router(progression_router)

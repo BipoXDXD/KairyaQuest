@@ -493,13 +493,13 @@ def test_recusar(cliente_na_sessao: TestClient, session: Session) -> None:
     acao_id = _acao_proposta(session)
     missoes_antes = _missoes(session)
     url = f"/api/tutoring/actions/{acao_id}/reject"
-    primeira = cliente_na_sessao.post(url)
+    primeira = cliente_na_sessao.post(url, json={})
     assert primeira.status_code == 200
     assert primeira.json()["action"]["state"] == "recusada"
     assert primeira.json()["action"]["mission_id"] is None
     _confere_recusa_sem_missao(session, acao_id, missoes_antes)
 
-    reenvio = cliente_na_sessao.post(url)
+    reenvio = cliente_na_sessao.post(url, json={})
     assert reenvio.status_code == 200
     assert reenvio.json() == primeira.json()
     _confere_recusa_sem_missao(session, acao_id, missoes_antes)
@@ -528,7 +528,7 @@ def test_acao_inexistente_responde_404(
     cliente_na_sessao: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO, logger="focusquest")
-    for sufixo, corpo in (("confirm", {"operation_id": "op"}), ("reject", None)):
+    for sufixo, corpo in (("confirm", {"operation_id": "op"}), ("reject", {})):
         url = f"/api/tutoring/actions/999999/{sufixo}"
         resposta = cliente_na_sessao.post(url, json=corpo)
         assert resposta.status_code == 404
@@ -543,7 +543,9 @@ def test_acao_inexistente_responde_404(
 def test_id_de_acao_fora_da_faixa_responde_422(
     cliente_na_sessao: TestClient, acao_id: int
 ) -> None:
-    resposta = cliente_na_sessao.post(f"/api/tutoring/actions/{acao_id}/reject")
+    resposta = cliente_na_sessao.post(
+        f"/api/tutoring/actions/{acao_id}/reject", json={}
+    )
     assert resposta.status_code == 422
 
 

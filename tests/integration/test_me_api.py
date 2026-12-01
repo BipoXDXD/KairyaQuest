@@ -126,7 +126,10 @@ def test_extra_e_valor_invalido_juntos_e_400(client: TestClient) -> None:
 def test_valor_invalido_ou_corpo_nao_objeto_e_422(
     client: TestClient, session: Session, corpo: Any
 ) -> None:
-    resposta = client.patch("/api/me", json=corpo)
+    # Inclui o caso json=None, para o HTTPX nao omitir o contrato JSON.
+    resposta = client.patch(
+        "/api/me", json=corpo, headers={"Content-Type": "application/json"}
+    )
     assert resposta.status_code == 422
     assert _locale_gravado(session) is None
 

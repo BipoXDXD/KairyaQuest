@@ -184,6 +184,18 @@ O recorte inicial pode ser local e de usuário único, explicitamente. Não impr
 
 **A API não autentica sozinha.** Toda rota atende o usuário único (`src/focusquest/core/usuario_unico.py`), e o dono não vem de token nem de cabeçalho. Por isso, quem alcança a porta 8000 da API lê e altera esses dados sem credencial. A senha de acesso fica no proxy do frontend (`auth_basic` em `docker/nginx.conf`), que descarta o `Authorization` ao encaminhar as requisições de `/api/*` e deve ser o único caminho até a API. Enquanto a autenticação por recurso não existir, a API não publica porta no host, não entra em rede pública nem em rede compartilhada com serviços de terceiros, e só fala com o proxy por uma rede interna.
 
+**Mutações exigem JSON, inclusive sem corpo.** POST, PUT, PATCH e DELETE
+exigem `Content-Type: application/json` ou um subtipo `application/*+json`,
+sem diferença de caixa e com parâmetros opcionais. Cabeçalho ausente,
+formulário ou texto recebem `415`, antes de resolver banco ou provedor.
+O corpo continua sob validação da rota; JSON malformado mantém o `422`.
+Para recusar uma proposta ou pedir uma avaliação, envie `{}` com esse
+cabeçalho, como a interface já faz. Essa barreira bloqueia mutações por
+formulários de outra origem que levem a credencial Basic guardada no
+navegador. A API não concede CORS: enviar JSON de outra origem exige um
+preflight que não é autorizado. Não habilite CORS permissivo sem rever esta
+barreira; ela complementa a autenticação no proxy e a autorização do backend.
+
 ## 9. Comando único de qualidade
 
 Crie `make check`: gate completo, reproduzível e não interativo. Execute todo o projeto, não só arquivos alterados. Vale para qualquer branch, inclusive mudanças de documentação.
