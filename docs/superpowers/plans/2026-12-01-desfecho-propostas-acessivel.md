@@ -100,9 +100,20 @@ Após congelar a entrega A, o integrador transferiu explicitamente à frente B a
 - [x] Executar os cenários de navegador do critério 8 e conferir ausência de anúncio duplicado, com o limite de Escape imediato registrado separadamente no handoff e a evidência comparativa revisada. Axe/DOM não comprovam a fala efetiva: revisão manual com leitor de tela, quando disponível, deve registrar ferramenta/resultado ou limite não executado; conferir foco/rolagem e campo no desktop e móvel sem afirmar teclado físico de celular por emulação.
 - [x] Registrar handoff próprio do PR, escopo e resultados reais.
 
+### Correção necessária do CI — dependência transitiva existente
+
+O PR #246 foi aberto no head `c1cb990e976daae923df1712d46a12e173159568`, base `80e4c9c64d1863cf1f362129b38d0f4889c5faff`, árvore `f3fa92dd75eecb73fd04e900466642f3c4876f6e`. Gate completo e hooks normais aprovaram essa revisão; a primeira execução do CI reprovou supply chain em 01/12/2026 por `cross-spawn@7.0.6`, `CVE-2026-137199` / `GHSA-ghv9-86vm-4v8m`. Os resultados e fontes primárias estão no [handoff](../../handoff/2026-12-01-desfecho-propostas-acessivel.md#bloqueio-de-supply-chain-e-correção-transitiva).
+
+O Trivy classificou o achado como CRITICAL; o advisory do mantenedor, como HIGH. O gate exige corrigir achados ativos também em dependências de desenvolvimento, independentemente do sistema local/CI. A correção permanece limitada à atualização compatível da transitiva existente em `frontend/package-lock.json`, sem alterar fontes da feature, dependências declaradas, VEX ou regras do scanner.
+
+- [x] Aplicar e conferir o diff direcionado do lock para `cross-spawn@7.1.2`: somente versão, URL e integridade, com metadata/tarball canônicos verificados, resolução aceita por `eslint → ^7.0.6` e dependências/engines preservados. A release corrige a regressão Windows de batch/PATH/`%~dp0` introduzida em `7.1.0`; não foi executado teste Windows. A instalação real permanece condição da validação seguinte.
+- Condição de publicação: congelar a árvore corrigida e revalidar revisão independente, bootstrap normal, gate completo, hooks normais e CI sobre o novo head e a base atual. As aprovações de `c1cb990` não aprovam a alteração posterior.
+
+Neste checkpoint pré-validação da correção, o PR está **não pronto**, com contribuição de **0** à fila de 20 PRs prontos; merge continua retido para os cinco lotes coordenados de quatro. A correção do gate não amplia os oito critérios da feature nem encerra a limitação funcional Escape ou os limites de validação manual.
+
 ### Condições obrigatórias para publicação
 
-- Executar `make check` completo na árvore integrada e nos recursos isolados autorizados; não rodar API e E2E simultaneamente no mesmo banco. Hooks normais e todos os checks de CI, sem skips, são necessários antes de integrar à `main`. Neste checkpoint documental, a aprovação desses passos finais ainda está pendente; `make check-hooks` exit 0 atesta somente a instalação local.
+- Executar novamente `make check` completo na árvore corrigida e nos recursos isolados autorizados; não rodar API e E2E simultaneamente no mesmo banco. Hooks normais e todos os checks de CI, sem skips, são necessários antes de integrar à `main`. Gate/hooks já aprovados em `c1cb990` permanecem como evidência histórica; a aprovação do novo head/árvore ainda está pendente. `make check-hooks` exit 0 atesta somente a instalação local.
 - Revisão independente de UX, origem local, regressões e segurança sobre HEAD/base atuais; mudanças posteriores invalidam a evidência correspondente. Referenciar #208 sem fechá-la; manter a frente 130 separada. Commit/push/merge seguem as autorizações vigentes e proteções reais; nenhum deploy ou gasto decorre deste plano.
 
 A execução autorizada integrou as três entregas. Os quatro desfechos reproduziram RED no navegador contra os cartões da base; o GREEN focado aprovou 76 casos, com o alcance de Escape e os limites de inspeção descritos no handoff. As condições de publicação acima são verificadas sobre a árvore final, com evidências vinculadas ao head/base no PR e no registro de execução; resultados de uma etapa não aprovam outra. A orientação posterior de integração exige a fila coordenada de 20 PRs prontos e lotes de quatro; não há merge isolado.
