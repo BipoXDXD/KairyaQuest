@@ -36,7 +36,12 @@ interface Mensagem {
   reply_to_id: number | null
   error_code: string | null
   fallback_model: string | null
-  actions: { id: number; state: string; payload: { instructions: string } }[]
+  actions: {
+    id: number
+    state: string
+    mission_id: number | null
+    payload: { instructions: string }
+  }[]
 }
 
 /** Uma proposta valida para o `MissionCreate`, com prazo uma semana adiante. */
@@ -124,8 +129,23 @@ test('(a) perguntar, ver o texto chegar, confirmar e ver a missao no quadro', as
   expect(recebidas).toHaveLength(1)
   expect(recebidas[0]?.api_key).toBe('e2e-chave-ficticia')
 
-  await cartao.getByRole('button', { name: `Confirmar a proposta: ${pedido.instructions}` }).click()
+  await cartao.getByRole('button', { name: `Confirmar a proposta: ${pedido.instructions}` }).focus()
+  await page.keyboard.press('Enter')
   await expect(cartao.getByTestId('proposal-created')).toHaveText('Missão criada')
+  await expect(cartao.getByTestId('proposal-created')).toBeFocused()
+  await expect(cartao.getByRole('status')).toBeEmpty()
+
+  const acao = (await conversa(page))
+    .flatMap((mensagem) => mensagem.actions)
+    .find((item) => item.payload.instructions === pedido.instructions)
+  expect(acao).toMatchObject({ state: 'executada', mission_id: expect.any(Number) })
+  const missoes = (await (await page.request.get(`${API_URL}/api/missions`)).json()) as {
+    id: number
+    instructions: string
+  }[]
+  expect(missoes.filter((missao) => missao.instructions === pedido.instructions)).toEqual([
+    expect.objectContaining({ id: acao?.mission_id }),
+  ])
 
   // O quadro recarregou sozinho, pela pagina, e mostra a missao nova.
   await expect(
@@ -143,9 +163,22 @@ test('(b) recusar uma proposta: o cartao fica marcado e nenhuma missao nasce', a
 
   await perguntar(page, `Me propõe uma leitura (e2e ${EXECUCAO})`)
   const cartao = page.getByTestId('tutor-proposal').filter({ hasText: pedido.instructions })
-  await cartao.getByRole('button', { name: `Recusar a proposta: ${pedido.instructions}` }).click()
+  await cartao.getByRole('button', { name: `Recusar a proposta: ${pedido.instructions}` }).focus()
+  const actionId = await cartao.getAttribute('data-action-id')
+  const recusada = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === `/api/tutoring/actions/${actionId}/reject`,
+  )
+  await page.keyboard.press('Enter')
+  const resposta = await recusada
+  expect(resposta.status()).toBe(200)
+  expect(resposta.request().headers()['content-type']).toBe('application/json')
+  expect(resposta.request().postDataJSON()).toEqual({})
 
   await expect(cartao.getByTestId('proposal-rejected')).toHaveText('Proposta recusada')
+  await expect(cartao.getByTestId('proposal-rejected')).toBeFocused()
+  await expect(cartao.getByRole('status')).toBeEmpty()
   await expect(cartao.getByRole('button')).toHaveCount(0)
 
   // O servidor gravou `recusada`, e nao criou missao.
@@ -708,6 +741,8 @@ for (const decision of ['executada', 'recusada', 'falhou'] as const) {
     await expect(page.getByLabel('Sua mensagem para a Kairya')).toHaveValue(
       'Rascunho após a decisão',
     )
+    await expect(page.getByLabel('Sua mensagem para a Kairya')).toBeFocused()
+    await expect(card.getByRole('status')).toBeEmpty()
     await expect(
       card.getByTestId(
         decision === 'executada'

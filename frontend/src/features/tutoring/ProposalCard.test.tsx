@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { translate } from '../../shared/i18n/catalog'
 import { en } from '../../shared/i18n/messages/en'
 import { formatDeadline } from '../../shared/lib/deadline'
@@ -9,6 +9,8 @@ import { routeFetch, type Route } from '../../test/fetchRoutes'
 import { ProposalCard } from './ProposalCard'
 import type { ActionRead } from './types'
 import { useActionKeys } from './useActionKeys'
+import { useLocale } from '../../shared/i18n/useLocale'
+import { jsonBody, requestsTo } from '../../test/fetchRoutes'
 
 const CONFIRM = 'POST /api/tutoring/actions/5/confirm'
 const REJECT = 'POST /api/tutoring/actions/5/reject'
@@ -388,5 +390,262 @@ describe('ProposalCard em ingles', () => {
     expect(screen.getByTestId('tutor-proposal-unknown')).toHaveTextContent(
       en['tutoring.proposal.unknown'],
     )
+  })
+})
+
+function FeedbackHarness({ shown = true }: { shown?: boolean }) {
+  const { locale, setLocale } = useLocale()
+  return (
+    <>
+      <textarea aria-label="Rascunho da Kairya" />
+      <button onClick={() => void setLocale(locale === 'pt-BR' ? 'en' : 'pt-BR')}>
+        Trocar idioma
+      </button>
+      <div hidden={!shown}>
+        <Harness initial={proposta} />
+      </div>
+    </>
+  )
+}
+
+const feedbackLocales = [
+  {
+    locale: 'pt-BR',
+    created: 'Missão criada',
+    rejected: 'Proposta recusada',
+    createdAnnouncement: `Missão criada: ${INSTRUCTIONS}`,
+    rejectedAnnouncement: `Proposta recusada: ${INSTRUCTIONS}`,
+  },
+  {
+    locale: 'en',
+    created: 'Mission created',
+    rejected: 'Proposal declined',
+    createdAnnouncement: `Mission created: ${INSTRUCTIONS}`,
+    rejectedAnnouncement: `Proposal declined: ${INSTRUCTIONS}`,
+  },
+] as const
+
+describe.each(feedbackLocales)('desfecho local em $locale', (texts) => {
+  it.each(['confirm', 'reject'] as const)(
+    '%s devolve foco ao resultado pronto, com descrição e sem anúncio duplicado',
+    async (decision) => {
+      const confirmed = decision === 'confirm'
+      const updated = confirmed ? executada : { ...proposta, state: 'recusada' }
+      routeFetch({
+        [confirmed ? CONFIRM : REJECT]: () => Response.json({ action: updated }),
+      })
+      renderWithI18n(<Harness initial={proposta} />, { locale: texts.locale, strict: true })
+      const button = confirmed ? confirmButton() : rejectButton()
+      button.focus()
+      fireEvent.click(button)
+
+      const result = await screen.findByTestId(confirmed ? 'proposal-created' : 'proposal-rejected')
+      expect(result).toHaveFocus()
+      expect(result).toHaveTextContent(confirmed ? texts.created : texts.rejected)
+      expect(result).toHaveAttribute('tabindex', '-1')
+      expect(result).toHaveAccessibleDescription(INSTRUCTIONS)
+      expect(result).not.toHaveAttribute('role')
+      expect(within(card()).getByRole('status')).toBeEmptyDOMElement()
+    },
+  )
+
+  it.each(['confirm', 'reject'] as const)(
+    '%s preserva foco e rascunho movidos, anunciando uma vez no idioma do consumo',
+    async (decision) => {
+      const confirmed = decision === 'confirm'
+      let finish!: (response: Response) => void
+      const held = new Promise<Response>((resolve) => {
+        finish = resolve
+      })
+      routeFetch({
+        [confirmed ? CONFIRM : REJECT]: () => held,
+        'PATCH /api/me': () => Response.json({ locale: texts.locale === 'pt-BR' ? 'en' : 'pt-BR' }),
+      })
+      const view = renderWithI18n(<FeedbackHarness />, { locale: texts.locale, strict: true })
+      const button = confirmed ? confirmButton() : rejectButton()
+      button.focus()
+      fireEvent.click(button)
+      const field = screen.getByRole('textbox')
+      field.focus()
+      fireEvent.change(field, { target: { value: 'Minha pergunta continua aqui' } })
+
+      await act(async () => {
+        finish(
+          Response.json({ action: confirmed ? executada : { ...proposta, state: 'recusada' } }),
+        )
+      })
+      const result = await screen.findByTestId(confirmed ? 'proposal-created' : 'proposal-rejected')
+      const status = within(card()).getByRole('status')
+      const announcement = confirmed ? texts.createdAnnouncement : texts.rejectedAnnouncement
+      expect(field).toHaveFocus()
+      expect(field).toHaveValue('Minha pergunta continua aqui')
+      expect(result).not.toHaveFocus()
+      expect(status).toHaveTextContent(announcement)
+      expect(screen.getAllByRole('status')).toHaveLength(1)
+
+      view.rerender(<FeedbackHarness />)
+      fireEvent.click(screen.getByRole('button', { name: 'Trocar idioma' }))
+      await screen.findByText(
+        confirmed
+          ? texts.locale === 'pt-BR'
+            ? 'Mission created'
+            : 'Missão criada'
+          : texts.locale === 'pt-BR'
+            ? 'Proposal declined'
+            : 'Proposta recusada',
+        { exact: true },
+      )
+      expect(status).toHaveTextContent(announcement)
+      expect(field).toHaveFocus()
+    },
+  )
+
+  it.each(['executada', 'recusada'] as const)(
+    'histórico %s e remontagem não focam nem anunciam desfecho',
+    (state) => {
+      const initial: ActionRead = { ...proposta, state }
+      const view = renderWithI18n(<Harness initial={initial} />, { locale: texts.locale })
+      const result = screen.getByTestId(
+        state === 'executada' ? 'proposal-created' : 'proposal-rejected',
+      )
+      expect(result).not.toHaveFocus()
+      expect(within(card()).getByRole('status')).toBeEmptyDOMElement()
+      view.unmount()
+      renderWithI18n(<Harness initial={initial} />, { locale: texts.locale, strict: true })
+      expect(screen.getByTestId(result.dataset.testid!)).not.toHaveFocus()
+      expect(within(card()).getByRole('status')).toBeEmptyDOMElement()
+    },
+  )
+})
+
+describe('origem e descarte do desfecho de criação', () => {
+  function holdConfirmation() {
+    let finish!: (response: Response) => void
+    const response = new Promise<Response>((resolve) => {
+      finish = resolve
+    })
+    const fetchMock = routeFetch({ [CONFIRM]: () => response })
+    return { fetchMock, finish: () => finish(Response.json({ action: executada })) }
+  }
+
+  it('o blur do botão desabilitado não perde a origem da decisão', async () => {
+    const held = holdConfirmation()
+    renderWithI18n(<FeedbackHarness />)
+    const button = confirmButton()
+    button.focus()
+    fireEvent.click(button)
+    // Neste jsdom, blur() no botão já disabled não move activeElement.
+    // Simula a perda de foco do navegador, sem passar por outro controle.
+    document.body.tabIndex = -1
+    document.body.focus()
+    document.body.removeAttribute('tabindex')
+    expect(document.body).toHaveFocus()
+
+    await act(async () => held.finish())
+    expect(await screen.findByTestId('proposal-created')).toHaveFocus()
+    expect(within(card()).getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('navegar e depois deixar o foco no body não autoriza roubar foco de volta', async () => {
+    const held = holdConfirmation()
+    renderWithI18n(<FeedbackHarness />)
+    confirmButton().focus()
+    fireEvent.click(confirmButton())
+    const field = screen.getByRole('textbox')
+    field.focus()
+    field.blur()
+
+    await act(async () => held.finish())
+    expect(await screen.findByTestId('proposal-created')).not.toHaveFocus()
+    expect(document.body).toHaveFocus()
+    expect(within(card()).getByRole('status')).toHaveTextContent(`Missão criada: ${INSTRUCTIONS}`)
+  })
+
+  it.each([false, true])(
+    'ocultar durante a espera descarta o evento, inclusive ao reabrir antes da resposta: %s',
+    async (reopenBeforeResponse) => {
+      const held = holdConfirmation()
+      const view = renderWithI18n(<FeedbackHarness />)
+      confirmButton().focus()
+      fireEvent.click(confirmButton())
+      await act(async () => view.rerender(<FeedbackHarness shown={false} />))
+      if (reopenBeforeResponse) {
+        view.rerender(<FeedbackHarness />)
+      }
+      await act(async () => held.finish())
+      view.rerender(<FeedbackHarness />)
+
+      expect(screen.getByTestId('proposal-created')).not.toHaveFocus()
+      expect(within(card()).getByRole('status')).toBeEmptyDOMElement()
+    },
+  )
+
+  it('desmontar enquanto aguarda não transfere o evento para a remontagem histórica', async () => {
+    const held = holdConfirmation()
+    const view = renderWithI18n(<FeedbackHarness />)
+    confirmButton().focus()
+    fireEvent.click(confirmButton())
+    view.unmount()
+    renderWithI18n(<Harness initial={executada} />)
+    await act(async () => held.finish())
+
+    expect(screen.getByTestId('proposal-created')).not.toHaveFocus()
+    expect(within(card()).getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it.each(['confirm', 'reject'] as const)(
+    'o segundo clique cruzado não troca a tentativa %s já aceita nem sua origem',
+    async (first) => {
+      const confirmed = first === 'confirm'
+      let finish!: (response: Response) => void
+      const held = new Promise<Response>((resolve) => {
+        finish = resolve
+      })
+      const fetchMock = routeFetch({ [confirmed ? CONFIRM : REJECT]: () => held })
+      renderWithI18n(<Harness initial={proposta} />)
+      const start = confirmed ? confirmButton() : rejectButton()
+      const ignored = confirmed ? rejectButton() : confirmButton()
+      act(() => {
+        start.focus()
+        start.click()
+        ignored.focus()
+        ignored.click()
+      })
+      await act(async () => {
+        finish(
+          Response.json({ action: confirmed ? executada : { ...proposta, state: 'recusada' } }),
+        )
+      })
+
+      const result = await screen.findByTestId(confirmed ? 'proposal-created' : 'proposal-rejected')
+      expect(result).not.toHaveFocus()
+      expect(within(card()).getByRole('status')).toHaveTextContent(
+        `${confirmed ? 'Missão criada' : 'Proposta recusada'}: ${INSTRUCTIONS}`,
+      )
+      expect(requestsTo(fetchMock, confirmed ? CONFIRM : REJECT)).toHaveLength(1)
+      expect(requestsTo(fetchMock, confirmed ? REJECT : CONFIRM)).toHaveLength(0)
+    },
+  )
+
+  it('falha não anuncia sucesso, e retry preserva a chave e a origem nova', async () => {
+    const fetchMock = routeFetch({
+      [CONFIRM]: (_init, call) =>
+        call === 1
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Response.json({ action: executada }),
+    })
+    renderWithI18n(<Harness initial={proposta} />)
+    confirmButton().focus()
+    fireEvent.click(confirmButton())
+    await screen.findByRole('alert')
+    expect(within(card()).getByRole('status')).toBeEmptyDOMElement()
+    confirmButton().focus()
+    fireEvent.click(confirmButton())
+
+    expect(await screen.findByTestId('proposal-created')).toHaveFocus()
+    const bodies = requestsTo(fetchMock, CONFIRM).map(jsonBody)
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toEqual(bodies[0])
+    expect(within(card()).getByRole('status')).toBeEmptyDOMElement()
   })
 })
