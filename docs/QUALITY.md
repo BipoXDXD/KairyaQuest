@@ -147,9 +147,15 @@ Se o exemplo não tiver `FOCUSQUEST_TEST_DATABASE_URL`, ou o banco dele não ter
 `_test`, o script recusa. O banco nasce sozinho no primeiro uso. Os hooks já
 valem (moram no `.git` comum, com o Python do `.hooks-venv`): **não rode
 `pre-commit install` no worktree novo**, nem `scripts/instalar-hooks.sh` — ele
-é por clone, não por worktree. **Não rode `make db-up` fora do principal**: o
-PostgreSQL é um só, e o compose chamado de outro diretório **recria** o
-container (seção 6). O nome `push` é **reservado** (o banco dele seria o
+é por clone, não por worktree. **`make db-up` e `make db-down` só operam no
+checkout principal**: o PostgreSQL é um só, e o Compose de outro worktree
+poderia recriar ou derrubar o container compartilhado (seção 6). Os dois
+alvos chamam `scripts/check-db-worktree.sh` antes de qualquer chamada Docker,
+inclusive a consulta da arquitetura do daemon. A guarda recusa linked
+worktrees e falhas de descoberta Git com erro útil; não usa o nome da branch
+nem exige `.git` como diretório. Um checkout principal com `--separate-git-dir`
+continua permitido. Ela só verifica identidade: não inicia nem encerra banco.
+O nome `push` é **reservado** (o banco dele seria o
 `focusquest_push_test`, o do gate do push do principal), e o script recusa um
 nome cujo banco, ou banco do push, já seja usado por um worktree registrado
 (`docs/HANDOFF.md`, decisão F12).
@@ -185,8 +191,8 @@ sobrescrever: o worktree fica criado, mas o bootstrap não roda.
 | `make check-secrets` | Instala o Gitleaks (idempotente) e varre o repositório inteiro em busca de segredos, com `--config .gitleaks.toml`. |
 | `make check-wheel` | `scripts/check-wheel.sh`: constrói o wheel (`uv build --wheel`, num diretório temporário) e `scripts/check_wheel.py` reprova se faltar nele, ou estiver vazio, algum `.md` de `src/**/prompts/` do checkout (lista derivada dos arquivos, não fixa; a conferência tem teste unitário com wheel falso no `check-api`). A imagem da API instala o wheel, e o pacote lê os `.md` por `importlib.resources`: um `.md` fora do build passaria nos testes (que rodam do checkout) e só quebraria no primeiro turno em produção. Fica fora do `check-api` porque o `uv build` baixa o backend de build (hatchling). |
 | `make format` | **Modifica** arquivos: aplica o Prettier (`prettier --write`) no frontend. Nunca é chamado por `check` nem por qualquer hook — é a única forma de o gate alterar arquivos **versionados**, e é manual. |
-| `make db-up` | `docker compose up -d --wait postgres`: sobe o PostgreSQL do `compose.yaml` e só devolve o controle com o healthcheck aprovado. |
-| `make db-down` | `docker compose down`: derruba o container **preservando** o volume (não usa `-v`). |
+| `make db-up` | Verifica o checkout principal antes de Docker; depois o wrapper escolhe a arquitetura nativa e executa `docker compose up -d --wait postgres`. Só devolve o controle com o healthcheck aprovado. |
+| `make db-down` | Verifica o checkout principal antes de executar `docker compose down`: derruba o container **preservando** o volume (não usa `-v`). |
 | `make migrate` | `uv run alembic upgrade head` no banco de **desenvolvimento**. |
 | `make migrate-test` | `uv run alembic -x test=true upgrade head` no banco de **teste** — só migra, não apaga. |
 | `make reset-test-db` | **Novo no Incremento B.** DESTRUTIVO: `PYTHONPATH=tests uv run python -m integration.banco_de_teste` (**desde a Frente 0, cria o banco de teste se ele não existir**; depois apaga e recria o schema `public` dele, tudo atrás da mesma guarda de `tests/integration/conftest.py`) e em seguida `uv run alembic -x test=true upgrade head`. Pré-requisito do `check-e2e` (seção 4). |
@@ -1059,16 +1065,20 @@ Sem eufemismo:
     que outra ferramenta tenha criado no worktree recém-nascido entre a
     criação e a falha do bootstrap — só não rastreados e alterações
     bloqueiam a remoção.
-- **`make db-up` fora do worktree principal recria o container do
-  PostgreSQL.** O `compose.yaml` monta `./scripts/init-test-db.sql` por
+- **Compose direto em outro worktree pode recriar o PostgreSQL
+  compartilhado.** O `compose.yaml` monta `./scripts/init-test-db.sql` por
   caminho relativo; chamado de outro worktree, o bind aponta para outro
   caminho, e o compose trata isso como mudança de configuração. Medido na
   Frente 0 com `docker compose up -d --wait --dry-run postgres` a partir de
   um worktree: `Container focusquest-postgres-1 Recreate`. Recriar o
   container derruba as conexões de todo gate em andamento, em qualquer
   worktree. Por isso o `scripts/novo-worktree.sh` não roda `make db-up`, e o
-  PostgreSQL se sobe pelo principal. Consertar exigiria mudar o `compose.yaml`
-  (pendência aberta no `docs/HANDOFF.md`).
+  PostgreSQL se sobe pelo principal. Os alvos `make db-up` e `make db-down`
+  agora recusam linked worktrees antes de qualquer chamada Docker, com a
+  guarda específica de `scripts/check-db-worktree.sh`. Ela previne esses
+  atalhos usuais; não altera o Compose nem isola uma chamada direta a Docker.
+  Corrigir o bind relativo continua sendo uma mudança separada no
+  `compose.yaml` (pendência aberta no `docs/HANDOFF.md`).
 - **Sob o `pre-commit`, um push multi-ref valida só uma das refs.** O
   framework `pre-commit` consome toda a entrada padrão antes de chamar os
   hooks e repassa o que decidiu em variáveis de ambiente; em
