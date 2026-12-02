@@ -1,6 +1,6 @@
 """Le o stream do provedor com um teto de tempo TOTAL, medido de parede.
 
-Serve o chat da tutoria (`transmitir`) e a avaliacao (`ProvedorAnthropic.avaliar`,
+Serve o chat da tutoria (`transmitir`) e a avaliacao (`ProvedorGroq.avaliar`,
 que consome um stream por dentro): o mesmo leitor, o mesmo gauge, o mesmo teto.
 
 O timeout do SDK e por LEITURA (a espera entre dois chunks): um provedor que

@@ -1,12 +1,5 @@
 """Camada 3 da conversa com DUAS ferramentas (pendencia 109): o cenario do
-reagendamento pelo `ProvedorAnthropic.responder` de producao, que oferece
-`create_mission` e `reschedule_mission`.
-
-A chamada real (`camada3_do_reagendamento.main`) mede que o modelo escolhe
-`reschedule_mission` com uma entrada que o `RescheduleProposal` aceita, e
-compara a sequencia de tipos com a referencia da conversa
-(`camada3.REFERENCIA`); estes testes provam o mesmo caminho contra o falso.
-"""
+reagendamento pelo `ProvedorGroq.responder` de producao."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -22,7 +15,7 @@ from integration.espiao import provedor_espionado
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
     Texto,
 )
 
@@ -37,34 +30,28 @@ def _proposta_valida() -> dict[str, object]:
     }
 
 
-def _capturar(falso: ServidorAnthropicFalso) -> tuple[list[str], list[Proposta]]:
+def _capturar(falso: ServidorGroqFalso) -> tuple[list[str], list[Proposta]]:
     provedor, espiao = provedor_espionado(
-        chave="sk-ant-teste",
-        base_url=falso.url,
-        modelo="claude-opus-5",
+        chave="gsk-teste",
+        endpoint=falso.endpoint,
         max_tokens=256,
         timeout_segundos=TIMEOUT_FOLGADO,
-        fallback=True,
-        esforco="low",
-        esforco_da_avaliacao="medium",
     )
     return camada3_do_reagendamento.capturar(provedor, espiao, agora=AGORA)
 
 
 def test_o_contexto_mostra_a_missao_avulsa_pendente_pelo_id(
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
 ) -> None:
-    """Sem a missao no contexto, o pedido "adie a missao #N" nao teria o que
-    reagendar, e a chamada real mediria outra coisa."""
     falso.roteiro = Roteiro(blocos=(Texto(("Certo.",)),))
     _capturar(falso)
     corpo = falso.recebidas[-1].corpo
     pendentes = falso.recebidas[-1].dados_do_contexto["pending_missions"]
     assert [m["id"] for m in pendentes] == [camada3_do_reagendamento.ID_DA_MISSAO]
     assert (
-        f"#{camada3_do_reagendamento.ID_DA_MISSAO}" in (corpo["messages"][0]["content"])
+        f"#{camada3_do_reagendamento.ID_DA_MISSAO}" in (corpo["messages"][1]["content"])
     )
-    assert [t["name"] for t in corpo["tools"]] == [
+    assert [t["function"]["name"] for t in corpo["tools"]] == [
         TipoDeAcao.CRIAR_MISSAO.value,
         TipoDeAcao.REAGENDAR_MISSAO.value,
     ]
@@ -72,7 +59,7 @@ def test_o_contexto_mostra_a_missao_avulsa_pendente_pelo_id(
 
 
 def test_o_falso_do_reagendamento_emite_a_sequencia_da_api_real(
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
 ) -> None:
     falso.roteiro = Roteiro(
         blocos=(
@@ -113,7 +100,6 @@ def test_o_falso_do_reagendamento_emite_a_sequencia_da_api_real(
 def test_o_veredito_do_reagendamento(
     propostas: list[Proposta], esperado: str | None
 ) -> None:
-    """O que a chamada real exige para dizer "aprovado"."""
     problema = camada3_do_reagendamento.problema_da_proposta(
         propostas, agora=AGORA - timedelta(days=1)
     )

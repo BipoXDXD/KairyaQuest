@@ -79,7 +79,10 @@ def test_aponta_focusquest_database_url_para_o_banco_de_teste() -> None:
     variavel do FILHO passou a ser a de teste, nao qual banco esta configurado
     nesta maquina.
     """
-    resultado = _rodar(["printenv", "FOCUSQUEST_DATABASE_URL"], {})
+    resultado = _rodar(
+        ["printenv", "FOCUSQUEST_DATABASE_URL"],
+        {"FOCUSQUEST_E2E_GROQ_URL": FALSO_LOCAL},
+    )
 
     assert resultado.returncode == 0, resultado.stderr
     assert resultado.stdout.strip() == ConfiguracaoDeTeste().test_database_url
@@ -91,27 +94,26 @@ FALSO_LOCAL = "http://127.0.0.1:8150"
 @pytest.mark.parametrize(
     "url",
     [
-        "https://api.anthropic.com",
-        "https://api.anthropic.com.",
+        "",
+        "https://api.groq.com",
+        "https://api.groq.com.",
         "http://127.0.0.1.nip.io:8150",
         # O host de uma URL com credencial e o que vem DEPOIS do `@`.
-        "http://127.0.0.1@api.anthropic.com",
+        "http://127.0.0.1@api.groq.com",
         "http://192.168.0.10:8150",
     ],
 )
 def test_recusa_provedor_fora_do_loopback(url: str) -> None:
     """A guarda diz NAO, e a API do E2E nem sobe.
 
-    E uma lista de PERMISSAO (loopback), e nao a recusa de um nome. A chave
-    real mora no Keychain do macOS, nunca no .env (D-a); a guarda protege
-    contra uma chave posta no ambiente ou no .env por engano, e contra o
-    `pre-push`, que exporta toda FOCUSQUEST_* do .env para o worktree do
-    gate: com qualquer endereco de fora da maquina -- nao so o da Anthropic --
-    essa chave e o gasto iriam para longe do teste.
+    E uma lista de PERMISSAO (loopback), e nao a recusa de um nome. Mesmo com
+    uma chave real posta no ambiente ou no `.env` por engano (ou exportada pelo
+    `pre-push`), a API do E2E nao pode falar com nenhum endereco fora da
+    maquina local.
     """
     resultado = _rodar(
         ["sh", "-c", "echo A GUARDA DEIXOU PASSAR"],
-        {"FOCUSQUEST_ANTHROPIC_BASE_URL": url},
+        {"FOCUSQUEST_E2E_GROQ_URL": url},
     )
 
     assert resultado.returncode != 0
@@ -120,18 +122,9 @@ def test_recusa_provedor_fora_do_loopback(url: str) -> None:
     assert "A GUARDA DEIXOU PASSAR" not in resultado.stdout
 
 
-def test_sem_o_endereco_do_falso_cai_no_padrao_e_e_recusado() -> None:
-    """Sem `FOCUSQUEST_ANTHROPIC_BASE_URL` no ambiente, vale o .env ou o padrao
-    do `Settings` -- `https://api.anthropic.com` -- e a guarda recusa.
-
-    PREMISSA: o `.env` local nao aponta a base URL para loopback (o
-    `.env.example` traz `https://api.anthropic.com`, e no CI nao ha `.env`).
-    Um `.env` com `FOCUSQUEST_ANTHROPIC_BASE_URL=http://127.0.0.1:...` faria
-    este teste reprovar -- e ai e o `.env` que esta fora do combinado.
-    """
-    ambiente = {
-        k: v for k, v in os.environ.items() if k != "FOCUSQUEST_ANTHROPIC_BASE_URL"
-    }
+def test_sem_o_endereco_do_falso_e_recusado() -> None:
+    """Sem `FOCUSQUEST_E2E_GROQ_URL` no ambiente, a guarda recusa subir a API."""
+    ambiente = {k: v for k, v in os.environ.items() if k != "FOCUSQUEST_E2E_GROQ_URL"}
     resultado = subprocess.run(
         [str(SCRIPT), "sh", "-c", "echo A GUARDA DEIXOU PASSAR"],
         capture_output=True,
@@ -149,22 +142,22 @@ def test_sem_o_endereco_do_falso_cai_no_padrao_e_e_recusado() -> None:
 )
 def test_aceita_o_falso_local(url: str) -> None:
     resultado = _rodar(
-        ["printenv", "FOCUSQUEST_ANTHROPIC_BASE_URL"],
-        {"FOCUSQUEST_ANTHROPIC_BASE_URL": url},
+        ["printenv", "FOCUSQUEST_E2E_GROQ_URL"],
+        {"FOCUSQUEST_E2E_GROQ_URL": url},
     )
     assert resultado.returncode == 0, resultado.stderr
     assert resultado.stdout.strip() == url
 
 
 def test_impoe_a_chave_ficticia_mesmo_com_uma_chave_no_ambiente() -> None:
-    """A chave real mora no Keychain (D-a), mas uma posta por engano no
-    ambiente ou no .env chegaria ao E2E -- tambem pelo `pre-push`, que exporta
-    toda FOCUSQUEST_* do .env. O script a SUBSTITUI."""
+    """Uma chave posta por engano no ambiente ou no .env chegaria ao E2E --
+    tambem pelo `pre-push`, que exporta toda FOCUSQUEST_* do .env. O script a
+    SUBSTITUI pela chave ficticia."""
     resultado = _rodar(
-        ["printenv", "FOCUSQUEST_ANTHROPIC_API_KEY"],
+        ["printenv", "FOCUSQUEST_GROQ_API_KEY"],
         {
-            "FOCUSQUEST_ANTHROPIC_BASE_URL": FALSO_LOCAL,
-            "FOCUSQUEST_ANTHROPIC_API_KEY": "sk-ant-api03-parece-de-verdade",
+            "FOCUSQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+            "FOCUSQUEST_GROQ_API_KEY": "gsk_parece_de_verdade_teste",
         },
     )
     assert resultado.returncode == 0, resultado.stderr

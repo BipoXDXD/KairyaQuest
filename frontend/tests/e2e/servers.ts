@@ -100,7 +100,7 @@ export const API_URL = ENDERECOS.api
 /** O frontend dedicado do E2E, servindo o build de producao com o proxy de `/api`. */
 export const WEB_URL = ENDERECOS.web
 
-/** O servidor falso da Anthropic, como processo (`tests/integration/falso_do_e2e.py`). */
+/** O servidor falso do Groq, como processo (`tests/integration/falso_do_e2e.py`). */
 export const FALSO_URL = ENDERECOS.falso
 
 /**

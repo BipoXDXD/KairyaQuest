@@ -81,7 +81,7 @@ from focusquest.modules.users.models import User
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
     Texto,
 )
 
@@ -233,11 +233,11 @@ def _diaria_do_plano(sessao: Session, plano_id: int) -> int:
 def _turno(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     registro: Registro,
     chamada: ChamadaDeFerramenta,
     sufixo: str,
-    stop_reason: Literal["end_turn", "tool_use", "max_tokens"] | None = None,
+    stop_reason: Literal["stop", "tool_calls", "length"] | None = None,
 ) -> tuple[int, list[Any]]:
     """Prepara, commita e transmite um turno cujo modelo chama `chamada`."""
     falso.roteiro = Roteiro(
@@ -280,7 +280,7 @@ def test_a_proposta_valida_vira_acao_com_o_retrato_e_nao_muda_nada(
     banco_migrado: Engine,
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     registro: Registro,
 ) -> None:
     mission_id = _missao_commitada(fabrica, registro)
@@ -317,7 +317,7 @@ def test_a_proposta_valida_vira_acao_com_o_retrato_e_nao_muda_nada(
 def test_a_proposta_de_em_andamento_tambem_vale(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     registro: Registro,
 ) -> None:
     """F8: a `em_andamento` se reagenda; a pre-condicao so recusa a concluida."""
@@ -342,7 +342,7 @@ def test_a_proposta_cortada_por_max_tokens_nao_vira_acao(
     banco_migrado: Engine,
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     registro: Registro,
 ) -> None:
     """O corte por `max_tokens` descarta QUALQUER proposta, e nao so a de
@@ -359,7 +359,7 @@ def test_a_proposta_cortada_por_max_tokens_nao_vira_acao(
         registro,
         ChamadaDeFerramenta(_entrada(mission_id), nome="reschedule_mission"),
         "cortada",
-        stop_reason="max_tokens",
+        stop_reason="length",
     )
     final = eventos[-1]
     assert isinstance(final, RespostaConcluida)
@@ -388,7 +388,7 @@ def test_a_proposta_cortada_por_max_tokens_nao_vira_acao(
 def test_a_proposta_fora_do_esquema_e_proposta_invalida(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     registro: Registro,
     entrada: dict[str, Any],
 ) -> None:
@@ -416,7 +416,7 @@ def test_a_proposta_fora_do_esquema_e_proposta_invalida(
 def test_a_pre_condicao_recusa_e_nenhuma_acao_nasce(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     registro: Registro,
     kind: str,
 ) -> None:
@@ -470,7 +470,7 @@ CRIACAO = {
 def test_ferramenta_desconhecida_e_proposta_invalida(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     registro: Registro,
     formato: str,
 ) -> None:
@@ -493,7 +493,7 @@ def test_ferramenta_desconhecida_e_proposta_invalida(
 def test_a_entrada_de_criacao_na_ferramenta_de_reagendar_nao_vira_criacao(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     registro: Registro,
 ) -> None:
     """Antes, a entrada era validada como

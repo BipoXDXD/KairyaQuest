@@ -16,10 +16,6 @@ from focusquest.core.database import get_engine, get_session
 from focusquest.main import CodigoDeErro, app
 from focusquest.modules.missions.models import Mission
 from focusquest.modules.missions.schemas import TAMANHO_MAXIMO_DO_IDENTIFICADOR
-from focusquest.modules.tutoring.anthropic_provider import (
-    BETA_DO_FALLBACK,
-    ProvedorAnthropic,
-)
 from focusquest.modules.tutoring.dependencies import get_tutoria
 from focusquest.modules.tutoring.domain import (
     PRAZO_EXPIRADO,
@@ -28,8 +24,8 @@ from focusquest.modules.tutoring.domain import (
     StatusDaMensagem,
     TipoDeAcao,
 )
+from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.provider import MensagemDoTurno, Turno
 from focusquest.modules.tutoring.schemas import TAMANHO_MAXIMO_DA_PERGUNTA
 from focusquest.modules.tutoring.service import Tutoria
 from focusquest.modules.users.models import User
@@ -38,15 +34,14 @@ from integration.provedor_falso import (
     ChamadaDeFerramenta,
     MotivoDeParada,
     Roteiro,
-    ServidorAnthropicFalso,
-    Substituicao,
+    ServidorGroqFalso,
     Texto,
 )
 
 ESTUDANTE = 1
 OUTRO = 2
 AGORA = datetime(2026, 9, 19, 12, 0, tzinfo=UTC)
-SEGREDO = "sk-ant-segredo-que-nao-pode-vazar"
+SEGREDO = "gsk-segredo-que-nao-pode-vazar"
 PROPOSTA: dict[str, Any] = {
     "instructions": "Ler o capitulo 3",
     "completion_criterion": "Resumo de uma pagina",
@@ -177,7 +172,7 @@ def test_sem_chave_responde_503_e_nao_grava(
 
 
 def test_o_stream_na_ordem_do_contrato(
-    cliente: TestClient, falso: ServidorAnthropicFalso, conversa: Conversa
+    cliente: TestClient, falso: ServidorGroqFalso, conversa: Conversa
 ) -> None:
     falso.roteiro = Roteiro(
         blocos=(Texto(("Bora, ", "estudar!")), ChamadaDeFerramenta(PROPOSTA))
@@ -206,24 +201,21 @@ def test_o_stream_na_ordem_do_contrato(
     )
 
 
-@pytest.mark.parametrize("stop_reason", ["max_tokens", "model_context_window_exceeded"])
 def test_resposta_cortada_chega_no_done_como_interrompida_com_o_motivo(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
-    stop_reason: MotivoDeParada,
 ) -> None:
     """Pendencias 45, 120 e 122, pelo contrato: o `done` traz a mensagem com
     `status` `interrompida`, sem acao e com `error_code` `resposta_longa` --
     e por ele que a tela sabe que a resposta ficou longa demais, e nao que o
-    resultado e desconhecido. A expectativa de antes era `error_code` nulo;
-    ela mudou porque o contrato passou a trazer o motivo do corte.
+    resultado e desconhecido.
 
     A ferramenta completa antes do corte e o pior caso de proposito
     (ver `test_proposta_cortada_nao_vira_acao`)."""
     falso.roteiro = Roteiro(
         blocos=(Texto(("Comeco",)), ChamadaDeFerramenta(PROPOSTA)),
-        stop_reason=stop_reason,
+        stop_reason="length",
     )
     eventos = _eventos(_enviar(cliente, conversa.id("teto")).text)
 
@@ -242,14 +234,27 @@ def test_resposta_cortada_chega_no_done_como_interrompida_com_o_motivo(
     )
 
 
+@pytest.mark.parametrize(
+    ("stop_reason", "recusar"),
+    [("content_filter", False), ("stop", True)],
+    ids=["content-filter", "delta-refusal"],
+)
 def test_resposta_recusada_vira_evento_error_sem_o_parcial(
-    cliente: TestClient, falso: ServidorAnthropicFalso, conversa: Conversa
+    cliente: TestClient,
+    falso: ServidorGroqFalso,
+    conversa: Conversa,
+    stop_reason: MotivoDeParada,
+    recusar: bool,
 ) -> None:
     """Pendencia 120, pelo contrato: a recusa sai como `error`
     `resposta_recusada`, depois do `delta` que ja tinha saido; o historico
     traz a resposta `falhou` com o mesmo codigo e SEM o texto parcial."""
-    falso.roteiro = Roteiro(blocos=(Texto(("Comeco",)),), stop_reason="refusal")
-    eventos = _eventos(_enviar(cliente, conversa.id("recusa")).text)
+    falso.roteiro = Roteiro(
+        blocos=(Texto(("Comeco",)),),
+        stop_reason=stop_reason,
+        refusal=recusar,
+    )
+    eventos = _eventos(_enviar(cliente, conversa.id(f"recusa-{stop_reason}")).text)
 
     assert eventos[1:] == [
         ("delta", {"text": "Comeco"}),
@@ -264,7 +269,7 @@ def test_resposta_recusada_vira_evento_error_sem_o_parcial(
 
 
 def test_falha_do_provedor_vira_evento_error(
-    cliente: TestClient, falso: ServidorAnthropicFalso, conversa: Conversa
+    cliente: TestClient, falso: ServidorGroqFalso, conversa: Conversa
 ) -> None:
     falso.roteiro = Roteiro(status_http=500)
     eventos = _eventos(_enviar(cliente, conversa.id("falha")).text)
@@ -295,7 +300,7 @@ def test_pergunta_com_resposta_gerando_responde_409(
 
 
 def test_mesmo_id_com_outro_conteudo_responde_409(
-    cliente: TestClient, falso: ServidorAnthropicFalso, conversa: Conversa
+    cliente: TestClient, falso: ServidorGroqFalso, conversa: Conversa
 ) -> None:
     falso.roteiro = Roteiro(blocos=(Texto(("ok",)),))
     cid = conversa.id("reuso")
@@ -306,7 +311,7 @@ def test_mesmo_id_com_outro_conteudo_responde_409(
 
 
 def test_reenvio_de_respondida_devolve_done_sem_chamar_o_modelo(
-    cliente: TestClient, falso: ServidorAnthropicFalso, conversa: Conversa
+    cliente: TestClient, falso: ServidorGroqFalso, conversa: Conversa
 ) -> None:
     falso.roteiro = Roteiro(blocos=(Texto(("ok",)),))
     cid = conversa.id("reenvio")
@@ -338,28 +343,39 @@ def test_corpo_invalido_responde_422_sem_code(
 # --- Listar ----------------------------------------------------------------
 
 
-def test_a_resposta_substituida_traz_o_modelo_no_done_e_no_historico(
-    cliente: TestClient, falso: ServidorAnthropicFalso, conversa: Conversa
+def test_historico_preserva_leitura_de_fallback_model_gravado(
+    cliente_na_sessao: TestClient, session: Session
 ) -> None:
-    """Pendencia 174, pelo contrato: a chave `fallback_model` (em ingles,
-    aditiva) diz qual modelo serviu a resposta depois da recusa; nula na
-    pergunta e na resposta do modelo pedido."""
-    falso.roteiro = Roteiro(
-        blocos=(Texto(("Comeco ",)), Texto(("e fim",))),
-        substituicao=Substituicao("claude-opus-4-8", apos_blocos=1),
+    """Compatibilidade historica da coluna `fallback_model` (migration 0007):
+    linhas antigas gravadas com `fallback_model` preenchido continuam sendo
+    lidas normalmente pela API."""
+    pergunta = TutorMessage(
+        user_id=ESTUDANTE,
+        role=Papel.USUARIO,
+        content="oi",
+        status=StatusDaMensagem.COMPLETA,
+        client_message_id="hist-fallback-pergunta",
+        created_at=AGORA,
     )
-    eventos = _eventos(_enviar(cliente, conversa.id("troca")).text)
-    pergunta, final = eventos[0][1], eventos[-1][1]
-    assert (final["status"], final["content"], final["fallback_model"]) == (
-        "completa",
-        "Comeco e fim",
-        "claude-opus-4-8",
+    session.add(pergunta)
+    session.flush()
+    resposta = TutorMessage(
+        user_id=ESTUDANTE,
+        role=Papel.TUTORA,
+        content="resposta historica",
+        status=StatusDaMensagem.COMPLETA,
+        reply_to_id=pergunta.id,
+        fallback_model="modelo-historico",
+        created_at=AGORA,
     )
-    assert pergunta["fallback_model"] is None
+    session.add(resposta)
+    session.flush()
 
-    historico = {m["id"]: m for m in cliente.get("/api/tutoring/messages").json()}
-    assert historico[final["id"]]["fallback_model"] == "claude-opus-4-8"
-    assert historico[pergunta["id"]]["fallback_model"] is None
+    historico = {
+        m["id"]: m for m in cliente_na_sessao.get("/api/tutoring/messages").json()
+    }
+    assert historico[resposta.id]["fallback_model"] == "modelo-historico"
+    assert historico[pergunta.id]["fallback_model"] is None
 
 
 def test_listar_mensagens(cliente_na_sessao: TestClient, session: Session) -> None:
@@ -554,7 +570,7 @@ def test_id_de_acao_fora_da_faixa_responde_422(
 
 def test_a_chave_nao_aparece_na_resposta_nem_no_log(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -565,24 +581,20 @@ def test_a_chave_nao_aparece_na_resposta_nem_no_log(
     _sobrepor(
         get_tutoria,
         lambda: Tutoria(
-            provedor=ProvedorAnthropic(
+            provedor=ProvedorGroq(
                 chave=SEGREDO,
-                base_url=falso.url,
-                modelo="claude-opus-5",
                 max_tokens=8,
                 timeout_segundos=1,
-                fallback=True,
-                esforco="low",
-                esforco_da_avaliacao="medium",
+                endpoint=falso.endpoint,
             ),
             historico=20,
             turnos_por_dia=60,
             limite=timedelta(seconds=60),
-            modelo="claude-opus-5",
+            modelo=MODELO_GROQ,
         ),
     )
     resposta = _enviar(cliente, conversa.id("segredo"))
-    assert falso.recebidas[0].cabecalhos["x-api-key"] == SEGREDO
+    assert falso.recebidas[0].cabecalho_autorizacao == f"Bearer {SEGREDO}"
     assert SEGREDO not in resposta.text
     assert SEGREDO not in str(resposta.headers)
     assert SEGREDO not in caplog.text
@@ -597,7 +609,7 @@ def test_get_tutoria_sem_chave_devolve_none(
     import focusquest.modules.tutoring.dependencies as dependencias
 
     monkeypatch.setattr(dependencias, "_tutoria", None)
-    monkeypatch.delenv("FOCUSQUEST_ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("FOCUSQUEST_GROQ_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
     monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t")
@@ -613,89 +625,12 @@ def test_get_tutoria_com_chave_monta_e_reaproveita(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
     monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t")
-    monkeypatch.setenv("FOCUSQUEST_ANTHROPIC_API_KEY", "sk-ant-teste")
+    monkeypatch.setenv("FOCUSQUEST_GROQ_API_KEY", "gsk-teste")
     monkeypatch.setenv("FOCUSQUEST_TUTOR_HISTORY_MESSAGES", "7")
     monkeypatch.setenv("FOCUSQUEST_TUTOR_TIMEOUT_SECONDS", "12")
     primeira = dependencias.get_tutoria()
     assert primeira is not None
-    assert isinstance(primeira.provedor, ProvedorAnthropic)
+    assert isinstance(primeira.provedor, ProvedorGroq)
+    assert primeira.modelo == MODELO_GROQ
     assert (primeira.historico, primeira.limite) == (7, timedelta(seconds=12))
     assert dependencias.get_tutoria() is primeira
-
-
-def test_get_tutoria_leva_o_modelo_configurado(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
-) -> None:
-    """O modelo que interpreta vai gravado em cada avaliacao (spec, `model`):
-    a tutoria o carrega do `Settings`, o mesmo que o adaptador usa."""
-    import focusquest.modules.tutoring.dependencies as dependencias
-
-    monkeypatch.setattr(dependencias, "_tutoria", None)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t")
-    monkeypatch.setenv("FOCUSQUEST_ANTHROPIC_API_KEY", "sk-ant-teste")
-    monkeypatch.setenv("FOCUSQUEST_TUTOR_MODEL", "modelo-de-teste")
-    tutoria = dependencias.get_tutoria()
-    assert tutoria is not None
-    assert tutoria.modelo == "modelo-de-teste"
-
-
-@pytest.mark.parametrize(("valor", "pede"), [("false", False), ("true", True)])
-def test_get_tutoria_leva_o_fallback_configurado(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Any,
-    falso: ServidorAnthropicFalso,
-    valor: str,
-    pede: bool,
-) -> None:
-    """`FOCUSQUEST_TUTOR_FALLBACK` chega a requisicao de verdade (pendencia
-    174): sem isto, o `false` de emergencia existiria so no `Settings`."""
-    import focusquest.modules.tutoring.dependencies as dependencias
-
-    monkeypatch.setattr(dependencias, "_tutoria", None)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t")
-    monkeypatch.setenv("FOCUSQUEST_ANTHROPIC_API_KEY", "sk-ant-teste")
-    monkeypatch.setenv("FOCUSQUEST_ANTHROPIC_BASE_URL", falso.url)
-    monkeypatch.setenv("FOCUSQUEST_TUTOR_FALLBACK", valor)
-    falso.roteiro = Roteiro(blocos=(Texto(("ok",)),))
-    tutoria = dependencias.get_tutoria()
-    assert tutoria is not None
-    list(
-        tutoria.provedor.responder(
-            Turno(sistema="S", mensagens=(MensagemDoTurno("user", "oi"),))
-        )
-    )
-    assert ("fallbacks" in falso.recebidas[0].corpo) is pede
-
-
-def test_get_tutoria_sem_a_variavel_nao_pede_fallback(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Any,
-    falso: ServidorAnthropicFalso,
-) -> None:
-    """Sem `FOCUSQUEST_TUTOR_FALLBACK`, a requisicao sai sem `fallbacks` e sem
-    o beta: refazer a pergunta recusada em outro modelo e custo a mais, e so
-    acontece quando a configuracao o liga de proposito."""
-    import focusquest.modules.tutoring.dependencies as dependencias
-
-    monkeypatch.setattr(dependencias, "_tutoria", None)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t")
-    monkeypatch.setenv("FOCUSQUEST_ANTHROPIC_API_KEY", "sk-ant-teste")
-    monkeypatch.setenv("FOCUSQUEST_ANTHROPIC_BASE_URL", falso.url)
-    monkeypatch.delenv("FOCUSQUEST_TUTOR_FALLBACK", raising=False)
-    falso.roteiro = Roteiro(blocos=(Texto(("ok",)),))
-    tutoria = dependencias.get_tutoria()
-    assert tutoria is not None
-    list(
-        tutoria.provedor.responder(
-            Turno(sistema="S", mensagens=(MensagemDoTurno("user", "oi"),))
-        )
-    )
-    (recebida,) = falso.recebidas
-    assert "fallbacks" not in recebida.corpo
-    assert BETA_DO_FALLBACK not in recebida.cabecalhos.get("anthropic-beta", "")

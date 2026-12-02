@@ -11,7 +11,6 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
-import anthropic
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
@@ -22,11 +21,9 @@ from focusquest.core.database import get_engine
 from focusquest.main import app
 from focusquest.modules.missions.models import Mission, MissionOperation, WeeklyPlan
 from focusquest.modules.progression.models import UserAchievement, XpEntry
-from focusquest.modules.tutoring.anthropic_provider import (
-    ProvedorAnthropic,
-)
 from focusquest.modules.tutoring.dependencies import get_tutoria
 from focusquest.modules.tutoring.domain import Papel, StatusDaMensagem
+from focusquest.modules.tutoring.groq_provider import ProvedorGroq
 from focusquest.modules.tutoring.models import TutorAction, TutorMessage
 from focusquest.modules.tutoring.provider import (
     Delta,
@@ -35,7 +32,6 @@ from focusquest.modules.tutoring.provider import (
     Fim,
     MensagemDoTurno,
     Parada,
-    Proposta,
     Provedor,
     Turno,
 )
@@ -53,7 +49,7 @@ from integration.provedor_falso import (
     ChamadaDeFerramenta,
     MotivoDeParada,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
     Texto,
     TratadorDoFalso,
     eventos_do_roteiro,
@@ -99,8 +95,8 @@ class ProvedorObservado:
 
 
 @pytest.fixture
-def falso() -> Iterator[ServidorAnthropicFalso]:
-    with ServidorAnthropicFalso(tratador=TratadorDoFalso) as servidor:
+def falso() -> Iterator[ServidorGroqFalso]:
+    with ServidorGroqFalso(tratador=TratadorDoFalso) as servidor:
         yield servidor
 
 
@@ -149,7 +145,7 @@ def _roteiro(prefixo: str) -> Roteiro:
     blocos: tuple[Texto | ChamadaDeFerramenta, ...] = (
         (Texto((prefixo,)),) if prefixo else ()
     ) + (ChamadaDeFerramenta(PROPOSTA),)
-    return Roteiro(blocos=blocos, stop_reason="max_tokens")
+    return Roteiro(blocos=blocos, stop_reason="length")
 
 
 def _resposta_interrompida(
@@ -180,14 +176,11 @@ def _fechado(observado: ProvedorObservado) -> None:
         next(observado.geradores[0])
 
 
-def _uma_geracao(falso: ServidorAnthropicFalso, *, inicio: int = 0) -> None:
+def _uma_geracao(falso: ServidorGroqFalso, *, inicio: int = 0) -> None:
     """Uma chamada logica: o cliente nao repete e nenhuma chamada manual extra
     sai."""
     recebidas = falso.recebidas[inicio:]
     assert len(recebidas) == 1
-    assert [chamada.cabecalhos["x-stainless-retry-count"] for chamada in recebidas] == [
-        str(indice) for indice in range(len(recebidas))
-    ]
     assert all(chamada.corpo == recebidas[0].corpo for chamada in recebidas)
 
 
@@ -195,7 +188,7 @@ def _uma_geracao(falso: ServidorAnthropicFalso, *, inicio: int = 0) -> None:
 def test_max_tokens_termina_sse_interrompida_sem_gravar_proposta(
     cliente: TestClient,
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
     prefixo: str,
@@ -232,7 +225,7 @@ def test_max_tokens_termina_sse_interrompida_sem_gravar_proposta(
 @pytest.mark.parametrize("prefixo", [PREFIXO, ""], ids=["com-prefixo", "sem-prefixo"])
 def test_max_tokens_so_e_emitido_depois_de_interrupcao_commitada_e_provedor_fechado(
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
     prefixo: str,
@@ -275,7 +268,7 @@ def test_max_tokens_so_e_emitido_depois_de_interrupcao_commitada_e_provedor_fech
 def test_reenviar_apos_max_tokens_cria_so_resposta_nova_e_preserva_interrupcao(
     cliente: TestClient,
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
 ) -> None:
@@ -320,11 +313,11 @@ def test_reenviar_apos_max_tokens_cria_so_resposta_nova_e_preserva_interrupcao(
     assert len(observado.geradores) == 2
 
 
-@pytest.mark.parametrize("motivo", ["end_turn", "tool_use", "stop_sequence"])
+@pytest.mark.parametrize("motivo", ["tool_calls"])
 def test_encerramentos_validos_continuam_completos_e_propoem_acao(
     cliente: TestClient,
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
     motivo: MotivoDeParada,
@@ -367,46 +360,35 @@ def test_encerramentos_validos_continuam_completos_e_propoem_acao(
     _uma_geracao(falso)
 
 
-def test_sdk_enriquece_message_stop_com_motivo_e_proposta_completa(
-    falso: ServidorAnthropicFalso,
+def test_quadros_do_falso_carregam_motivo_e_proposta_completa(
+    falso: ServidorGroqFalso,
 ) -> None:
     falso.roteiro = _roteiro(PREFIXO)
     eventos_brutos = eventos_do_roteiro(falso.roteiro)
-    assert eventos_brutos[-2].type == "message_delta"
-    assert eventos_brutos[-2].delta.stop_reason == "max_tokens"
-    assert eventos_brutos[-1].type == "message_stop"
-    with (
-        anthropic.Anthropic(
-            api_key="sk-ant-teste", base_url=falso.url, max_retries=0, timeout=1.0
-        ) as cliente_sdk,
-        cliente_sdk.messages.stream(
-            model="claude-opus-5",
-            max_tokens=256,
-            messages=[{"role": "user", "content": "Uma missão?"}],
-        ) as stream,
-    ):
-        eventos = list(stream)
-    fim = eventos[-1]
-    assert fim.type == "message_stop"
-    assert fim.message.stop_reason == "max_tokens"
-    assert fim.message.content[-1].type == "tool_use"
-    assert fim.message.content[-1].input == PROPOSTA
-    assert len(falso.recebidas) == 1
+    assert eventos_brutos[-1]["choices"][0]["finish_reason"] == "length"
+    assert (
+        eventos_brutos[-2]["choices"][0]["delta"]["tool_calls"][0]["function"]["name"]
+        == "create_mission"
+    )
+    assert (
+        json.loads(
+            eventos_brutos[-2]["choices"][0]["delta"]["tool_calls"][0]["function"][
+                "arguments"
+            ]
+        )
+        == PROPOSTA
+    )
 
 
-def test_adaptador_classifica_max_tokens_depois_da_proposta_como_corte(
-    falso: ServidorAnthropicFalso,
+def test_adaptador_classifica_length_depois_da_proposta_como_corte(
+    falso: ServidorGroqFalso,
 ) -> None:
     falso.roteiro = _roteiro(PREFIXO)
-    provedor = ProvedorAnthropic(
-        chave="sk-ant-teste",
-        base_url=falso.url,
-        modelo="claude-opus-5",
+    provedor = ProvedorGroq(
+        chave="gsk-teste",
         max_tokens=256,
         timeout_segundos=1.0,
-        fallback=False,
-        esforco="low",
-        esforco_da_avaliacao="medium",
+        endpoint=falso.endpoint,
     )
     turno = Turno(sistema="Teste", mensagens=(MensagemDoTurno("user", "Uma missão?"),))
     eventos: list[EventoDoProvedor] = []
@@ -417,7 +399,6 @@ def test_adaptador_classifica_max_tokens_depois_da_proposta_como_corte(
         gerador.close()
     assert eventos == [
         Delta(PREFIXO),
-        Proposta("create_mission", PROPOSTA),
         Fim(Parada.CORTADA),
     ]
     with pytest.raises(StopIteration):

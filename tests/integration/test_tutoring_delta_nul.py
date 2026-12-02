@@ -38,7 +38,7 @@ from integration.conftest import Conversa
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
     Texto,
 )
 
@@ -170,7 +170,7 @@ def _fechado(observado: ProvedorObservado) -> None:
 def test_delta_nul_termina_sse_sem_emitir_ou_gravar_texto_invalido(
     cliente: TestClient,
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
     prefixo: str,
@@ -206,7 +206,7 @@ def test_delta_nul_termina_sse_sem_emitir_ou_gravar_texto_invalido(
 @pytest.mark.parametrize("prefixo", [PREFIXO, ""], ids=["com-prefixo", "sem-prefixo"])
 def test_erro_do_delta_so_e_emitido_depois_de_falha_commitada_e_provedor_fechado(
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
     prefixo: str,
@@ -248,7 +248,7 @@ def test_erro_do_delta_so_e_emitido_depois_de_falha_commitada_e_provedor_fechado
 def test_reenviar_apos_delta_nul_cria_so_resposta_nova_e_preserva_falha(
     cliente: TestClient,
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
 ) -> None:
@@ -291,7 +291,7 @@ def test_reenviar_apos_delta_nul_cria_so_resposta_nova_e_preserva_falha(
 def test_deltas_unicode_validos_continuam_completos_e_propoem_acao(
     cliente: TestClient,
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
 ) -> None:

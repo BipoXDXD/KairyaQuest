@@ -6,15 +6,15 @@ import { join } from 'node:path'
 import { LOCALE_STORAGE_KEY } from '../../src/shared/i18n/locale'
 import { en } from '../../src/shared/i18n/messages/en'
 import { ptBR } from '../../src/shared/i18n/messages/pt-BR'
-import { definirRoteiro, liberar, reiniciar, requisicoes } from './falso'
+import { APOS_O_PRIMEIRO_PEDACO, definirRoteiro, liberar, reiniciar, requisicoes } from './falso'
 import { diaCivil } from './datas'
 import { CHAVE_DA_SAUDACAO, test } from './saudacaoJaVista'
 import { API_URL, REPO_ROOT, WEB_URL } from './servers'
 import { apagarTeto, semearTeto } from './teto'
 
 /**
- * O idioma ponta a ponta (Fase 3, 3.4): navegador, API, banco e o falso da
- * Anthropic reais.
+ * O idioma ponta a ponta (Fase 3, 3.4): navegador, API, banco e o falso do
+ * Groq reais.
  *
  * Isolamento: o banco do E2E nao e zerado entre specs, e esta roda antes de
  * `tutor-focus` e `tutoring` (ordem alfabetica, um worker). Por isso o
@@ -39,10 +39,10 @@ function cabecalhoDaPersona(idioma: 'pt-BR' | 'en'): string {
   return linha
 }
 
-/** O texto dos blocos de `system` de uma requisicao ao falso. */
+/** O texto da mensagem `system` (primeira entrada de `messages`) enviada ao falso. */
 function sistemaDe(corpo: unknown): string {
-  const { system } = corpo as { system: string | { text: string }[] }
-  return typeof system === 'string' ? system : system.map((bloco) => bloco.text).join('\n')
+  const { messages } = corpo as { messages: { role: string; content: string }[] }
+  return messages[0]?.content ?? ''
 }
 
 async function semViolacoes(page: Page): Promise<void> {
@@ -138,10 +138,9 @@ test('troca no meio do stream termina no idioma antigo e o próximo turno sai no
   const segunda = `Second answer, in English (e2e ${EXECUCAO}).`
   await definirRoteiro({
     blocks: [{ text: [comeco, 'e o fim do mesmo turno.'] }],
-    // Presa depois do primeiro pedaco (o `APOS_O_PRIMEIRO_PEDACO` de
-    // `tests/integration/provedor_falso.py`: message_start, os 4 eventos do
-    // thinking, content_block_start e o primeiro delta).
-    hold_after_events: 7,
+    // Presa depois do primeiro pedaco (`APOS_O_PRIMEIRO_PEDACO` de
+    // `tests/integration/provedor_falso.py`: o primeiro `delta.content`).
+    hold_after_events: APOS_O_PRIMEIRO_PEDACO,
   })
   await abrirPainel(page, ptBR)
 

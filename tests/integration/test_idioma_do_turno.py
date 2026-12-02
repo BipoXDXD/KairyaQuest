@@ -1,5 +1,5 @@
 """O idioma gravado em `users.locale` escolhe a persona e a rubrica que vao ao
-modelo, contra PostgreSQL real e o falso da Anthropic.
+modelo, contra PostgreSQL real e o falso do Groq.
 
 A tutoria le o idioma em `preparar_turno`, depois da trava do usuario; a
 avaliacao, no bloco transacional que abre a tentativa. Nao ha teste de
@@ -31,8 +31,8 @@ from focusquest.modules.missions.service import (
     concluir_missao,
     criar_missao,
 )
-from focusquest.modules.tutoring.anthropic_provider import ProvedorAnthropic
 from focusquest.modules.tutoring.domain import StatusDaMensagem
+from focusquest.modules.tutoring.groq_provider import ProvedorGroq
 from focusquest.modules.tutoring.models import TutorMessage
 from focusquest.modules.tutoring.persona import persona_do_idioma
 from focusquest.modules.tutoring.service import (
@@ -50,7 +50,7 @@ from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
     ChamadaDeFerramenta,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
     Texto,
 )
 
@@ -72,12 +72,8 @@ def _cabecalho_1(idioma: Idioma) -> str:
 
 
 def _sistema(corpo: dict[str, Any]) -> str:
-    """O `system` do pedido como texto: a conversa manda blocos (o prefixo
-    cacheado e o contexto), a avaliacao manda uma string."""
-    sistema: str | list[dict[str, Any]] = corpo["system"]
-    if isinstance(sistema, str):
-        return sistema
-    return "\n\n".join(bloco["text"] for bloco in sistema)
+    """O `system` do pedido como texto (`messages[0]["content"]`)."""
+    return str(corpo["messages"][0]["content"])
 
 
 @pytest.fixture
@@ -144,7 +140,7 @@ def test_turno_usa_a_persona_do_idioma_gravado(
     api: TestClient,
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     sem_idioma: None,
 ) -> None:
@@ -161,7 +157,7 @@ def test_turno_usa_a_persona_do_idioma_gravado(
 def test_turno_sem_idioma_escolhido_usa_pt(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     sem_idioma: None,
 ) -> None:
@@ -171,8 +167,7 @@ def test_turno_sem_idioma_escolhido_usa_pt(
 
     recebida = falso.recebidas[-1]
     assert persona_do_idioma(Idioma.PT_BR) in _sistema(recebida.corpo)
-    # O prefixo cacheado continua sendo SO a persona (Tarefa 1.2).
-    assert recebida.prefixo_cacheado == [persona_do_idioma(Idioma.PT_BR)]
+    assert recebida.persona_do_sistema == persona_do_idioma(Idioma.PT_BR)
 
 
 def _respostas(fabrica: sessionmaker[Session], cid: str) -> list[StatusDaMensagem]:
@@ -194,21 +189,17 @@ def test_troca_durante_o_stream_vale_so_no_proximo_turno(
     api: TestClient,
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     sem_idioma: None,
 ) -> None:
     paciente = dataclasses.replace(
         tutoria,
-        provedor=ProvedorAnthropic(
-            chave="sk-ant-teste",
-            base_url=falso.url,
-            modelo="claude-opus-5",
+        provedor=ProvedorGroq(
+            chave="gsk-teste",
             max_tokens=256,
             timeout_segundos=SEGUNDOS_PACIENTES,
-            fallback=True,
-            esforco="low",
-            esforco_da_avaliacao="medium",
+            endpoint=falso.endpoint,
         ),
     )
     falso.roteiro = Roteiro(
@@ -271,7 +262,7 @@ def test_avaliacao_usa_a_rubrica_do_idioma_gravado(
     api: TestClient,
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missao_com_evidencia: int,
     sem_idioma: None,
 ) -> None:

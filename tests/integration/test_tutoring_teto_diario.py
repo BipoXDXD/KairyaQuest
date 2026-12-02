@@ -24,7 +24,7 @@ from focusquest.modules.tutoring.domain import Papel, StatusDaMensagem
 from focusquest.modules.tutoring.models import TutorMessage
 from focusquest.modules.tutoring.service import Tutoria, turnos_de_hoje
 from integration.conftest import Conversa
-from integration.provedor_falso import Roteiro, ServidorAnthropicFalso, Texto
+from integration.provedor_falso import Roteiro, ServidorGroqFalso, Texto
 
 ESTUDANTE = 1
 SAO_PAULO = ZoneInfo("America/Sao_Paulo")
@@ -182,7 +182,7 @@ def test_turnos_de_hoje_conta_respostas_e_nao_perguntas(
 @pytest.mark.parametrize("anteriores", [TETO - 2, TETO - 1])
 def test_ate_o_teto_a_pergunta_passa(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     fabrica: sessionmaker[Session],
     conversa: Conversa,
     anteriores: int,
@@ -197,7 +197,7 @@ def test_ate_o_teto_a_pergunta_passa(
 
 def test_a_61a_chamada_responde_429_sem_gravar_nem_chamar_o_provedor(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     fabrica: sessionmaker[Session],
     conversa: Conversa,
     relogio: _Relogio,
@@ -215,7 +215,7 @@ def test_a_61a_chamada_responde_429_sem_gravar_nem_chamar_o_provedor(
 
 def test_a_virada_da_meia_noite_zera_a_contagem(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     fabrica: sessionmaker[Session],
     conversa: Conversa,
     relogio: _Relogio,
@@ -230,7 +230,7 @@ def test_a_virada_da_meia_noite_zera_a_contagem(
 
 def test_reenvio_de_pergunta_ja_contada_nao_esbarra_no_teto(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     fabrica: sessionmaker[Session],
     conversa: Conversa,
 ) -> None:
@@ -261,7 +261,7 @@ def _respostas_gerando(fabrica: sessionmaker[Session]) -> int:
 
 def test_reenvio_de_pergunta_interrompida_no_teto_responde_429_sem_chamar(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     fabrica: sessionmaker[Session],
     conversa: Conversa,
 ) -> None:
@@ -286,7 +286,7 @@ def test_reenvio_de_pergunta_interrompida_no_teto_responde_429_sem_chamar(
 
 def test_reenvio_de_pergunta_interrompida_abaixo_do_teto_chama_o_modelo(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     fabrica: sessionmaker[Session],
     conversa: Conversa,
 ) -> None:

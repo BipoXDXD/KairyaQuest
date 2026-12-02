@@ -7,7 +7,7 @@ import { definirRoteiro, reiniciar, requisicoes } from './falso'
 
 /**
  * A entrega com evidencia e a avaliacao da Kairya ponta a ponta (Incremento E):
- * navegador real, API real, banco real e o servidor falso da Anthropic como
+ * navegador real, API real, banco real e o servidor falso do Groq como
  * processo, roteirizado para responder com a ferramenta `record_evaluation`.
  *
  * O banco de teste e compartilhado e nao e limpo entre execucoes do E2E: a
@@ -38,11 +38,12 @@ interface MissaoCriada extends PedidoDeMissao {
   completed_at: string | null
 }
 
-/** O recorte do corpo que a API mandou ao falso da Anthropic e que o cenario le. */
+/** O recorte do corpo que a API mandou ao falso do Groq e que o cenario le. */
 interface PedidoAoFalso {
-  system?: string
-  tools?: { name: string; strict?: boolean }[]
-  tool_choice?: Record<string, unknown>
+  messages?: { role: string; content: string }[]
+  tools?: { type: string; function: { name: string; strict?: boolean } }[]
+  tool_choice?: string
+  parallel_tool_calls?: boolean
 }
 
 /** Cria uma missao pela API dedicada e devolve o corpo do 201. */
@@ -114,14 +115,18 @@ test('conclui com evidencia, pede a avaliacao e ve o bonus e o painel', async ({
   expect(recebidas).toHaveLength(1)
   const pedidos = recebidas.map((r) => r.body as PedidoAoFalso)
   const daAvaliacao = pedidos.filter((b) =>
-    (b.tools ?? []).some((f) => f.name === 'record_evaluation'),
+    (b.tools ?? []).some((f) => f.function.name === 'record_evaluation'),
   )
   expect(daAvaliacao).toHaveLength(1)
-  expect(daAvaliacao[0]?.tool_choice).toEqual({ type: 'auto', disable_parallel_tool_use: true })
+  expect(daAvaliacao[0]?.tool_choice).toBe('auto')
+  expect(daAvaliacao[0]?.parallel_tool_calls).toBe(false)
   expect(daAvaliacao[0]?.tools).toEqual([
-    expect.objectContaining({ name: 'record_evaluation', strict: true }),
+    {
+      type: 'function',
+      function: expect.objectContaining({ name: 'record_evaluation', strict: true }),
+    },
   ])
-  expect(daAvaliacao[0]?.system).toContain('record_evaluation')
+  expect(daAvaliacao[0]?.messages?.[0]?.content).toContain('record_evaluation')
 
   // Espera o fade-in do anuncio assentar antes do axe (o axe no meio da animacao
   // acusaria contraste insuficiente).

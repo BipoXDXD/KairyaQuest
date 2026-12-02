@@ -30,7 +30,7 @@ def test_a_persona_nomeia_a_ferramenta_de_proposta_pelo_mesmo_valor_do_dominio()
 ):
     """O literal nao e escrito a mao: se `TipoDeAcao.CRIAR_MISSAO` mudar de
     valor, e o adaptador registra esse valor como nome da ferramenta
-    (`anthropic_provider.py`), a persona precisa acompanhar."""
+    (`groq_provider.py`), a persona precisa acompanhar."""
     assert TipoDeAcao.CRIAR_MISSAO.value in PERSONA
 
 

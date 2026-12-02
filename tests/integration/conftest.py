@@ -14,10 +14,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from focusquest.core.config import Settings
 from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 from focusquest.core.database import create_engine_from_url
-from focusquest.modules.tutoring.anthropic_provider import ProvedorAnthropic
+from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from focusquest.modules.tutoring.models import TutorMessage
 from focusquest.modules.tutoring.service import Tutoria
-from integration.provedor_falso import ServidorAnthropicFalso, iniciar
+from integration.provedor_falso import ServidorGroqFalso, iniciar
 
 from .banco_de_teste import criar_banco_se_ausente, recriar_esquema
 
@@ -44,7 +44,7 @@ def configuracao_de_teste() -> ConfiguracaoDeTeste:
 
 
 @pytest.fixture
-def falso() -> Iterator[ServidorAnthropicFalso]:
+def falso() -> Iterator[ServidorGroqFalso]:
     """Um servidor falso por teste: roteiro e contadores nunca vazam."""
     yield from iniciar()
 
@@ -177,25 +177,19 @@ def prazo_do_provedor() -> float:
 
 
 @pytest.fixture
-def tutoria(falso: ServidorAnthropicFalso, prazo_do_provedor: float) -> Tutoria:
-    """A tutoria de producao inteira, com o SDK real apontado para o falso."""
+def tutoria(falso: ServidorGroqFalso, prazo_do_provedor: float) -> Tutoria:
+    """A tutoria de producao inteira, com `ProvedorGroq` apontado para o falso."""
     return Tutoria(
-        provedor=ProvedorAnthropic(
-            chave="sk-ant-teste",
-            base_url=falso.url,
-            modelo="claude-opus-5",
+        provedor=ProvedorGroq(
+            chave="gsk-teste",
             max_tokens=256,
             timeout_segundos=prazo_do_provedor,
-            # Ligado de proposito para exercitar o caminho do fallback; o padrao
-            # de `Settings.tutor_fallback` e desligado.
-            fallback=True,
-            esforco="low",
-            esforco_da_avaliacao="medium",
+            endpoint=falso.endpoint,
         ),
         historico=20,
         turnos_por_dia=60,
         limite=timedelta(seconds=60),
-        modelo="claude-opus-5",
+        modelo=MODELO_GROQ,
     )
 
 

@@ -5,7 +5,7 @@ Tres promessas, cada uma com o seu teste:
 1. o nivel vem do `.env`/ambiente (`FOCUSQUEST_LOG_LEVEL`, padrao INFO) e NAO
    exige configuracao de banco para ser lido;
 2. o nivel vale so para o logger `focusquest`: pedir DEBUG nao liga o DEBUG
-   do `httpx`, do SDK da Anthropic nem do SQLAlchemy -- que e por onde
+   do `httpx`, do `httpx2` nem do SQLAlchemy -- que e por onde
    cabecalho com chave e URL de banco vazariam;
 3. convive com o uvicorn: nenhuma linha sai duas vezes, e chamar a
    configuracao de novo nao empilha handler.
@@ -116,7 +116,7 @@ def test_o_nivel_e_lido_sem_configuracao_de_banco(
     configuracao = _configuracao_do_arquivo(
         monkeypatch,
         tmp_path,
-        "FOCUSQUEST_TUTOR_MODEL=claude-opus-5\nFOCUSQUEST_LOG_LEVEL=ERROR\n",
+        "FOCUSQUEST_TUTOR_MAX_TOKENS=2048\nFOCUSQUEST_LOG_LEVEL=ERROR\n",
     )
     assert configuracao.log_level == "ERROR"
 
@@ -153,12 +153,12 @@ def test_configurar_respeita_um_handler_que_ja_esta_na_raiz() -> None:
 def test_debug_do_app_nao_liga_debug_de_terceiros() -> None:
     """O nivel pedido vale para `focusquest` e so para ele.
 
-    E esta a guarda contra vazar segredo: em DEBUG, o `httpx` e o SDK da
-    Anthropic registram as requisicoes, e o `sqlalchemy.engine` em INFO
+    E esta a guarda contra vazar segredo: em DEBUG, `httpx` e `httpx2`
+    registram as requisicoes, e o `sqlalchemy.engine` em INFO
     registra cada SQL. Pedir DEBUG para depurar o app nao pode abrir essas
     torneiras -- a raiz continua em WARNING.
     """
-    terceiros = ("httpx", "httpcore", "anthropic", "sqlalchemy.engine")
+    terceiros = ("httpx", "httpx2", "httpcore", "sqlalchemy.engine")
     with _raiz_limpa() as raiz:
         configurar_logging("DEBUG")
         app_em_debug = logging.getLogger("focusquest.x").isEnabledFor(logging.DEBUG)
@@ -289,12 +289,12 @@ _PARTIDA_EM_DEBUG = textwrap.dedent(
     """
 )
 
-CHAVE = "sk-ant-api03-segredo-do-teste-de-log"
+CHAVE = "gsk-segredo-do-teste-de-log"
 SENHA = "senha-do-banco-do-teste-de-log"
 
 
 def test_em_debug_a_partida_e_o_ready_nao_logam_segredo(tmp_path: Path) -> None:
-    """Com o nivel mais verboso, a chave da Anthropic e a senha da URL do
+    """Com o nivel mais verboso, a chave do Groq e a senha da URL do
     banco nao aparecem no stderr -- na partida, que e onde a configuracao e
     lida, nem no `/ready` com o banco fora, que e onde a URL esta em jogo.
 
@@ -307,8 +307,7 @@ def test_em_debug_a_partida_e_o_ready_nao_logam_segredo(tmp_path: Path) -> None:
         _PARTIDA_EM_DEBUG,
         {
             "FOCUSQUEST_LOG_LEVEL": "DEBUG",
-            "FOCUSQUEST_ANTHROPIC_API_KEY": CHAVE,
-            "FOCUSQUEST_ANTHROPIC_BASE_URL": "http://127.0.0.1:9",
+            "FOCUSQUEST_GROQ_API_KEY": CHAVE,
             "FOCUSQUEST_DATABASE_URL": url,
             "FOCUSQUEST_TEST_DATABASE_URL": url,
         },

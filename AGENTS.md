@@ -19,6 +19,9 @@ Leia, nesta ordem:
    alterações, pendências.
 4. `docs/QUALITY.md` — o gate de qualidade, o que ele mede e o que ele
    deliberadamente não mede.
+5. `.agents/rules/kairyaquest-design-media.md` — regra complementar de design
+   UI/UX, mídia/3D/voz da Kairya e provedor Groq Free (nunca enfraquece este
+   `AGENTS.md`).
 
 E instale os hooks. **Eles não vêm no clone**, e moram no `.git` comum:
 **uma vez por clone** (não por worktree), a partir de qualquer worktree já

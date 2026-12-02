@@ -2,17 +2,16 @@
 
 import logging
 
-import anthropic
 import httpx2
 import pytest
 
-from focusquest.modules.tutoring.anthropic_provider import _traduzir_erros
+from focusquest.modules.tutoring.groq_provider import _traduzir_erros
 from focusquest.modules.tutoring.provider import (
     ProvedorIndisponivelError,
     TempoEsgotadoError,
 )
 
-LOGGER = "focusquest.modules.tutoring.anthropic_provider"
+LOGGER = "focusquest.modules.tutoring.groq_provider"
 PRIVADOS = (
     "cabecalho-privado-do-teste",
     "evidencia-privada-do-teste",
@@ -27,29 +26,20 @@ PEDIDO = httpx2.Request(
 )
 
 
-@pytest.mark.parametrize(
-    ("status", "classe", "nome"),
-    [
-        (400, anthropic.BadRequestError, "BadRequestError"),
-        (401, anthropic.AuthenticationError, "AuthenticationError"),
-        (403, anthropic.PermissionDeniedError, "PermissionDeniedError"),
-        (404, anthropic.NotFoundError, "NotFoundError"),
-        (429, anthropic.RateLimitError, "RateLimitError"),
-        (500, anthropic.InternalServerError, "InternalServerError"),
-        (424, anthropic.APIStatusError, "APIStatusError"),
-    ],
-)
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 429, 500, 424])
 def test_falha_http_identifica_status_e_tipo_sem_dados_privados(
     caplog: pytest.LogCaptureFixture,
     status: int,
-    classe: type[anthropic.APIStatusError],
-    nome: str,
 ) -> None:
     """Sem log, status errado ou corpo/traceback no log, o teste reprova."""
-    original = classe(
+    original = httpx2.HTTPStatusError(
         "mensagem-privada-do-teste",
-        response=httpx2.Response(status, request=PEDIDO),
-        body={"message": "evidencia-privada-do-teste"},
+        request=PEDIDO,
+        response=httpx2.Response(
+            status,
+            request=PEDIDO,
+            content=b'{"error":{"message":"evidencia-privada-do-teste"}}',
+        ),
     )
     caplog.set_level(logging.WARNING, logger=LOGGER)
 
@@ -62,7 +52,7 @@ def test_falha_http_identifica_status_e_tipo_sem_dados_privados(
     assert registro.name == LOGGER
     assert registro.levelno == logging.WARNING
     mensagem = registro.getMessage()
-    assert mensagem == f"Falha HTTP do provedor: status={status} tipo={nome}"
+    assert mensagem == f"Falha HTTP do provedor: status={status} tipo=HTTPStatusError"
     assert registro.exc_info is None
     assert registro.stack_info is None
     for privado in PRIVADOS:
@@ -72,17 +62,9 @@ def test_falha_http_identifica_status_e_tipo_sem_dados_privados(
 @pytest.mark.parametrize(
     ("original", "traduzida"),
     [
-        (anthropic.APITimeoutError(PEDIDO), TempoEsgotadoError),
         (httpx2.ReadTimeout("mensagem-privada-do-teste"), TempoEsgotadoError),
-        (anthropic.APIConnectionError(request=PEDIDO), ProvedorIndisponivelError),
-        (
-            anthropic.APIError("mensagem-privada-do-teste", PEDIDO, body=None),
-            ProvedorIndisponivelError,
-        ),
-        (
-            httpx2.ConnectError("mensagem-privada-do-teste"),
-            ProvedorIndisponivelError,
-        ),
+        (httpx2.ConnectError("mensagem-privada-do-teste"), ProvedorIndisponivelError),
+        (ValueError("mensagem-privada-do-teste"), ProvedorIndisponivelError),
     ],
 )
 def test_falha_sem_resposta_http_preserva_traducao_sem_inventar_status(
@@ -100,23 +82,15 @@ def test_falha_sem_resposta_http_preserva_traducao_sem_inventar_status(
     assert caplog.records == []
 
 
-# Os cabecalhos de limite da documentacao "Rate limits" da Anthropic, na ordem
-# em que o log os escreve. Portado do log do provedor anterior (PR #72): o
-# status sozinho nao diz qual limite estourou nem quando ele volta.
-LIMITES_DA_ANTHROPIC = {
+# Os cabecalhos de limite do Groq, na ordem em que o log os escreve.
+LIMITES_DO_GROQ = {
     "retry-after": "7",
-    "anthropic-ratelimit-requests-limit": "50",
-    "anthropic-ratelimit-requests-remaining": "0",
-    "anthropic-ratelimit-requests-reset": "2026-11-10T18:00:07Z",
-    "anthropic-ratelimit-tokens-limit": "80000",
-    "anthropic-ratelimit-tokens-remaining": "0",
-    "anthropic-ratelimit-tokens-reset": "2026-11-10T18:00:07Z",
-    "anthropic-ratelimit-input-tokens-limit": "40000",
-    "anthropic-ratelimit-input-tokens-remaining": "0",
-    "anthropic-ratelimit-input-tokens-reset": "2026-11-10T18:00:07Z",
-    "anthropic-ratelimit-output-tokens-limit": "8000",
-    "anthropic-ratelimit-output-tokens-remaining": "0",
-    "anthropic-ratelimit-output-tokens-reset": "2026-11-10T18:00:07Z",
+    "x-ratelimit-limit-requests": "30",
+    "x-ratelimit-limit-tokens": "6000",
+    "x-ratelimit-remaining-requests": "0",
+    "x-ratelimit-remaining-tokens": "0",
+    "x-ratelimit-reset-requests": "1s",
+    "x-ratelimit-reset-tokens": "12s",
 }
 
 
@@ -124,10 +98,15 @@ def _mensagem_do_log(
     caplog: pytest.LogCaptureFixture,
     cabecalhos: dict[str, str] | list[tuple[str, str]],
 ) -> str:
-    original = anthropic.RateLimitError(
+    original = httpx2.HTTPStatusError(
         "mensagem-privada-do-teste",
-        response=httpx2.Response(429, headers=cabecalhos, request=PEDIDO),
-        body={"message": "evidencia-privada-do-teste"},
+        request=PEDIDO,
+        response=httpx2.Response(
+            429,
+            headers=cabecalhos,
+            request=PEDIDO,
+            content=b'{"error":{"message":"evidencia-privada-do-teste"}}',
+        ),
     )
     caplog.set_level(logging.WARNING, logger=LOGGER)
 
@@ -150,26 +129,18 @@ def test_429_registra_todos_os_limites_na_ordem_e_nada_alem_deles(
         "x-should-retry": "false",
     }
     # Embaralhado de proposito: a ordem do log e a da allowlist.
-    cabecalhos = dict(
-        reversed(list((LIMITES_DA_ANTHROPIC | fora_da_allowlist).items()))
-    )
+    cabecalhos = dict(reversed(list((LIMITES_DO_GROQ | fora_da_allowlist).items())))
 
     mensagem = _mensagem_do_log(caplog, cabecalhos)
 
     assert mensagem == (
-        "Falha HTTP do provedor: status=429 tipo=RateLimitError retry-after=7"
-        " anthropic-ratelimit-requests-limit=50"
-        " anthropic-ratelimit-requests-remaining=0"
-        " anthropic-ratelimit-requests-reset=2026-11-10T18:00:07Z"
-        " anthropic-ratelimit-tokens-limit=80000"
-        " anthropic-ratelimit-tokens-remaining=0"
-        " anthropic-ratelimit-tokens-reset=2026-11-10T18:00:07Z"
-        " anthropic-ratelimit-input-tokens-limit=40000"
-        " anthropic-ratelimit-input-tokens-remaining=0"
-        " anthropic-ratelimit-input-tokens-reset=2026-11-10T18:00:07Z"
-        " anthropic-ratelimit-output-tokens-limit=8000"
-        " anthropic-ratelimit-output-tokens-remaining=0"
-        " anthropic-ratelimit-output-tokens-reset=2026-11-10T18:00:07Z"
+        "Falha HTTP do provedor: status=429 tipo=HTTPStatusError retry-after=7"
+        " x-ratelimit-limit-requests=30"
+        " x-ratelimit-limit-tokens=6000"
+        " x-ratelimit-remaining-requests=0"
+        " x-ratelimit-remaining-tokens=0"
+        " x-ratelimit-reset-requests=1s"
+        " x-ratelimit-reset-tokens=12s"
     )
     for privado in (*PRIVADOS, "outro.invalido", "req-privado-do-teste"):
         assert privado not in caplog.text
@@ -190,7 +161,7 @@ def test_valor_de_limite_hostil_sai_saneado_numa_linha(
     mensagem = _mensagem_do_log(caplog, [("retry-after", bruto)])
 
     assert mensagem == (
-        f"Falha HTTP do provedor: status=429 tipo=RateLimitError retry-after={saneado}"
+        f"Falha HTTP do provedor: status=429 tipo=HTTPStatusError retry-after={saneado}"
     )
     assert "\n" not in mensagem
     assert "\r" not in mensagem
@@ -199,9 +170,9 @@ def test_valor_de_limite_hostil_sai_saneado_numa_linha(
 def test_valor_de_limite_longo_e_cortado_em_64(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    mensagem = _mensagem_do_log(caplog, {"anthropic-ratelimit-tokens-reset": "9" * 200})
+    mensagem = _mensagem_do_log(caplog, {"x-ratelimit-reset-tokens": "9" * 200})
 
     assert mensagem == (
-        "Falha HTTP do provedor: status=429 tipo=RateLimitError"
-        " anthropic-ratelimit-tokens-reset=" + "9" * 64
+        "Falha HTTP do provedor: status=429 tipo=HTTPStatusError"
+        " x-ratelimit-reset-tokens=" + "9" * 64
     )

@@ -14,7 +14,7 @@ import {
   segundaDaSemana,
   somarDias,
 } from './datas'
-import { definirRoteiro, reiniciar } from './falso'
+import { APOS_O_PRIMEIRO_PEDACO, definirRoteiro, reiniciar } from './falso'
 
 /**
  * O axe sobre os estados TRANSITORIOS e de FALHA da interface (pendencia
@@ -491,9 +491,12 @@ for (const ambiente of AMBIENTES) {
         page,
       }) => {
         const comeco = `Começo cortado (e2e ${EXECUCAO}) `
-        // O falso fecha a conexao depois do primeiro pedaco, sem `message_stop`
+        // O falso fecha a conexao depois do primeiro pedaco, sem `[DONE]`
         // (mesmo roteiro do cenario (c) de tutoring.spec.ts).
-        await definirRoteiro({ blocks: [{ text: [comeco, 'resto'] }], cut_after_events: 7 })
+        await definirRoteiro({
+          blocks: [{ text: [comeco, 'resto'] }],
+          cut_after_events: APOS_O_PRIMEIRO_PEDACO,
+        })
         await abrirPainel(page)
 
         await perguntar(page, `Pergunta que falha (e2e ${EXECUCAO})`)

@@ -15,19 +15,19 @@ A cadeia da avaliacao, do menor para o maior:
     (backend, o modelo)       (nginx, producao)       (navegador)
 
 O orcamento do provedor (pendencia P-prazo-medido-1, resolvida em parte): o
-pior caso de UMA chamada ao modelo, calculado do cliente real do SDK
-(`max_retries`, as quatro fases do timeout e o backoff), cabe em
+pior caso de UMA chamada ao modelo, calculado do cliente real (`TENTATIVAS`
+e as quatro fases do timeout do `httpx2.Timeout`), cabe em
 `proxy_read_timeout - FOLGA_DO_ORFAO`; e a espera por uma conexao do pool do
 banco (`pool_timeout`) cabe na metade da janela de uma rota de leitura ou
 mutacao do navegador.
 
 A parada no meio do stream (pendencia P-orcamento-tempo-1, resolvida): o
-timeout do SDK e por leitura, entao o stream da tutoria ganhou um teto TOTAL de
-parede (`tutoring/leitura.py`) igual a `tutor_timeout_seconds`, contado do
+timeout do cliente e por leitura, entao o stream da tutoria ganhou um teto TOTAL
+de parede (`tutoring/leitura.py`) igual a `tutor_timeout_seconds`, contado do
 inicio da chamada e conferido sem depender de evento. O teto, mais as fases que
 nao sao leitura (que entram na contagem), cabe em `proxy_read_timeout -
 FOLGA_DO_ORFAO`: e o que o teste do teto prova abaixo, a partir das constantes
-reais. A avaliacao (`ProvedorAnthropic.avaliar`) le o stream pelo mesmo leitor
+reais. A avaliacao (`ProvedorGroq.avaliar`) le o stream pelo mesmo leitor
 e tem o mesmo teto (P-teto-stream-1, `docs/handoff/2026-11-11-teto-avaliar.md`).
 """
 
@@ -35,12 +35,11 @@ import ast
 import re
 from pathlib import Path
 
-from anthropic import _constants as constantes_do_sdk
 from sqlalchemy.pool import NullPool, QueuePool
 
 from focusquest.core.config import Settings
 from focusquest.core.database import create_engine_from_url
-from focusquest.modules.tutoring.anthropic_provider import ProvedorAnthropic
+from focusquest.modules.tutoring.groq_provider import TENTATIVAS, ProvedorGroq
 from focusquest.modules.tutoring.service import FOLGA_DO_ORFAO
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -137,55 +136,33 @@ def test_so_a_avaliacao_espera_o_modelo() -> None:
     assert _prazo_do_front("ERROR_BODY_TIMEOUT_MS") < _prazo_do_front("READ_TIMEOUT_MS")
 
 
-def _provedor_com_os_padroes() -> ProvedorAnthropic:
-    """O adaptador montado como `dependencies.py` o monta, so que sem rede e
-    sem chave de verdade: o cliente do SDK nao conecta ao nascer."""
+def _provedor_com_os_padroes() -> ProvedorGroq:
+    """O adaptador montado como `dependencies.py` o monta, sem rede."""
     padroes = Settings.model_fields
-    return ProvedorAnthropic(
-        chave="sk-ant-ficticia",
-        base_url="http://127.0.0.1:9",
-        modelo="claude-sonnet-5-5",
+    return ProvedorGroq(
+        chave="gsk-ficticia",
         max_tokens=256,
         timeout_segundos=float(padroes["tutor_timeout_seconds"].default),
-        fallback=True,
-        esforco="low",
-        esforco_da_avaliacao="medium",
     )
 
 
-def _pior_caso_do_cliente_ms(provedor: ProvedorAnthropic) -> int:
+def _pior_caso_do_cliente_ms(provedor: ProvedorGroq) -> int:
     """O pior caso de UMA chamada ao provedor, so do que o cliente configura.
 
     Uma tentativa gasta no maximo `connect + write + read + pool` (cada fase
-    tem o seu relogio, e as quatro podem esgotar em sequencia). Entre uma
-    tentativa e a seguinte o SDK dorme o backoff exponencial, no maximo
-    (jitter so diminui). Tudo lido do cliente real e das constantes do SDK,
-    nada copiado.
+    tem o seu relogio no `httpx2.Timeout`, e as quatro podem esgotar em
+    sequencia). Tudo lido do adaptador real, nada copiado.
     """
-    cliente = provedor._cliente
-    prazo = cliente.timeout
-    assert prazo is not None, "sem timeout nao ha pior caso"
-    fases = (
-        (prazo, prazo, prazo, prazo)
-        if isinstance(prazo, int | float)
-        else (prazo.connect, prazo.read, prazo.write, prazo.pool)
-    )
+    prazo = provedor._timeout_cliente
+    fases = (prazo.connect, prazo.read, prazo.write, prazo.pool)
     assert None not in fases, "uma fase sem prazo nao tem pior caso"
     por_tentativa = sum(float(fase) for fase in fases if fase is not None)
-    backoff = sum(
-        min(
-            constantes_do_sdk.INITIAL_RETRY_DELAY * 2.0**n,
-            constantes_do_sdk.MAX_RETRY_DELAY,
-        )
-        for n in range(cliente.max_retries)
-    )
-    return round((por_tentativa * (1 + cliente.max_retries) + backoff) * 1000)
+    return round(por_tentativa * (1 + TENTATIVAS) * 1000)
 
 
 def _fases_fora_da_leitura_ms() -> int:
     """Conexao + escrita + fila do pool do cliente real, em ms."""
-    prazo = _provedor_com_os_padroes()._cliente.timeout
-    assert not isinstance(prazo, int | float | None), "o cliente tem fases nomeadas"
+    prazo = _provedor_com_os_padroes()._timeout_cliente
     assert prazo.connect is not None
     assert prazo.write is not None
     assert prazo.pool is not None
@@ -234,11 +211,9 @@ def test_o_teto_de_parede_da_avaliacao_e_o_da_tutoria_e_cabe_no_corte_do_proxy()
 
 
 def test_o_cliente_do_provedor_nao_repete_a_chamada() -> None:
-    # O teto acima so e uma prova com `max_retries == 0`: a partir da primeira
-    # retentativa o SDK 1.x obedece ao `Retry-After` da resposta SEM limite
-    # (`_calculate_retry_timeout`), e o pior caso deixa de ser calculavel pelo
-    # que o cliente configura. A retentativa, se um dia voltar, e do chamador.
-    assert _provedor_com_os_padroes()._cliente.max_retries == 0
+    # O teto acima so e uma prova com `TENTATIVAS == 0`: retentativas
+    # multiplicariam o pior caso pelo numero de tentativas.
+    assert TENTATIVAS == 0
 
 
 def test_o_pool_desiste_antes_de_a_rota_de_leitura_ou_mutacao_estourar() -> None:
