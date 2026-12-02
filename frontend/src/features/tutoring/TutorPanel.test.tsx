@@ -1202,6 +1202,49 @@ describe('TutorPanel: a proposta de missao', () => {
       { ...answer(2, 1, 'Proponho esta missão.'), actions: [action] },
     ])
 
+  it('Escape no BODY não aborta o POST em voo nem rouba foco na resposta tardia', async () => {
+    let respond: (response: Response) => void = () => undefined
+    const pending = new Promise<Response>((resolve) => {
+      respond = resolve
+    })
+    const { fetchMock } = mountPanel(
+      { [HISTORY]: historyWith(proposal), [CONFIRM]: () => pending },
+      'mobile',
+    )
+    fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+    await ready()
+    const card = await screen.findByTestId('tutor-proposal')
+    type('Rascunho durante a decisão')
+    input().focus()
+    fireEvent.click(within(card).getByTestId('proposal-confirm'))
+    await waitFor(() => expect(requestsTo(fetchMock, CONFIRM)).toHaveLength(1))
+    const signal = requestsTo(fetchMock, CONFIRM)[0].signal
+    input().blur()
+    expect(document.activeElement).toBe(document.body)
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    try {
+      try {
+        fireEvent.keyDown(document.body, { key: 'Escape' })
+        expect(screen.queryByRole('dialog', { name: 'Kairya' })).not.toBeInTheDocument()
+        await waitFor(() => expect(screen.getByTestId('tutor-sheet-open')).toHaveFocus())
+        expect(signal?.aborted).toBe(false)
+        outside.focus()
+      } finally {
+        await act(async () => {
+          respond(Response.json({ action: executed, mission: { id: 40, instructions: 'x' } }))
+          await pending
+        })
+      }
+      expect(outside).toHaveFocus()
+      expect(requestsTo(fetchMock, CONFIRM)).toHaveLength(1)
+      fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+      expect(input()).toHaveValue('Rascunho durante a decisão')
+    } finally {
+      outside.remove()
+    }
+  })
+
   it('P28 uma resposta com proposta mostra o cartao, e confirmar avisa a pagina', async () => {
     const onMissionCreated = vi.fn()
     mountPanel(
@@ -1586,6 +1629,112 @@ describe('TutorPanel: isolamento e limpeza da folha', () => {
     return { ...mounted, viewport, previous, external: screen.getByTestId('external') }
   }
 
+  it.each(['BODY', 'HTML'] as const)(
+    'Escape em %s fecha a folha e restaura foco e interatividade',
+    async (origin) => {
+      const { external, previous } = mountedBackground()
+      fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+      await ready()
+      type('Rascunho da folha')
+      input().focus()
+      input().blur()
+      expect(document.activeElement).toBe(document.body)
+
+      fireEvent.keyDown(origin === 'BODY' ? document.body : document.documentElement, {
+        key: 'Escape',
+      })
+
+      expect(screen.queryByRole('dialog', { name: 'Kairya' })).not.toBeInTheDocument()
+      await waitFor(() => expect(screen.getByTestId('tutor-sheet-open')).toHaveFocus())
+      expect(external).not.toHaveAttribute('inert')
+      expect(previous).toHaveAttribute('inert', 'anterior')
+      fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+      expect(input()).toHaveValue('Rascunho da folha')
+    },
+  )
+
+  it('Escape no BODY já consumido não fecha a folha nem muda o foco', async () => {
+    mountedBackground()
+    fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+    await ready()
+    input().focus()
+    input().blur()
+    const event = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    })
+    event.preventDefault()
+
+    fireEvent(document.body, event)
+
+    expect(screen.getByRole('dialog', { name: 'Kairya' })).toBeInTheDocument()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it.each([
+    { isComposing: true, keyCode: 27 },
+    { isComposing: false, keyCode: 229 },
+  ])('Escape no BODY durante composição %j não pertence à folha', async (composition) => {
+    mountedBackground()
+    fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+    await ready()
+    input().focus()
+    input().blur()
+
+    expect(fireEvent.keyDown(document.body, { key: 'Escape', ...composition })).toBe(true)
+
+    expect(screen.getByRole('dialog', { name: 'Kairya' })).toBeInTheDocument()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('Escape no BODY pertence ao diálogo nativo aberto acima da folha', async () => {
+    mountedBackground()
+    fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+    await ready()
+    input().focus()
+    input().blur()
+    // O shim modela open; Escape/top layer reais ficam para o E2E.
+    const modal = document.createElement('dialog')
+    document.body.append(modal)
+    modal.showModal()
+    try {
+      expect(fireEvent.keyDown(modal, { key: 'Escape' })).toBe(true)
+      expect(screen.getByRole('dialog', { name: 'Kairya' })).toBeInTheDocument()
+      expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true)
+      expect(screen.getByRole('dialog', { name: 'Kairya' })).toBeInTheDocument()
+      expect(modal.open).toBe(true)
+      expect(document.activeElement).toBe(document.body)
+    } finally {
+      modal.close()
+      modal.remove()
+    }
+  })
+
+  it('limpa o fallback no fechamento, desktop e unmount em StrictMode', async () => {
+    const { external, viewport, unmount } = mountedBackground(true)
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true)
+    fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+    await ready()
+
+    act(() => viewport.setDesktop(true))
+    external.focus()
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true)
+    expect(external).toHaveFocus()
+    act(() => viewport.setDesktop(false))
+    expect(screen.getByRole('dialog', { name: 'Kairya' })).toBeInTheDocument()
+
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.getByTestId('tutor-sheet-open')).toHaveFocus())
+    external.focus()
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true)
+    expect(external).toHaveFocus()
+
+    fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+    unmount()
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true)
+  })
+
   for (const strict of [false, true]) {
     it(`isola ancestrais sem tornar região viva inerte e restaura valores (${strict ? 'StrictMode' : 'normal'})`, async () => {
       const { external, previous } = mountedBackground(strict)
@@ -1699,6 +1848,8 @@ it('QG oculto libera o fundo, conserva conversa e só contém foco quando volta 
   rerender(tree(true))
   expect(external).not.toHaveAttribute('inert')
   external.focus()
+  expect(external).toHaveFocus()
+  expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true)
   expect(external).toHaveFocus()
   act(() => viewport.setDesktop(true))
   expect(external).toHaveFocus()

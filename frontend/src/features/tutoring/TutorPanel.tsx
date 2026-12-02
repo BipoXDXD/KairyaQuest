@@ -129,6 +129,13 @@ export function TutorPanel({
   const input = useRef<HTMLTextAreaElement>(null)
   const sheetClose = useRef<HTMLButtonElement>(null)
 
+  const closeSheet = useCallback(() => {
+    setSheetOpen(false)
+    // O foco volta a quem abriu: sem isto ele cairia no `body` e quem usa
+    // teclado recomecaria do topo da pagina.
+    queueMicrotask(() => openButton.current?.focus())
+  }, [])
+
   useLayoutEffect(() => {
     const transfer = transferFocus.current
     transferFocus.current = false
@@ -173,10 +180,26 @@ export function TutorPanel({
         focusSheet()
       }
     }
+    const closeFromBody = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        event.keyCode !== 229 &&
+        (event.target === document.body || event.target === document.documentElement) &&
+        // ConfirmDialog usa showModal: a camada nativa conserva seu Escape.
+        document.querySelector('dialog[open]') === null
+      ) {
+        event.preventDefault()
+        closeSheet()
+      }
+    }
     document.addEventListener('focusin', containFocus)
+    document.addEventListener('keydown', closeFromBody)
     focusSheet()
     return () => {
       document.removeEventListener('focusin', containFocus)
+      document.removeEventListener('keydown', closeFromBody)
       for (const [element, previous] of background) {
         if (previous === null) {
           element.removeAttribute('inert')
@@ -185,7 +208,7 @@ export function TutorPanel({
         }
       }
     }
-  }, [isDesktop, sheetOpen, hidden])
+  }, [isDesktop, sheetOpen, hidden, closeSheet])
 
   const toggleDesktop = () => {
     const next = !desktopOpen
@@ -200,13 +223,6 @@ export function TutorPanel({
     stopVoice()
     playSfx('panel_open')
     setSheetOpen(true)
-  }
-
-  const closeSheet = () => {
-    setSheetOpen(false)
-    // O foco volta a quem abriu: sem isto ele cairia no `body` e quem usa
-    // teclado recomecaria do topo da pagina.
-    queueMicrotask(() => openButton.current?.focus())
   }
 
   const onSheetKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
