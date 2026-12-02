@@ -134,9 +134,11 @@ format: ## MODIFICA arquivos: aplica o Prettier. Nunca chamado por check.
 	cd $(WEB) && npm run format
 
 db-up: ## Sobe o PostgreSQL e espera ficar saudavel
+	./scripts/check-db-worktree.sh
 	./scripts/docker-build.sh compose up -d --wait postgres
 
 db-down: ## Derruba o PostgreSQL, preservando o volume
+	./scripts/check-db-worktree.sh
 	docker compose down
 
 migrate: ## Aplica as migracoes no banco de desenvolvimento

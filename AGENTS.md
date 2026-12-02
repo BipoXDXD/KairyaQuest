@@ -68,8 +68,10 @@ ser separada do `make bootstrap` e o papel de cada passo, está em
 - **Um implementador por worktree.** Separe branches, diretórios, portas e
   bancos — `scripts/novo-worktree.sh <nome>` cria o worktree com banco de
   teste e portas do E2E próprios (`docs/QUALITY.md`, "Primeiro uso após
-  clonar"). Não rode `make db-up` fora do worktree principal: o compose
-  recriaria o container do PostgreSQL de todos. Revisar o trabalho de outro agente **não** autoriza editar a árvore
+  clonar"). `make db-up` e `make db-down` só podem operar no checkout
+  principal: o Compose recriaria ou derrubaria o PostgreSQL compartilhado.
+  Ambos recusam linked worktrees antes de chamar Docker; falha na descoberta
+  Git também recusa. Revisar o trabalho de outro agente **não** autoriza editar a árvore
   dele.
 - **Empurre uma ref por vez.** O framework `pre-commit` só expõe **uma** ref
   ao hook `pre-push`; um `git push origin branch-a branch-b` leva as demais
