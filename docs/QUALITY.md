@@ -103,6 +103,22 @@ valor é o esperado mas o Python não existe, reprova também. Fica **fora** do 
 estado dos hooks é da máquina, não do commit, e o CI não tem hooks. Rode-o
 quando suspeitar, e depois de qualquer instalação.
 
+O mesmo check compara o corpo inteiro de cada hook ao template da distribuição
+de `pre-commit` instalada no Python dedicado, cuja versão deve corresponder
+ao `uv.lock` do worktree. A referência é montada em memória com o Python
+esperado, `--config=.pre-commit-config.yaml` e o tipo do próprio hook; não
+basta conservar a linha `INSTALL_PYTHON`. Um `exit 0` antecipado, uma flag
+como `--skip-on-missing-config` ou qualquer outro conteúdo divergente reprova.
+Template ausente/desconhecido, metadados ilegíveis e versão divergente também
+reprovam. O check só lê esses dados pela biblioteca padrão: não chama a CLI do
+`pre-commit`, não executa o hook nem reinstala ou altera arquivos.
+
+Essa comparação é estrita: comentário manual e mudança de template/versão
+exigem revisão e eventual reinstalação pelo responsável. Worktrees com pins
+diferentes do ambiente compartilhado podem reprovar; o check não escolhe nem
+troca a versão automaticamente. O runtime e seu template continuam parte da
+base de confiança, e a limitação sobre quem controla o Git na seção 6 permanece.
+
 O mesmo compartilhamento de worktree tem um efeito colateral análogo sobre
 `.tools/`, não só sobre hooks. `scripts/check-push.sh` exporta
 `FQ_TOOLS_DIR` apontando para o `.tools/` do repositório **principal**,
