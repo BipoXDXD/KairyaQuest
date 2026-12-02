@@ -94,12 +94,39 @@ describe('LanguageSwitcher', () => {
     }
   })
 
-  it('clicar no outro idioma troca o idioma, o estado dos botões e o rótulo', () => {
+  it('clicar no outro idioma troca a tela e mantém a escolha após o salvamento', async () => {
+    let respond: (response: Response) => void = () => undefined
+    const saving = new Promise<Response>((resolve) => {
+      respond = resolve
+    })
+    const fetchSpy = vi.fn<typeof fetch>(() => saving)
+    vi.stubGlobal('fetch', fetchSpy)
     renderWithI18n(<LanguageSwitcher />, { locale: 'pt-BR' })
 
     fireEvent.click(screen.getByRole('button', { name: 'EN, English' }))
 
+    try {
+      expect(document.documentElement.lang).toBe('en')
+      await vi.waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledWith(
+          '/api/me',
+          expect.objectContaining({ method: 'PATCH', body: '{"locale":"en"}' }),
+        )
+      })
+    } finally {
+      await act(async () => {
+        respond(
+          new Response(JSON.stringify({ display_name: 'Estudante', locale: 'en' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+        await saving
+      })
+    }
+
     expect(document.documentElement.lang).toBe('en')
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en')
     expect(screen.getByRole('button', { name: 'EN, English' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -188,11 +215,15 @@ describe('LanguageSwitcher', () => {
     renderWithSetLocale(setLocale)
     const en = screen.getByRole('button', { name: 'EN, English' })
 
-    fireEvent.click(en)
+    await act(async () => {
+      fireEvent.click(en)
+    })
     await vi.waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent(SAVE_FAILED_EN)
     })
-    fireEvent.click(en)
+    await act(async () => {
+      fireEvent.click(en)
+    })
 
     await vi.waitFor(() => {
       expect(screen.getByRole('status').textContent).toBe('')

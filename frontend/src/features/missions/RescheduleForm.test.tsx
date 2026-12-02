@@ -507,6 +507,137 @@ describe('RescheduleForm: a janela do prazo (pendencia 26)', () => {
     fireEvent.click(screen.getByTestId('reschedule-reason-dificuldade'))
   }
 
+  it('com o formulário aberto por cinco horas, aceita prazo dentro do teto atual', () => {
+    vi.setSystemTime(new Date('2026-12-01T13:00:00Z'))
+    const { onSubmit } = renderForm()
+    abrir()
+    vi.setSystemTime(new Date('2026-12-01T18:00:00Z'))
+
+    fireEvent.focus(campo())
+
+    expect(campo()).toHaveAttribute('max', '2027-12-01T15:00')
+    fireEvent.change(campo(), { target: { value: '2027-12-01T14:00' } })
+    fireEvent.click(screen.getByTestId('reschedule-reason-falta_de_tempo'))
+    expect(salvar()).toBeEnabled()
+    expect(screen.queryByTestId('reschedule-blocked')).not.toBeInTheDocument()
+    fireEvent.click(salvar())
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
+      civil: '2027-12-01T14:00',
+      reason: 'falta_de_tempo',
+      originalDeadline: '2026-10-02T21:00:00Z',
+    })
+  })
+
+  it.each(['prazo', 'motivo'] as const)(
+    'atualiza o teto ao editar %s depois de cinco horas, sem depender de foco',
+    (interaction) => {
+      vi.setSystemTime(new Date('2026-12-01T13:00:00Z'))
+      const { onSave } = renderForm()
+      abrir()
+      if (interaction === 'prazo') {
+        fireEvent.click(screen.getByTestId('reschedule-reason-falta_de_tempo'))
+      } else {
+        fireEvent.change(campo(), { target: { value: '2027-12-01T14:00' } })
+      }
+      vi.setSystemTime(new Date('2026-12-01T18:00:00Z'))
+
+      if (interaction === 'prazo') {
+        fireEvent.change(campo(), { target: { value: '2027-12-01T14:00' } })
+      } else {
+        fireEvent.click(screen.getByTestId('reschedule-reason-falta_de_tempo'))
+      }
+
+      expect(campo()).toHaveAttribute('max', '2027-12-01T15:00')
+      expect(salvar()).toBeEnabled()
+      expect(onSave.mock.lastCall?.[0]).toMatchObject({
+        openedAtMs: Date.parse('2026-12-01T13:00:00Z'),
+        draft: {
+          civil: '2027-12-01T14:00',
+          reason: 'falta_de_tempo',
+          originalDeadline: '2026-10-02T21:00:00Z',
+        },
+      })
+    },
+  )
+
+  it('reamostra a hora no clique Salvar e preserva o rascunho se o teto recuar', () => {
+    vi.setSystemTime(new Date('2026-12-01T13:00:00Z'))
+    const { onSubmit, onSave } = renderForm()
+    abrir()
+    fireEvent.change(campo(), { target: { value: '2027-12-01T09:00' } })
+    fireEvent.click(screen.getByTestId('reschedule-reason-falta_de_tempo'))
+    expect(salvar()).toBeEnabled()
+    const writes = onSave.mock.calls.length
+    vi.setSystemTime(new Date('2026-12-01T11:00:00Z'))
+
+    fireEvent.click(salvar())
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(campo()).toHaveAttribute('max', '2027-12-01T08:00')
+    expect(campo()).toHaveValue('2027-12-01T09:00')
+    expect(screen.getByTestId('reschedule-reason-falta_de_tempo')).toBeChecked()
+    expect(screen.getByTestId('reschedule-blocked')).toHaveTextContent(
+      'O novo prazo pode ser no máximo 365 dias a partir de agora.',
+    )
+    expect(onSave).toHaveBeenCalledTimes(writes)
+  })
+
+  it.each([
+    ['2027-12-01T15:00', true],
+    ['2027-12-01T15:01', false],
+  ] as const)('no teto atualizado, %s é permitido=%s', (civil, allowed) => {
+    vi.setSystemTime(new Date('2026-12-01T13:00:00Z'))
+    const { onSubmit } = renderForm()
+    abrir()
+    vi.setSystemTime(new Date('2026-12-01T18:00:00Z'))
+    fireEvent.change(campo(), { target: { value: civil } })
+    fireEvent.click(screen.getByTestId('reschedule-reason-falta_de_tempo'))
+
+    if (allowed) {
+      expect(salvar()).toBeEnabled()
+      expect(screen.queryByTestId('reschedule-blocked')).not.toBeInTheDocument()
+    } else {
+      expect(salvar()).toBeDisabled()
+      expect(screen.getByTestId('reschedule-blocked')).toHaveTextContent(
+        'O novo prazo pode ser no máximo 365 dias a partir de agora.',
+      )
+    }
+    fireEvent.click(salvar())
+    expect(onSubmit).toHaveBeenCalledTimes(allowed ? 1 : 0)
+    if (allowed) {
+      expect(onSubmit).toHaveBeenCalledWith({
+        civil: '2027-12-01T15:00',
+        reason: 'falta_de_tempo',
+        originalDeadline: '2026-10-02T21:00:00Z',
+      })
+    }
+  })
+
+  it('focar o prazo restaurado atualiza a janela sem salvar ou enviar o rascunho', () => {
+    vi.setSystemTime(new Date('2026-12-01T18:00:00Z'))
+    const { onSave, onSubmit } = renderForm({
+      saved: {
+        openedFor: missao.deadline,
+        openedAtMs: Date.parse('2026-12-01T13:00:00Z'),
+        draft: {
+          civil: '2027-12-01T14:00',
+          reason: 'falta_de_tempo',
+          originalDeadline: missao.deadline,
+        },
+      },
+    })
+    expect(campo()).toHaveAttribute('max', '2027-12-01T10:00')
+
+    fireEvent.focus(campo())
+
+    expect(campo()).toHaveAttribute('max', '2027-12-01T15:00')
+    expect(campo()).toHaveValue('2027-12-01T14:00')
+    expect(screen.getByTestId('reschedule-reason-falta_de_tempo')).toBeChecked()
+    expect(salvar()).toBeEnabled()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
   it('o campo vai de agora a agora+365 dias, na hora civil de Sao Paulo', () => {
     renderForm()
     abrir()
