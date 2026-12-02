@@ -73,7 +73,7 @@ function blockedReason(draft: RescheduleDraft, maxMs: number): MessageKey | null
  *   tabulacao).
  * - **O rascunho mora no registro** (pendencia 112), como o da evidencia: o
  *   reload remonta os cartoes, e o formulario recomeca de `saved` -- aberto,
- *   com o que foi digitado e a janela de quando abriu. Cada mudanca vai para
+ *   com o que foi digitado e a janela inicial de quando abriu. Cada mudanca vai para
  *   `onSave`; fechar pelo botao descarta (`onSave(null)`). Abrir recomeca do
  *   prazo ATUAL, sem motivo marcado.
  * - **Aberto e derivado do prazo**: o disclosure fica aberto enquanto o prazo
@@ -90,7 +90,7 @@ function blockedReason(draft: RescheduleDraft, maxMs: number): MessageKey | null
  * - **Salvar desabilitado com o porque em texto**, ligado por
  *   `aria-describedby`, como o motivo do Concluir bloqueado.
  * - **Janela do prazo de agora a agora+`MAX_DEADLINE_DAYS` dias** (pendencia 26), contada do
- *   instante em que o disclosure abriu: `min`/`max` no campo e o teto no
+ *   instante observado na interacao: `min`/`max` no campo e o teto no
  *   bloqueio. O passado fica com o servidor (`prazo_expirado`).
  * - **Chave retida** (`pendingRetry`: o envio com resultado desconhecido): os
  *   campos continuam editaveis; sem mudar nada, o botao diz "Tentar de novo" e
@@ -135,6 +135,12 @@ export function RescheduleForm({
   const [open, setOpen] = useState<OpenReschedule | null>(() =>
     saved !== null && saved.openedFor === mission.deadline ? saved : null,
   )
+  const [checkedAtMs, setCheckedAtMs] = useState(saved?.openedAtMs ?? 0)
+  const checkNow = () => {
+    const nowMs = Date.now()
+    setCheckedAtMs(nowMs)
+    return nowMs
+  }
   const keep = (next: OpenReschedule | null) => {
     setOpen(next)
     onSave(next)
@@ -168,7 +174,7 @@ export function RescheduleForm({
   }, [closedBySuccess, toggleId])
 
   const draft: RescheduleDraft = current?.draft ?? { civil: '', reason: null }
-  const bounds = deadlineWindow(current?.openedAtMs ?? 0)
+  const bounds = deadlineWindow(checkedAtMs)
   const blocked = blockedReason(draft, bounds.maxMs)
   const retrySame = pendingRetry !== null && sameDraft(pendingRetry, draft)
   const retryLabel = retrySame || failure?.action === 'retry-with-new-operation'
@@ -189,7 +195,7 @@ export function RescheduleForm({
           }
           keep({
             openedFor: mission.deadline,
-            openedAtMs: Date.now(),
+            openedAtMs: checkNow(),
             draft: {
               civil: isoToSaoPauloCivil(mission.deadline),
               reason: null,
@@ -213,7 +219,11 @@ export function RescheduleForm({
                   max={bounds.max}
                   value={draft.civil}
                   disabled={disabled}
+                  onFocus={() => {
+                    checkNow()
+                  }}
                   onChange={(event) => {
+                    checkNow()
                     keep({ ...current, draft: { ...draft, civil: event.target.value } })
                   }}
                 />
@@ -235,6 +245,7 @@ export function RescheduleForm({
                     data-testid={`reschedule-reason-${reason}`}
                     checked={draft.reason === reason}
                     onChange={() => {
+                      checkNow()
                       keep({ ...current, draft: { ...draft, reason } })
                     }}
                     className="size-4 accent-action-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
@@ -262,6 +273,10 @@ export function RescheduleForm({
                   retrySame ? noticeId : null,
                 )}
                 onClick={() => {
+                  const nowMs = checkNow()
+                  if (blockedReason(draft, deadlineWindow(nowMs).maxMs) !== null) {
+                    return
+                  }
                   onSubmit(draft)
                 }}
               >
