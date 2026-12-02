@@ -167,6 +167,148 @@ test('resize fechado só transfere foco que pertencia à Kairya e respeita recol
   expect(unexpected).toEqual([])
 })
 
+for (const origin of ['natural', 'BODY controlado'] as const) {
+  test(`Escape após retry fecha a folha e devolve foco (${origin})`, async ({ page }) => {
+    const history: MessageRead[] = []
+    const unexpected = await fixtures(page, true, history)
+    const posts: { client_message_id: string; content: string }[] = []
+    const contentTypes: (string | undefined)[] = []
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let retried!: () => void
+    const retryStarted = new Promise<void>((resolve) => {
+      retried = resolve
+    })
+    let returned!: () => void
+    const retryReturned = new Promise<void>((resolve) => {
+      returned = resolve
+    })
+    await page.route('**/api/tutoring/messages', async (route) => {
+      const request = route.request()
+      if (request.method() !== 'POST') {
+        await route.fallback()
+        return
+      }
+      const body = request.postDataJSON() as (typeof posts)[number]
+      posts.push(body)
+      contentTypes.push(request.headers()['content-type'])
+      const user: MessageRead = {
+        id: 9401,
+        role: 'user',
+        content: body.content,
+        status: 'completa',
+        client_message_id: body.client_message_id,
+        reply_to_id: null,
+        error_code: null,
+        fallback_model: null,
+        created_at: ONTEM,
+        actions: [],
+      }
+      const retry = posts.length > 1
+      if (retry) {
+        retried()
+        await held
+      }
+      const reply: MessageRead = {
+        ...user,
+        id: retry ? 9403 : 9402,
+        role: 'tutor',
+        content: retry ? 'Resposta local após retry' : 'Parcial local',
+        status: retry ? 'completa' : 'falhou',
+        client_message_id: null,
+        reply_to_id: user.id,
+        error_code: retry ? null : 'provedor_indisponivel',
+      }
+      history.splice(0, history.length, user, reply)
+      await route.fulfill({
+        contentType: 'text/event-stream',
+        body:
+          `event: user_message\ndata: ${JSON.stringify(user)}\n\n` +
+          (retry
+            ? `event: done\ndata: ${JSON.stringify(reply)}\n\n`
+            : 'event: delta\ndata: {"text":"Parcial local"}\n\n' +
+              'event: error\ndata: {"code":"provedor_indisponivel"}\n\n'),
+      })
+      if (retry) returned()
+    })
+    try {
+      await openLocalPanel(page, 'mobile', 'pt-BR')
+      await page.getByTestId('tutor-input').fill('Pergunta local para tentar de novo')
+      await page.getByTestId('tutor-send').click()
+      await expect(page.getByTestId('tutor-retry')).toBeVisible()
+      await page.getByTestId('tutor-retry').click()
+      await retryStarted
+      await expect(page.getByTestId('tutor-retry')).toHaveCount(0)
+      const naturalTarget = await page.evaluate(() => document.activeElement?.tagName ?? 'null')
+      test.info().annotations.push({ type: 'retry-focus-origin', description: naturalTarget })
+      if (origin === 'BODY controlado') {
+        // Regressão determinística separada do blur natural do botão removido.
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+        await expect(page.locator('body')).toBeFocused()
+      }
+
+      await page.keyboard.press('Escape')
+
+      await expect(page.getByRole('dialog', { name: 'Kairya' })).toHaveCount(0)
+      await expect(page.getByTestId('tutor-sheet-open')).toBeFocused()
+      await page.getByTestId('nav-campaigns').focus()
+      await expect(page.getByTestId('nav-campaigns')).toBeFocused()
+    } finally {
+      release()
+    }
+    await retryReturned
+    await expect(page.getByTestId('tutor-live')).toHaveText('Kairya terminou de responder.')
+    await expect(page.getByTestId('nav-campaigns')).toBeFocused()
+    expect(posts).toEqual([
+      {
+        client_message_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        content: 'Pergunta local para tentar de novo',
+      },
+      posts[0],
+    ])
+    expect(contentTypes).toEqual(['application/json', 'application/json'])
+    expect(unexpected).toEqual([])
+  })
+}
+
+test('Escape respeita a camada nativa antes de fechar a folha', async ({ page }) => {
+  const unexpected = await fixtures(page)
+  await openLocalPanel(page, 'mobile', 'pt-BR')
+  await page.getByTestId('tutor-input').focus()
+  await page.evaluate(() => {
+    // Prova da fronteira nativa; não adiciona um fluxo de confirmação ao produto.
+    const modal = document.createElement('dialog')
+    modal.dataset.testid = 'native-modal-probe'
+    modal.setAttribute('aria-label', 'Camada nativa de prova')
+    const button = document.createElement('button')
+    button.textContent = 'Controle da camada nativa'
+    modal.append(button)
+    modal.addEventListener('close', () => modal.remove(), { once: true })
+    document.body.append(modal)
+    modal.showModal()
+  })
+  try {
+    await expect(page.getByRole('dialog', { name: 'Camada nativa de prova' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Controle da camada nativa' })).toBeFocused()
+
+    await page.keyboard.press('Escape')
+
+    await expect(page.getByTestId('native-modal-probe')).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Kairya' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'Kairya' })).toHaveCount(0)
+    await expect(page.getByTestId('tutor-sheet-open')).toBeFocused()
+    expect(unexpected).toEqual([])
+  } finally {
+    await page.evaluate(() => {
+      document.querySelector<HTMLDialogElement>('[data-testid="native-modal-probe"]')?.close()
+      document.querySelector('[data-testid="native-modal-probe"]')?.remove()
+    })
+  }
+})
+
 // Regressões de navegador com POST/GET locais: os quatro fluxos reais de
 // persistência continuam em tutoring.spec.ts (a/b) e tracking.spec.ts (3/4).
 type Decision = 'confirm' | 'reject'
