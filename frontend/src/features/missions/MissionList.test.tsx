@@ -2070,6 +2070,61 @@ describe('MissionList -- iniciar, reagendar e historico de prazos (incremento F)
       )
     })
 
+    it('envia o prazo dentro do teto atual depois de cinco horas com o formulario aberto', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.setSystemTime(new Date('2026-12-01T13:00:00Z'))
+        const atualizada: Mission = {
+          ...pendente,
+          deadline: '2027-12-01T17:00:00.000Z',
+          reschedules: [
+            {
+              previous_deadline: pendente.deadline,
+              new_deadline: '2027-12-01T17:00:00.000Z',
+              reason: 'falta_de_tempo',
+              origin: 'usuario',
+              rescheduled_at: '2026-12-01T18:00:00Z',
+            },
+          ],
+        }
+        const fetchMock = routeFetch({
+          'GET /api/missions': () => Response.json([pendente]),
+          'POST /api/missions/7/reschedule': () => Response.json(atualizada),
+        })
+        renderWithI18n(<MissionList />)
+        await screen.findByTestId('missions-list')
+        const alvo = within(card(7))
+        fireEvent.click(alvo.getByRole('button', { name: 'Reagendar prazo' }))
+
+        vi.setSystemTime(new Date('2026-12-01T18:00:00Z'))
+        const prazo = alvo.getByLabelText('Novo prazo (horário de Brasília)')
+        act(() => prazo.focus())
+        fireEvent.change(prazo, { target: { value: '2027-12-01T14:00' } })
+        fireEvent.click(alvo.getByLabelText('Falta de tempo'))
+        const salvar = alvo.getByTestId('reschedule-submit')
+        expect(salvar).toBeEnabled()
+
+        fireEvent.click(salvar)
+
+        await alvo.findByText('Prazo reagendado.')
+        const envios = requestsTo(fetchMock, 'POST /api/missions/7/reschedule')
+        expect(envios).toHaveLength(1)
+        expect(jsonBody(envios[0])).toEqual({
+          operation_id: K1,
+          new_deadline: '2027-12-01T17:00:00.000Z',
+          reason: 'falta_de_tempo',
+        })
+        expect(alvo.getByTestId('mission-deadline')).toHaveAttribute(
+          'dateTime',
+          '2027-12-01T17:00:00.000Z',
+        )
+        expect(alvo.getByTestId('mission-reschedule-count')).toHaveTextContent('Reagendada 1 vez')
+        expect(alvo.getAllByTestId('mission-reschedule-entry')).toHaveLength(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('falha "edit": a mensagem com role=alert, e o formulario fica com o que foi digitado', async () => {
       const fetchMock = routeFetch({
         'GET /api/missions': () => Response.json([pendente]),
