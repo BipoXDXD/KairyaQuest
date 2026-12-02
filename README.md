@@ -125,11 +125,13 @@ Separe a IA da Kairya dos agentes de desenvolvimento. Assinaturas de Kimi, Codex
 
 Prepare um provedor configurável, com SDK oficial ou HTTPX. Sem credenciais, prepare o contrato e mostre indisponibilidade. Adaptador determinístico é para testes, não tutoria real.
 
-O provedor de produção é a **API da Anthropic** (`claude-sonnet-5-5` por
-padrão), com a chave `FOCUSQUEST_ANTHROPIC_API_KEY` somente no backend. O
-esforço é configurável (`FOCUSQUEST_TUTOR_EFFORT`, `FOCUSQUEST_EVALUATION_EFFORT`),
-o prefixo estático (persona e ferramentas) vai em cache e um teto diário de
-turnos por usuário limita o gasto. Sem chave, mostrar indisponibilidade.
+O provedor de produção é o **Groq Free** (`openai/gpt-oss-20b` no endpoint fixo
+`https://api.groq.com/openai/v1/chat/completions`, detalhes operacionais em
+[docs/GROQ.md](docs/GROQ.md)), com a chave `FOCUSQUEST_GROQ_API_KEY` somente no
+backend e **zero fallback pago**. O raciocínio é fixado em `reasoning_effort="low"`,
+e o teto diário configurável (`FOCUSQUEST_TUTOR_DAILY_TURN_LIMIT`, padrão `60` por
+dia civil em `America/Sao_Paulo`) limita as chamadas por usuário. Sem chave,
+mostrar indisponibilidade.
 
 Mantenha chamadas e credenciais no backend, com limites, timeouts e modelo configuráveis. Não envie chaves ao navegador nem repita chamadas indefinidamente. Falhas não podem duplicar missões ou recompensas.
 
@@ -275,9 +277,9 @@ Registre o handoff de cada PR num arquivo próprio em `docs/handoff/` (regras em
 
 ## 14. Entrega verificável
 
-Entregue uma fatia pequena: API com liveness e readiness real do banco, migração útil, persistência testada, dashboard e chat ligados a um caso de uso. Com credenciais, Kairya propõe uma missão e a cria após confirmação. Sem elas, teste o contrato e mostre indisponibilidade; não simule tutoria real com dados fixos.
+Entregue uma fatia pequena: API com liveness e readiness real do banco, migração útil, persistência testada, dashboard e chat ligados a um caso de uso. Com `FOCUSQUEST_GROQ_API_KEY` configurada (ver [docs/GROQ.md](docs/GROQ.md)), Kairya propõe uma missão e a cria após confirmação. Sem ela, teste o contrato e mostre indisponibilidade; não simule tutoria real com dados fixos.
 
-Entregue Dockerfile, Compose e comandos de setup, diagnóstico, execução, migração, formatação, testes e cobertura. Documente arquitetura, sistema visual e PyCharm. Mostre a estrutura final, o que foi reaproveitado no frontend e a justificativa das reorganizações. Confirme que não criou configurações ou dependências duplicadas.
+Entregue Dockerfile, Compose e comandos de setup, diagnóstico, execução, migração, formatação, testes e cobertura. Documente arquitetura, operação do Groq Free ([docs/GROQ.md](docs/GROQ.md)), sistema visual e PyCharm. Mostre a estrutura final, o que foi reaproveitado no frontend e a justificativa das reorganizações. Confirme que não criou configurações ou dependências duplicadas.
 
 Informe versões, evidências e estados: aprovado, falhou, não executado ou pendente. Demonstre bloqueios por lint, testes e cobertura sem alterar o histórico principal. Confirme hooks e proteções remotas.
 

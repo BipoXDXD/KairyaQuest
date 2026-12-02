@@ -1,57 +1,68 @@
-"""A traducao das excecoes do SDK e do transporte, sem banco e sem servidor.
+"""A traducao das excecoes do transporte e do payload, sem banco e sem servidor.
 
 Importa o nome privado `_traduzir_erros` de proposito: e o unico ponto da
 traducao, e os testes do chat so o exercitam por um caminho (o do servidor
 falso), deixando metade de cada `except` sem prova propria.
 """
 
-import anthropic
 import httpx2
 import pytest
+from pydantic import BaseModel, ValidationError
 
-from focusquest.modules.tutoring.anthropic_provider import _traduzir_erros
+from focusquest.modules.tutoring.groq_provider import _traduzir_erros
 from focusquest.modules.tutoring.provider import (
     ProvedorIndisponivelError,
     TempoEsgotadoError,
 )
 
-_PEDIDO = httpx2.Request("POST", "https://provedor.invalido/v1/messages")
+_PEDIDO = httpx2.Request("POST", "https://provedor.invalido/openai/v1/chat/completions")
 
 
 def _resposta(status: int) -> httpx2.Response:
     return httpx2.Response(status, request=_PEDIDO)
 
 
+def _erro_validacao() -> ValidationError:
+    class _Modelo(BaseModel):
+        campo: int
+
+    try:
+        _Modelo.model_validate({"campo": "nao-inteiro"})
+    except ValidationError as erro:
+        return erro
+    raise AssertionError("ValidationError esperado")  # pragma: no cover
+
+
 CASOS = [
-    pytest.param(
-        anthropic.APITimeoutError(_PEDIDO),
-        TempoEsgotadoError,
-        id="sdk-timeout",
-    ),
     pytest.param(
         httpx2.ReadTimeout("x"),
         TempoEsgotadoError,
-        id="httpx2-timeout-cru",
+        id="httpx2-read-timeout",
     ),
     pytest.param(
-        anthropic.APIConnectionError(request=_PEDIDO),
-        ProvedorIndisponivelError,
-        id="sdk-conexao",
+        httpx2.ConnectTimeout("x"),
+        TempoEsgotadoError,
+        id="httpx2-connect-timeout",
     ),
     pytest.param(
-        anthropic.InternalServerError("falhou", response=_resposta(500), body=None),
+        httpx2.HTTPStatusError("falhou", request=_PEDIDO, response=_resposta(500)),
         ProvedorIndisponivelError,
-        id="sdk-status-500",
-    ),
-    pytest.param(
-        anthropic.APIError("falhou", _PEDIDO, body=None),
-        ProvedorIndisponivelError,
-        id="sdk-erro-generico",
+        id="httpx2-status-500",
     ),
     pytest.param(
         httpx2.ConnectError("x"),
         ProvedorIndisponivelError,
         id="httpx2-transporte-cru",
+    ),
+    pytest.param(
+        _erro_validacao(),
+        ProvedorIndisponivelError,
+        id="pydantic-validation-error",
+    ),
+    pytest.param(
+        ValueError("payload invalido"),
+        ProvedorIndisponivelError,
+        id="value-error-payload",
     ),
 ]
 
@@ -68,10 +79,15 @@ def test_a_excecao_sai_traduzida_com_a_original_como_causa(
     assert saiu.value.__cause__ is original
 
 
-def test_excecao_nao_relacionada_atravessa_sem_traducao() -> None:
-    original = ValueError("nada a ver com o provedor")
-
-    with pytest.raises(ValueError) as saiu, _traduzir_erros():
+@pytest.mark.parametrize(
+    "original",
+    [
+        pytest.param(RuntimeError("erro inesperado"), id="runtime-error"),
+        pytest.param(KeyError("chave"), id="key-error"),
+    ],
+)
+def test_excecao_nao_relacionada_atravessa_sem_traducao(original: Exception) -> None:
+    with pytest.raises(type(original)) as saiu, _traduzir_erros():
         raise original
 
     assert saiu.value is original

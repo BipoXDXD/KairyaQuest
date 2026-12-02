@@ -54,7 +54,7 @@ ENV_PRINCIPAL = (
     "# comentario que atravessa\n"
     f"FOCUSQUEST_DATABASE_URL={PREFIXO}focusquest_do_principal\n"
     f"FOCUSQUEST_TEST_DATABASE_URL={PREFIXO}focusquest_test?options=-c%20x\n"
-    "FOCUSQUEST_TUTOR_MODEL=claude-opus-5\n"
+    "FOCUSQUEST_TUTOR_MAX_TOKENS=9999\n"
 )
 
 
@@ -260,7 +260,8 @@ def test_cria_o_worktree_com_banco_e_portas_proprios(repo: Repositorio) -> None:
     )
     # O resto vem do .env.example, nao do .env do principal.
     assert _valor(env, "FOCUSQUEST_DATABASE_URL") == f"{PREFIXO}focusquest"
-    assert "claude-opus-5" not in env
+    assert _valor(env, "FOCUSQUEST_TUTOR_MAX_TOKENS") == "2048"
+    assert "9999" not in env
     assert "# comentario que atravessa" not in env
     # O principal nao declara deslocamento (0); o primeiro livre e 1.
     assert _valor(env, "FOCUSQUEST_E2E_PORT_OFFSET") == "1"
@@ -305,7 +306,7 @@ def test_o_env_do_worktree_nao_herda_segredo_do_principal(
     carrega-las. Cada chave em branco no `.env.example`, e uma que o exemplo
     nem conhece, recebe um canario no principal: nenhum aparece no worktree."""
     chaves = _chaves_em_branco_do_exemplo()
-    assert "FOCUSQUEST_ANTHROPIC_API_KEY" in chaves
+    assert "FOCUSQUEST_GROQ_API_KEY" in chaves
     canarios = {
         chave: f"CANARY-{uuid.uuid4()}"
         for chave in [*chaves, "FOCUSQUEST_SEGREDO_FORA_DO_EXEMPLO"]
@@ -383,7 +384,7 @@ def test_recusa_se_a_main_nao_tem_env_example(repo: Repositorio) -> None:
 def test_recusa_se_o_exemplo_nao_tem_banco_de_teste(repo: Repositorio) -> None:
     """Servidor e credencial do banco vem do exemplo; sem a linha nao ha de
     onde derivar a URL, e o worktree cairia no banco padrao -- o do principal."""
-    (repo.principal / ".env.example").write_text("FOCUSQUEST_ANTHROPIC_API_KEY=\n")
+    (repo.principal / ".env.example").write_text("FOCUSQUEST_GROQ_API_KEY=\n")
     repo.git("commit", "-q", "-am", "exemplo curto")
     repo.publicar()
     antes = repo.worktrees()

@@ -38,7 +38,7 @@ from integration.conftest import Conversa
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
     Texto,
     TratadorDoFalso,
     eventos_do_roteiro,
@@ -68,14 +68,16 @@ class TratadorUnicodeEscapado(TratadorDoFalso):
         self.send_header("connection", "close")
         self.end_headers()
         for evento in eventos_do_roteiro(falso.roteiro):
-            dados = json.dumps(evento.model_dump(), ensure_ascii=True)
-            self.wfile.write(f"event: {evento.type}\ndata: {dados}\n\n".encode("ascii"))
+            dados = json.dumps(evento, ensure_ascii=True)
+            self.wfile.write(f"data: {dados}\n\n".encode("ascii"))
             self.wfile.flush()
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
 
 
 @pytest.fixture
-def falso() -> Iterator[ServidorAnthropicFalso]:
-    with ServidorAnthropicFalso(tratador=TratadorUnicodeEscapado) as servidor:
+def falso() -> Iterator[ServidorGroqFalso]:
+    with ServidorGroqFalso(tratador=TratadorUnicodeEscapado) as servidor:
         yield servidor
 
 
@@ -208,7 +210,7 @@ def _fechado(observado: ProvedorObservado) -> None:
 def test_delta_surrogate_termina_sse_sem_emitir_ou_gravar_texto_invalido(
     cliente: TestClient,
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
     prefixo: str,
@@ -245,7 +247,7 @@ def test_delta_surrogate_termina_sse_sem_emitir_ou_gravar_texto_invalido(
 @pytest.mark.parametrize("invalido", ["a\ud800b", "a\udfffb"], ids=["alto", "baixo"])
 def test_erro_do_delta_so_e_emitido_depois_de_falha_commitada_e_provedor_fechado(
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
     prefixo: str,
@@ -288,7 +290,7 @@ def test_erro_do_delta_so_e_emitido_depois_de_falha_commitada_e_provedor_fechado
 def test_reenviar_apos_delta_surrogate_cria_so_resposta_nova_e_preserva_falha(
     cliente: TestClient,
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
 ) -> None:
@@ -334,7 +336,7 @@ def test_reenviar_apos_delta_surrogate_cria_so_resposta_nova_e_preserva_falha(
 def test_deltas_unicode_validos_continuam_completos_e_propoem_acao(
     cliente: TestClient,
     fabrica: sessionmaker[Session],
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     tutoria_observada: tuple[Tutoria, ProvedorObservado],
     alvo: str,

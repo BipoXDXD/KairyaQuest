@@ -16,7 +16,8 @@ O que vira ERRO (sai com 1), contado por arquivo e por padrao:
 - header `Authorization` / `Proxy-Authorization` com valor, em texto
   (`Authorization: x`) ou no par `{"name": ..., "value": ...}` do trace;
 - header `x-api-key` com valor que nao seja a chave ficticia do E2E
-  (`e2e-chave-ficticia`, imposta por `scripts/e2e-env.sh`);
+  (`e2e-chave-ficticia`, mantida por compatibilidade historica; o E2E atual
+  usa `FOCUSQUEST_GROQ_API_KEY="e2e-chave-ficticia"` via `Authorization: Bearer`);
 - cookie: `Cookie` / `Set-Cookie` com valor. O backend NAO define nem le
   cookie nenhum (nenhum `set_cookie` em `src/`; nao ha sessao), e o
   `storageState` do E2E parte de `cookies: []`; portanto QUALQUER cookie no
@@ -62,8 +63,8 @@ SAIDA_LIMPO = 0
 SAIDA_ACHOU = 1
 SAIDA_NAO_VARREU = 2
 
-# A chave que `scripts/e2e-env.sh` impoe a API do E2E. E a unica `x-api-key`
-# que pode aparecer num trace sem reprovar.
+# A chave ficticia que `scripts/e2e-env.sh` impoe (`FOCUSQUEST_GROQ_API_KEY`).
+# E a unica `x-api-key` historica aceita sem reprovar caso apareca num trace.
 CHAVE_FICTICIA_DO_E2E = "e2e-chave-ficticia"
 
 PROFUNDIDADE_MAXIMA = 6

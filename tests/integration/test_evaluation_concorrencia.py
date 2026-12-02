@@ -58,15 +58,14 @@ from focusquest.modules.missions.service import (
     criar_missao,
 )
 from focusquest.modules.progression.models import FONTE_BONUS, FONTE_CONCLUSAO, XpEntry
-from focusquest.modules.tutoring.anthropic_provider import ProvedorAnthropic
+from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from focusquest.modules.tutoring.provider import EventoDoProvedor, Ferramenta, Turno
 from focusquest.modules.tutoring.service import Tutoria
 from focusquest.modules.users.models import User
 from integration.provedor_falso import (
-    APOS_O_PRIMEIRO_PEDACO,
     ChamadaDeFerramenta,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
 )
 
 ESTUDANTE = 1
@@ -164,11 +163,11 @@ def test_dois_pedidos_juntos_um_avalia_e_o_outro_recebe_409(
     banco_migrado: Engine,
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missao_com_evidencia: int,
 ) -> None:
     falso.roteiro = Roteiro(
-        segurar_apos_eventos=APOS_O_PRIMEIRO_PEDACO,
+        segurar_apos_eventos=0,
         blocos=(
             ChamadaDeFerramenta(
                 {"verdict": "atende", "feedback": "ok"}, nome="record_evaluation"
@@ -179,15 +178,11 @@ def test_dois_pedidos_juntos_um_avalia_e_o_outro_recebe_409(
     # segura a resposta; aqui a espera e a do teste, e nao a do provedor.
     paciente = dataclasses.replace(
         tutoria,
-        provedor=ProvedorAnthropic(
-            chave="sk-ant-teste",
-            base_url=falso.url,
-            modelo="claude-opus-5",
+        provedor=ProvedorGroq(
+            chave="gsk-teste",
             max_tokens=256,
             timeout_segundos=SEGUNDOS_LIMITE,
-            fallback=True,
-            esforco="low",
-            esforco_da_avaliacao="medium",
+            endpoint=falso.endpoint,
         ),
     )
     barreira = threading.Barrier(2, timeout=SEGUNDOS_LIMITE)
@@ -290,7 +285,7 @@ def test_o_relogio_e_lido_depois_da_trava_da_missao(
     banco_migrado: Engine,
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missao_pendente: int,
 ) -> None:
     """C13, spec (Servicos, passo 1): o pedido que espera a trava de uma
@@ -368,7 +363,7 @@ def test_a_resposta_atrasada_e_a_retomada_disputam_a_segunda_transacao(
             ESTUDANTE,
             missao_com_evidencia,
             clock=lambda: AGORA,
-            modelo="claude-opus-5",
+            modelo=MODELO_GROQ,
             limite_do_orfao=timedelta(0),
         )
         sessao.commit()
@@ -430,7 +425,7 @@ def test_a_resposta_atrasada_e_a_retomada_disputam_a_segunda_transacao(
     assert (avaliacao.state, avaliacao.attempt, avaliacao.model) == (
         EstadoDaAvaliacao.CONCLUIDA,
         1,
-        "claude-opus-5",
+        MODELO_GROQ,
     )
     assert (avaliacao.verdict, avaliacao.feedback) == (Veredito.ATENDE, "de A")
 
@@ -442,7 +437,7 @@ def _tentativa_1_aberta(engine: Engine, mission_id: int) -> Tentativa:
             ESTUDANTE,
             mission_id,
             clock=lambda: AGORA,
-            modelo="claude-opus-5",
+            modelo=MODELO_GROQ,
             limite_do_orfao=timedelta(seconds=90),
         )
         abertura.commit()
@@ -523,7 +518,7 @@ def test_abrir_tentativa_rele_a_avaliacao_ja_carregada_na_sessao(
             ESTUDANTE,
             missao_com_evidencia,
             clock=lambda: AGORA,
-            modelo="claude-opus-5",
+            modelo=MODELO_GROQ,
             limite_do_orfao=timedelta(seconds=90),
         )
         assert isinstance(nova, Tentativa)

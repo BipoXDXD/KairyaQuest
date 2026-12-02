@@ -29,7 +29,7 @@ from integration.falso_do_e2e import TratadorComControle
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
 )
 from integration.relogio_do_e2e import RelogioDoE2E, montar_app_do_e2e
 
@@ -49,7 +49,7 @@ class Cenario:
     """A API do E2E sobre um app de producao falso, e os sinais do teste."""
 
     api: TestClient
-    falso: ServidorAnthropicFalso
+    falso: ServidorGroqFalso
     # O que a rota `/api/avaliar` gravou: `concluida` ou `falhou`.
     banco: list[str] = field(default_factory=list)
     # O pedido ja esta dentro da API.
@@ -59,13 +59,13 @@ class Cenario:
 
 
 @pytest.fixture
-def falso() -> Iterator[ServidorAnthropicFalso]:
-    with ServidorAnthropicFalso(tratador=TratadorComControle) as servidor:
+def falso() -> Iterator[ServidorGroqFalso]:
+    with ServidorGroqFalso(tratador=TratadorComControle) as servidor:
         yield servidor
 
 
 def _producao_falsa(
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     banco: list[str],
     dentro: threading.Event,
     soltar_preso: threading.Event,
@@ -84,7 +84,7 @@ def _producao_falsa(
         liberar = falso.liberar
         dentro.set()
         assert liberar.wait(timeout=10), "o reset nunca sinalizou o falso"
-        resposta = httpx.post(f"{falso.url}/v1/messages", json={"messages": []})
+        resposta = httpx.post(falso.endpoint, json={"messages": []})
         resultado = (
             "concluida" if FERRAMENTA_DA_AVALIACAO in resposta.text else "falhou"
         )
@@ -101,7 +101,7 @@ def _producao_falsa(
 
 
 @pytest.fixture
-def cenario(falso: ServidorAnthropicFalso) -> Iterator[Cenario]:
+def cenario(falso: ServidorGroqFalso) -> Iterator[Cenario]:
     banco: list[str] = []
     dentro = threading.Event()
     soltar_preso = threading.Event()
@@ -178,7 +178,7 @@ def test_reset_recusa_com_409_se_a_api_nao_fica_ociosa_e_nao_mexe_no_falso(
 
 def test_reset_sem_nada_em_voo_so_reinicia_o_falso(cenario: Cenario) -> None:
     cenario.falso.roteiro = ROTEIRO_DO_CENARIO_A
-    assert httpx.post(f"{cenario.falso.url}/v1/messages", json={}).status_code == 200
+    assert httpx.post(cenario.falso.endpoint, json={}).status_code == 200
     assert len(cenario.falso.recebidas) == 1
 
     resposta = cenario.api.post(reset_do_e2e.ROTA_DO_RESET)

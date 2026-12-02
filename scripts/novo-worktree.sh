@@ -17,7 +17,7 @@
 #     abaixo). Nenhuma linha, nenhum valor do .env do principal e lido para
 #     montar o .env novo: ele pode ter chave que o exemplo nao conhece
 #     (as Settings recusam chave extra) e segredo real. As chaves de segredo
-#     (FOCUSQUEST_ANTHROPIC_API_KEY e afins) nascem em branco, como no exemplo, e
+#     (FOCUSQUEST_GROQ_API_KEY e afins) nascem em branco, como no exemplo, e
 #     quem precisar delas no worktree as preenche a mao. O .env do principal so
 #     e lido para saber que bancos e deslocamentos os worktrees registrados
 #     (ele incluso) ja ocupam, sem copiar nada;
@@ -70,8 +70,8 @@
 # O que e um deslocamento livre. Os dois testes valem, nesta ordem:
 #  1. nenhum worktree registrado o reivindica no .env dele (um worktree parado
 #     nao escuta porta nenhuma, e dois parados nao podem levar o mesmo valor);
-#  2. nenhuma das QUATRO portas que ele implica -- API, frontend, falso da
-#     Anthropic e galeria de estados, base + deslocamento -- tem alguem
+#  2. nenhuma das QUATRO portas que ele implica -- API, frontend, falso do
+#     Groq e galeria de estados, base + deslocamento -- tem alguem
 #     escutando em 127.0.0.1 agora. A sondagem e um connect de verdade
 #     (/dev/tcp do bash: existe no macOS e no Linux, sem lsof nem python); so
 #     "Connection refused" conta como porta livre -- qualquer outro resultado

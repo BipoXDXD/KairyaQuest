@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from focusquest.modules.missions.domain import MotivoDoReagendamento
-from focusquest.modules.tutoring.anthropic_provider import (
+from focusquest.modules.tutoring.groq_provider import (
     DESCRICAO_DO_REAGENDAMENTO,
     esquema_do_reagendamento,
 )

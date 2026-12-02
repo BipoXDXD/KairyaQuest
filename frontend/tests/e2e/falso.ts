@@ -9,6 +9,9 @@ import { API_URL, FALSO_URL } from './servers'
  */
 export type Bloco = { text: string[] } | { tool_input: Record<string, unknown>; tool_name?: string }
 
+/** Primeiro evento `delta.content` emitido pelo `ServidorGroqFalso`. */
+export const APOS_O_PRIMEIRO_PEDACO = 1
+
 export interface RoteiroDoFalso {
   blocks: Bloco[]
   http_status?: number
@@ -16,16 +19,12 @@ export interface RoteiroDoFalso {
   retry_after?: number
   cut_after_events?: number
   hold_after_events?: number
-  /** Encerra o stream HTTP 200 com `overloaded_error` após o primeiro delta de texto. */
+  /** Encerra o stream HTTP 200 com `x_groq.error` após o primeiro delta de texto. */
   overload_after_first_text?: boolean
   /** O motivo de parada; sem ele, o falso deriva do roteiro (pendencia 120). */
-  stop_reason?: 'end_turn' | 'tool_use' | 'max_tokens' | 'model_context_window_exceeded' | 'refusal'
-  /**
-   * A troca de modelo depois de uma recusa (fallback do servidor, pendencia
-   * 174): `after_blocks` blocos do modelo pedido antes da troca (0 = antes de
-   * qualquer saida); `sticky` e o roteamento fixo, sem bloco `fallback`.
-   */
-  fallback?: { model?: string; after_blocks?: number; sticky?: boolean }
+  stop_reason?: 'stop' | 'tool_calls' | 'length' | 'content_filter'
+  /** Emite `delta.refusal` para simular recusa do modelo. */
+  refusal?: boolean
 }
 
 async function exigir(resposta: Response, esperado: number): Promise<Response> {

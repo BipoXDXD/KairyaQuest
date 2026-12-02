@@ -1,24 +1,5 @@
 """Camada 3 da conversa com DUAS ferramentas (pendencia 109): o pedido de
-reagendamento pelo `ProvedorAnthropic.responder` de producao.
-
-Uso, uma vez, com a chave vinda do Keychain do macOS so para este processo
-e o `anthropic_base_url` sem override (roteiro da pendencia 42):
-
-    FOCUSQUEST_ANTHROPIC_API_KEY="$(security find-generic-password \\
-      -s focusquest-anthropic -w)" PYTHONPATH=tests \\
-      uv run python -m integration.camada3_do_reagendamento
-
-O turno sai do `montar_turno` de producao com UMA missao avulsa pendente
-(transiente, sem banco) e o pedido "estou sem tempo, adie a missao #N para
-sexta"; o `responder` oferece `create_mission` e `reschedule_mission`, como a
-tela. Aprovado so se o modelo chamar `reschedule_mission` para a missao #N
-com uma entrada que o `RescheduleProposal` aceite.
-
-A referencia da conversa (`camada3.REFERENCIA`) so e REGRAVADA se a sequencia
-de tipos (sem o `ping`) mudou em relacao a gravada: com a mesma sequencia, a
-fotografia de uma ferramenta continua valendo para duas, e o arquivo fica.
-Na tela sai a sequencia, o nome da ferramenta, o `reason` e o `new_deadline`
-(dados de agenda, nao segredo); o texto da resposta, nao.
+reagendamento pelo `ProvedorGroq.responder` de producao.
 """
 
 import json
@@ -27,16 +8,17 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
-import anthropic
+import httpx2
 from pydantic import ValidationError
 
 from focusquest.core.config import Settings
 from focusquest.core.idioma import Idioma
 from focusquest.modules.missions.domain import MissionState, MissionType
 from focusquest.modules.missions.models import Mission
-from focusquest.modules.tutoring.anthropic_provider import ProvedorAnthropic
+from focusquest.modules.tutoring import groq_provider
 from focusquest.modules.tutoring.context import montar_turno
 from focusquest.modules.tutoring.domain import TipoDeAcao
+from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from focusquest.modules.tutoring.persona import persona_do_idioma
 from focusquest.modules.tutoring.provider import (
     MensagemDoTurno,
@@ -49,7 +31,7 @@ from focusquest.modules.tutoring.schemas import RescheduleProposal
 from integration import camada3
 from integration.espiao import Espiao, provedor_espionado
 
-_API_REAL = "api.anthropic.com"
+_API_REAL = "api.groq.com"
 
 ID_DA_MISSAO = 7
 
@@ -60,7 +42,6 @@ _PEDIDO = (
 
 
 def _missao(agora: datetime) -> Mission:
-    """A avulsa pendente, transiente: o `montar_turno` so le os campos."""
     return Mission(
         id=ID_DA_MISSAO,
         instructions="Revisar recursão: 5 exercícios do capítulo 4",
@@ -89,9 +70,8 @@ def turno(agora: datetime) -> Turno:
 
 
 def capturar(
-    provedor: ProvedorAnthropic, espiao: Espiao, *, agora: datetime
+    provedor: ProvedorGroq, espiao: Espiao, *, agora: datetime
 ) -> tuple[list[str], list[Proposta]]:
-    """A sequencia de tipos e as propostas que o `responder` entregou."""
     propostas = [
         evento
         for evento in provedor.responder(turno(agora))
@@ -103,7 +83,6 @@ def capturar(
 def problema_da_proposta(
     propostas: Sequence[Proposta], *, agora: datetime
 ) -> str | None:
-    """`None` se o modelo pediu o reagendamento certo; senao, o que falhou."""
     if not propostas:
         return "o modelo nao propos nada"
     proposta = propostas[-1]
@@ -122,36 +101,28 @@ def problema_da_proposta(
 
 
 def main() -> None:
+    endpoint = groq_provider.ENDPOINT_GROQ
+    if urlsplit(endpoint).hostname != _API_REAL:
+        raise SystemExit(
+            "a camada 3 so grava a API real; o endpoint aponta para "
+            f"'{urlsplit(endpoint).hostname}'"
+        )
     settings = Settings()
-    if urlsplit(settings.anthropic_base_url).hostname != _API_REAL:
-        raise SystemExit(
-            "a camada 3 so grava a API real; o anthropic_base_url aponta para "
-            f"'{urlsplit(settings.anthropic_base_url).hostname}'"
-        )
-    if settings.anthropic_api_key is None:
-        raise SystemExit(
-            "sem FOCUSQUEST_ANTHROPIC_API_KEY no ambiente; nada foi gravado"
-        )
+    if settings.groq_api_key is None:
+        raise SystemExit("sem FOCUSQUEST_GROQ_API_KEY no ambiente; nada foi gravado")
     provedor, espiao = provedor_espionado(
-        chave=settings.anthropic_api_key.get_secret_value(),
-        base_url=settings.anthropic_base_url,
-        modelo=settings.tutor_model,
+        chave=settings.groq_api_key.get_secret_value(),
+        endpoint=endpoint,
         max_tokens=settings.tutor_max_tokens,
         timeout_segundos=settings.tutor_timeout_seconds,
-        fallback=settings.tutor_fallback,
-        esforco=settings.tutor_effort,
-        esforco_da_avaliacao=settings.evaluation_effort,
     )
     agora = datetime.now(UTC)
     try:
         tipos, propostas = capturar(provedor, espiao, agora=agora)
     except (ProvedorIndisponivelError, TempoEsgotadoError) as erro:
         causa = erro.__cause__
-        status = getattr(causa, "status_code", None)
-        corpo = getattr(causa, "body", None)
         raise SystemExit(
-            f"{type(erro).__name__} ({type(causa).__name__}, status {status}): "
-            f"{json.dumps(corpo, ensure_ascii=False)}; nada foi gravado"
+            f"{type(erro).__name__} ({type(causa).__name__}); nada foi gravado"
         ) from None
     json.dump({"eventos": tipos}, sys.stdout)
     sys.stdout.write("\n")
@@ -177,8 +148,8 @@ def main() -> None:
         json.dumps(
             {
                 "capturada_em": datetime.now(UTC).date().isoformat(),
-                "sdk": f"anthropic=={anthropic.__version__}",
-                "modelo": settings.tutor_model,
+                "sdk": f"httpx2=={httpx2.__version__}",
+                "modelo": MODELO_GROQ,
                 "eventos": tipos,
             },
             indent=2,

@@ -9,7 +9,7 @@ import { definirRoteiro, reiniciar, requisicoes } from './falso'
 /**
  * O acompanhamento ponta a ponta (Incremento F): iniciar, reagendar pela tela
  * e a proposta de reagendamento da Kairya confirmada pela pessoa. Navegador
- * real, API real, banco real e o servidor falso da Anthropic como processo.
+ * real, API real, banco real e o servidor falso do Groq como processo.
  *
  * O banco de teste e compartilhado e nao e limpo entre execucoes: cada missao
  * carrega o sufixo `EXECUCAO` e e localizada pelo `id` que a API devolveu,
@@ -56,9 +56,9 @@ interface Missao extends PedidoDeMissao {
   }[]
 }
 
-/** O recorte do corpo que a API mandou ao falso da Anthropic. */
+/** O recorte do corpo que a API mandou ao falso do Groq. */
 interface PedidoAoFalso {
-  tools?: { name: string }[]
+  tools?: { type: string; function: { name: string } }[]
 }
 
 /** Cria uma missao avulsa pela API dedicada e devolve o corpo do 201. */
@@ -311,7 +311,9 @@ test('(3) a Kairya propoe reagendar, a pessoa confirma e o quadro mostra o prazo
   // A API chamou o falso uma vez, oferecendo as DUAS ferramentas.
   const recebidas = await requisicoes()
   expect(recebidas).toHaveLength(1)
-  const nomes = ((recebidas[0]?.body as PedidoAoFalso).tools ?? []).map((f) => f.name).sort()
+  const nomes = ((recebidas[0]?.body as PedidoAoFalso).tools ?? [])
+    .map((f) => f.function.name)
+    .sort()
   expect(nomes).toEqual(['create_mission', 'reschedule_mission'])
 
   // Antes da confirmacao, nada mudou no servidor: proposta nao e acao.

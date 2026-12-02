@@ -1,24 +1,5 @@
 """Camada 3 da AVALIACAO (pendencia 91): a sequencia de TIPOS de evento que a
-API real manda para o `avaliar` de producao.
-
-Uso, uma vez, com a chave vinda do Keychain do macOS so para este processo
-e o `anthropic_base_url` sem override (roteiro da pendencia 42):
-
-    FOCUSQUEST_ANTHROPIC_API_KEY="$(security find-generic-password \\
-      -s focusquest-anthropic -w)" PYTHONPATH=tests \\
-      uv run python -m integration.camada3_da_avaliacao
-
-Diferente de `camada3.py`, a requisicao NAO e remontada a mao: a chamada e o
-proprio `ProvedorAnthropic.avaliar`, com a `FERRAMENTA_DA_AVALIACAO` real
-(`strict`, `tool_choice` auto) e o turno do `montar_turno_da_avaliacao` de
-uma `Tentativa` fixa. O corpo cru chega pelo `Espiao`, no transporte do
-cliente. So uma coisa muda em relacao a producao: `max_retries=0`, para a
-conta das chamadas pagas ser exata.
-
-Grava `referencia_da_avaliacao_real.json` com os nomes dos eventos e o tipo
-de cada bloco/delta -- nunca o veredito, o comentario, os ids ou a chave. Na
-tela sai so a sequencia e se a entrada passou no `EvaluationOutput` (o
-veredito, que e um de tres valores fixos, sai tambem; o comentario, nao).
+API real manda para o `ProvedorGroq.avaliar` de producao.
 """
 
 import json
@@ -28,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-import anthropic
+import httpx2
 from pydantic import ValidationError
 
 from focusquest.core.config import Settings
@@ -39,7 +20,8 @@ from focusquest.modules.evaluation.rubric import (
 )
 from focusquest.modules.evaluation.schemas import EvaluationOutput
 from focusquest.modules.missions.evaluation_records import Tentativa
-from focusquest.modules.tutoring.anthropic_provider import ProvedorAnthropic
+from focusquest.modules.tutoring import groq_provider
+from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from focusquest.modules.tutoring.provider import (
     ProvedorIndisponivelError,
     TempoEsgotadoError,
@@ -49,10 +31,8 @@ from integration.espiao import Espiao, provedor_espionado
 
 REFERENCIA = Path(__file__).with_name("referencia_da_avaliacao_real.json")
 
-_API_REAL = "api.anthropic.com"
+_API_REAL = "api.groq.com"
 
-# Uma entrega que atende ao criterio, para a chamada ter um veredito claro.
-# O conteudo nao vai para a referencia.
 TENTATIVA = Tentativa(
     mission_id=1,
     attempt=1,
@@ -69,7 +49,7 @@ TENTATIVA = Tentativa(
 
 
 def capturar(
-    provedor: ProvedorAnthropic, espiao: Espiao
+    provedor: ProvedorGroq, espiao: Espiao
 ) -> tuple[list[str], dict[str, Any] | None]:
     """A sequencia de tipos e o que `avaliar` devolveu."""
     entrada = provedor.avaliar(
@@ -79,45 +59,33 @@ def capturar(
 
 
 def main() -> None:
+    endpoint = groq_provider.ENDPOINT_GROQ
+    if urlsplit(endpoint).hostname != _API_REAL:
+        raise SystemExit(
+            "a camada 3 so grava a API real; o endpoint aponta para "
+            f"'{urlsplit(endpoint).hostname}'"
+        )
     settings = Settings()
-    if urlsplit(settings.anthropic_base_url).hostname != _API_REAL:
-        raise SystemExit(
-            "a camada 3 so grava a API real; o anthropic_base_url aponta para "
-            f"'{urlsplit(settings.anthropic_base_url).hostname}'"
-        )
-    if settings.anthropic_api_key is None:
-        raise SystemExit(
-            "sem FOCUSQUEST_ANTHROPIC_API_KEY no ambiente; nada foi gravado"
-        )
+    if settings.groq_api_key is None:
+        raise SystemExit("sem FOCUSQUEST_GROQ_API_KEY no ambiente; nada foi gravado")
     provedor, espiao = provedor_espionado(
-        chave=settings.anthropic_api_key.get_secret_value(),
-        base_url=settings.anthropic_base_url,
-        modelo=settings.tutor_model,
-        # A avaliacao usa o proprio `MAX_TOKENS_DA_AVALIACAO`; este e o da
-        # conversa, que `avaliar` nao le.
+        chave=settings.groq_api_key.get_secret_value(),
+        endpoint=endpoint,
         max_tokens=settings.tutor_max_tokens,
         timeout_segundos=settings.tutor_timeout_seconds,
-        fallback=settings.tutor_fallback,
-        esforco=settings.tutor_effort,
-        esforco_da_avaliacao=settings.evaluation_effort,
     )
     try:
         tipos, entrada = capturar(provedor, espiao)
     except (ProvedorIndisponivelError, TempoEsgotadoError) as erro:
-        # A causa e o erro do SDK: o status HTTP e o tipo dele, e o corpo do
-        # erro da API (que diz o que foi recusado; nao tem a chave).
         causa = erro.__cause__
-        status = getattr(causa, "status_code", None)
-        corpo = getattr(causa, "body", None)
         raise SystemExit(
-            f"{type(erro).__name__} ({type(causa).__name__}, status {status}): "
-            f"{json.dumps(corpo, ensure_ascii=False)}; nada foi gravado"
+            f"{type(erro).__name__} ({type(causa).__name__}); nada foi gravado"
         ) from None
     if entrada is None:
         json.dump(tipos, sys.stdout)
         raise SystemExit(
             "\navaliar devolveu None (sem ferramenta ou parada diferente de "
-            "tool_use); nada foi gravado"
+            "tool_calls); nada foi gravado"
         )
     try:
         veredito = EvaluationOutput.model_validate(entrada).verdict.value
@@ -131,8 +99,8 @@ def main() -> None:
         json.dumps(
             {
                 "capturada_em": datetime.now(UTC).date().isoformat(),
-                "sdk": f"anthropic=={anthropic.__version__}",
-                "modelo": settings.tutor_model,
+                "sdk": f"httpx2=={httpx2.__version__}",
+                "modelo": MODELO_GROQ,
                 "eventos": tipos,
             },
             indent=2,

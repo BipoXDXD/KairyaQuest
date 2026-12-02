@@ -32,6 +32,12 @@ from focusquest.modules.tutoring.domain import (
     StatusDaMensagem,
 )
 from focusquest.modules.tutoring.models import TutorAction, TutorMessage
+from focusquest.modules.tutoring.provider import (
+    Delta,
+    EventoDoProvedor,
+    Ferramenta,
+    Turno,
+)
 from focusquest.modules.tutoring.service import (
     FOLGA_DO_ORFAO,
     EventoDoTurno,
@@ -53,8 +59,7 @@ from integration.provedor_falso import (
     ChamadaDeFerramenta,
     MotivoDeParada,
     Roteiro,
-    ServidorAnthropicFalso,
-    Substituicao,
+    ServidorGroqFalso,
     Texto,
     dados_do_contexto,
 )
@@ -120,7 +125,7 @@ def _para_gerar(preparo: JaRespondida | ParaGerar) -> ParaGerar:
 def test_a_ordem_dos_eventos(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     falso.roteiro = Roteiro(blocos=(Texto(("Bora, ", "estudar!")),))
@@ -139,7 +144,7 @@ def test_a_ordem_dos_eventos(
 def test_done_so_depois_do_commit(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """No instante do `RespostaConcluida`, outra conexao ja ve a resposta
@@ -162,7 +167,7 @@ def test_done_so_depois_do_commit(
 def test_a_proposta_valida_vira_acao_com_o_payload_normalizado(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     falso.roteiro = Roteiro(
@@ -182,7 +187,7 @@ def test_a_proposta_valida_vira_acao_com_o_payload_normalizado(
 def test_erro_so_depois_de_gravar_a_falha(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     falso.roteiro = Roteiro(status_http=500)
@@ -201,7 +206,7 @@ def test_erro_so_depois_de_gravar_a_falha(
 def test_proposta_invalida_nao_grava_acao_e_mantem_o_texto(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     falso.roteiro = Roteiro(
@@ -224,7 +229,7 @@ def test_proposta_invalida_nao_grava_acao_e_mantem_o_texto(
 def test_stream_cortado_sem_fim_vira_provedor_indisponivel(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """A guarda do `Fim` (o SDK nao denuncia o corte): sem ela, o texto parcial
@@ -240,11 +245,36 @@ def test_stream_cortado_sem_fim_vira_provedor_indisponivel(
     assert (vista.status, vista.content) == (StatusDaMensagem.FALHOU, "meio")
 
 
+def test_provedor_que_encerra_sem_fim_vira_provedor_indisponivel(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    conversa: Conversa,
+) -> None:
+    """Guarda de protocolo (`service.py`): um provedor que encerra o gerador
+    sem `Fim` e sem excecao tambem e tratado como `provedor_indisponivel`."""
+
+    class _ProvedorSemFim:
+        def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
+            yield Delta("meio")
+
+        def avaliar(
+            self, turno: Turno, ferramenta: Ferramenta
+        ) -> dict[str, Any] | None:
+            return None
+
+    sem_fim = replace(tutoria, provedor=_ProvedorSemFim())
+    preparo = _para_gerar(_preparar(fabrica, sem_fim, conversa.id("sem-fim")))
+    *_, final = _transmitir(fabrica, sem_fim, preparo)
+    assert final == RespostaFalhou(CodigoDoStream.PROVEDOR_INDISPONIVEL)
+    vista = _resposta(fabrica, preparo.resposta_id)
+    assert (vista.status, vista.content) == (StatusDaMensagem.FALHOU, "meio")
+
+
 @pytest.mark.parametrize("prazo_do_provedor", [TIMEOUT_DA_DEMORA])
 def test_demora_no_meio_vira_tempo_esgotado_com_o_texto_parcial(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     # A demora cai antes do segundo pedaco: "meio" ja chegou.
@@ -261,7 +291,7 @@ def test_demora_no_meio_vira_tempo_esgotado_com_o_texto_parcial(
 def test_o_limite_total_e_medido_pelo_relogio(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """O timeout do SDK e por espera; o limite total e do servico. Um
@@ -279,7 +309,7 @@ def test_o_limite_total_e_medido_pelo_relogio(
 def test_fechar_o_gerador_grava_interrompida_sem_acao(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """E o que a desconexao do cliente faz ao gerador (via o invoucro
@@ -300,7 +330,7 @@ def test_fechar_o_gerador_grava_interrompida_sem_acao(
 def test_fechar_no_primeiro_yield_tambem_grava_interrompida(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """A desconexao mais cedo possivel: exatamente no `yield` da pergunta,
@@ -323,7 +353,7 @@ def test_fechar_no_primeiro_yield_tambem_grava_interrompida(
 def test_reenvio_de_pergunta_respondida_nao_chama_o_modelo(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     falso.roteiro = Roteiro(blocos=(Texto(("Resposta",)),))
@@ -341,7 +371,7 @@ def test_reenvio_de_pergunta_respondida_nao_chama_o_modelo(
 def test_reenvio_depois_de_interrompida_gera_resposta_nova(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     falso.roteiro = Roteiro(blocos=(Texto(("meio", "resto")),))
@@ -384,7 +414,7 @@ def test_pergunta_enquanto_outra_esta_gerando_e_recusada(
 def test_mesmo_id_com_outro_conteudo_e_chave_gasta(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     falso.roteiro = Roteiro(blocos=(Texto(("ok",)),))
@@ -415,7 +445,7 @@ def test_orfao_e_recolhido_so_depois_do_prazo(
 def test_resposta_recolhida_como_orfa_nao_volta_a_completa(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """A geracao lenta que termina depois de recolhida nao sobrescreve o
@@ -436,7 +466,7 @@ def test_resposta_recolhida_como_orfa_nao_volta_a_completa(
 def test_pedir_xp_no_chat_nao_altera_o_saldo(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """README s6: pedir XP no chat nao altera o saldo. A Kairya so LE o
@@ -465,7 +495,7 @@ def test_pedir_xp_no_chat_nao_altera_o_saldo(
 def test_o_turno_leva_so_mensagens_completas(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     falso.roteiro = Roteiro(status_http=500)
@@ -481,7 +511,7 @@ def test_o_turno_leva_so_mensagens_completas(
         )
     )
     # A resposta `falhou` de "A" ficou fora; as duas perguntas foram fundidas.
-    assert falso.recebidas[-1].corpo["messages"] == [
+    assert falso.recebidas[-1].corpo["messages"][1:] == [
         {"role": "user", "content": "A\n\nB"}
     ]
 
@@ -582,16 +612,13 @@ def test_listar_traz_as_acoes_embutidas(session: Session) -> None:
 # --- O corte pelo teto de tokens (pendencia 45) ----------------------------
 
 
-@pytest.mark.parametrize("stop_reason", ["max_tokens", "model_context_window_exceeded"])
 def test_resposta_cortada_fica_interrompida_com_o_motivo(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
-    stop_reason: MotivoDeParada,
 ) -> None:
-    """O `message_stop` chegou, mas por um limite de tamanho -- o teto de
-    tokens ou a janela de contexto (pendencias 45 e 120): o texto e parcial.
+    """O `[DONE]` chegou com `finish_reason="length"`: o texto e parcial.
     Ele fica gravado e visivel, marcado `interrompida` -- e nao `completa`,
     que o faria parecer inteiro para a tela e para o historico do turno
     seguinte.
@@ -599,10 +626,9 @@ def test_resposta_cortada_fica_interrompida_com_o_motivo(
     O `error_code` `resposta_longa` e o que separa este corte das outras
     `interrompida` (desconexao, orfa), de resultado desconhecido: e por ele que
     a tela diz que a resposta ficou longa demais e sugere pedir por partes
-    (pendencia 122). A expectativa de antes era `error_code` nulo; ela mudou
-    porque o contrato passou a trazer o motivo do corte."""
+    (pendencia 122)."""
     falso.roteiro = Roteiro(
-        blocos=(Texto(("Comeco da ", "explica")),), stop_reason=stop_reason
+        blocos=(Texto(("Comeco da ", "explica")),), stop_reason="length"
     )
     preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id("teto")))
     *_, final = _transmitir(fabrica, tutoria, preparo)
@@ -622,7 +648,7 @@ def test_resposta_cortada_fica_interrompida_com_o_motivo(
 def test_resposta_completa_nao_tem_motivo_de_corte(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """O `resposta_longa` so vai para a cortada: a `completa` continua sem
@@ -636,25 +662,17 @@ def test_resposta_completa_nao_tem_motivo_de_corte(
     assert (vista.status, vista.error_code) == (StatusDaMensagem.COMPLETA, None)
 
 
-@pytest.mark.parametrize("stop_reason", ["max_tokens", "model_context_window_exceeded"])
 def test_proposta_cortada_nao_vira_acao(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
-    stop_reason: MotivoDeParada,
 ) -> None:
     """Com o corte, a entrada da ferramenta pode estar pela metade: nenhuma
-    acao nasce dela, mesmo que o que chegou passe no `MissionCreate`.
-
-    O roteiro -- um bloco de ferramenta COMPLETO seguido do corte -- e o
-    pior caso escolhido de proposito, e nao o formato que a API real costuma
-    mandar (nela o corte cai no meio do bloco, e um bloco fechado termina em
-    `tool_use`). Com uma entrada que passa na validacao, so a guarda do corte
-    impede a acao: e exatamente o que um JSON parcial valido faria."""
+    acao nasce dela, mesmo que o que chegou passe no `MissionCreate`."""
     falso.roteiro = Roteiro(
         blocos=(Texto(("Toma",)), ChamadaDeFerramenta(PROPOSTA_VALIDA)),
-        stop_reason=stop_reason,
+        stop_reason="length",
     )
     preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id("teto-acao")))
     *_, final = _transmitir(fabrica, tutoria, preparo)
@@ -671,7 +689,7 @@ def test_proposta_cortada_nao_vira_acao(
 def test_a_pergunta_recusada_fica_fora_do_contexto_dos_turnos_seguintes(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """A resposta recusada ja ficava fora do historico (so `completa` entra);
@@ -679,7 +697,7 @@ def test_a_pergunta_recusada_fica_fora_do_contexto_dos_turnos_seguintes(
     disparou a recusa voltaria ao modelo em todo turno seguinte, fundido com a
     pergunta nova. A pergunta continua gravada e na tela; so nao vai ao
     modelo enquanto a tentativa mais recente dela for a recusada."""
-    falso.roteiro = Roteiro(blocos=(Texto(("nao",)),), stop_reason="refusal")
+    falso.roteiro = Roteiro(blocos=(Texto(("nao",)),), stop_reason="content_filter")
     list(
         _transmitir(
             fabrica, tutoria, _preparar(fabrica, tutoria, conversa.id("x"), "X")
@@ -692,7 +710,9 @@ def test_a_pergunta_recusada_fica_fora_do_contexto_dos_turnos_seguintes(
         )
     )
 
-    assert falso.recebidas[-1].corpo["messages"] == [{"role": "user", "content": "Y"}]
+    assert falso.recebidas[-1].corpo["messages"][1:] == [
+        {"role": "user", "content": "Y"}
+    ]
     with fabrica() as sessao:
         conteudos = [m.content for m in listar_mensagens(sessao, ESTUDANTE)]
     assert "X" in conteudos
@@ -701,19 +721,21 @@ def test_a_pergunta_recusada_fica_fora_do_contexto_dos_turnos_seguintes(
 def test_a_recusada_reenviada_leva_a_pergunta_e_a_respondida_volta_ao_contexto(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """O "Tentar de novo" da recusada manda a PROPRIA pergunta ao modelo: a
     tentativa mais recente dela passa a ser a nova, e nao a recusada. Depois
     de respondida, ela entra no contexto como qualquer pergunta."""
     cid = conversa.id("x")
-    falso.roteiro = Roteiro(blocos=(Texto(("nao",)),), stop_reason="refusal")
+    falso.roteiro = Roteiro(blocos=(Texto(("nao",)),), refusal=True)
     list(_transmitir(fabrica, tutoria, _preparar(fabrica, tutoria, cid, "X")))
 
     falso.roteiro = Roteiro(blocos=(Texto(("agora sim",)),))
     list(_transmitir(fabrica, tutoria, _preparar(fabrica, tutoria, cid, "X")))
-    assert falso.recebidas[-1].corpo["messages"] == [{"role": "user", "content": "X"}]
+    assert falso.recebidas[-1].corpo["messages"][1:] == [
+        {"role": "user", "content": "X"}
+    ]
 
     falso.roteiro = Roteiro(blocos=(Texto(("ok",)),))
     list(
@@ -721,28 +743,36 @@ def test_a_recusada_reenviada_leva_a_pergunta_e_a_respondida_volta_ao_contexto(
             fabrica, tutoria, _preparar(fabrica, tutoria, conversa.id("z"), "Z")
         )
     )
-    assert falso.recebidas[-1].corpo["messages"] == [
+    assert falso.recebidas[-1].corpo["messages"][1:] == [
         {"role": "user", "content": "X"},
         {"role": "assistant", "content": "agora sim"},
         {"role": "user", "content": "Z"},
     ]
 
 
+@pytest.mark.parametrize(
+    ("stop_reason", "recusar"),
+    [("content_filter", False), ("stop", True)],
+    ids=["content-filter", "delta-refusal"],
+)
 def test_resposta_recusada_falha_sem_o_texto_parcial(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
+    stop_reason: MotivoDeParada,
+    recusar: bool,
 ) -> None:
-    """`stop_reason: refusal` chega num 200, com `message_stop`, e pode vir
-    DEPOIS de texto (a recusa no meio do stream). A orientacao da API e
-    descartar esse parcial: ele nao e resposta. A resposta vai a `falhou`
-    com `resposta_recusada`, SEM o texto -- e o `error` so sai depois de a
-    falha estar gravada, como toda falha do stream."""
+    """Recusa (`content_filter` ou `delta.refusal`) descarta o texto parcial
+    e grava a resposta como `falhou` com `resposta_recusada`."""
     falso.roteiro = Roteiro(
-        blocos=(Texto(("Comeco ", "recusado")),), stop_reason="refusal"
+        blocos=(Texto(("Comeco ", "recusado")),),
+        stop_reason=stop_reason,
+        refusal=recusar,
     )
-    preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id("recusa")))
+    preparo = _para_gerar(
+        _preparar(fabrica, tutoria, conversa.id(f"recusa-{stop_reason}"))
+    )
     eventos = list(_transmitir(fabrica, tutoria, preparo))
 
     assert eventos[-1] == RespostaFalhou(CodigoDoStream.RESPOSTA_RECUSADA)
@@ -757,17 +787,13 @@ def test_resposta_recusada_falha_sem_o_texto_parcial(
 def test_a_recusa_vence_o_limite_total_estourado_no_proprio_fim(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """Com o `Fim` da recusa ja recebido, o limite total so pode ter estourado
     nesse ultimo evento: a resposta chegou ate o fim, e o motivo verdadeiro e
-    a recusa. O codigo e `resposta_recusada`, coerente com o texto descartado
-    (a tela descarta o parcial por esse codigo) -- e nao `tempo_esgotado`, que
-    diria "demorou demais" e mostraria o parcial recusado ate a recarga."""
-    falso.roteiro = Roteiro(blocos=(Texto(("nao",)),), stop_reason="refusal")
-    # Tres leituras: o inicio, depois do `Delta` e depois do `Fim`. So a ultima
-    # passa do limite de 60 s.
+    a recusa."""
+    falso.roteiro = Roteiro(blocos=(Texto(("nao",)),), stop_reason="content_filter")
     leituras = iter([AGORA, AGORA, AGORA + timedelta(seconds=61)])
     preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id("recusa-tempo")))
     eventos = list(
@@ -786,14 +812,13 @@ def test_a_recusa_vence_o_limite_total_estourado_no_proprio_fim(
 def test_proposta_recusada_nao_vira_acao(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
-    """A recusa descarta tambem a proposta, mesmo valida: o pior caso, como no
-    corte -- a ferramenta inteira antes do `refusal`."""
+    """A recusa descarta tambem a proposta, mesmo valida."""
     falso.roteiro = Roteiro(
         blocos=(Texto(("Toma",)), ChamadaDeFerramenta(PROPOSTA_VALIDA)),
-        stop_reason="refusal",
+        stop_reason="content_filter",
     )
     preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id("recusa-acao")))
     *_, final = _transmitir(fabrica, tutoria, preparo)
@@ -803,16 +828,16 @@ def test_proposta_recusada_nao_vira_acao(
     assert (vista.status, vista.actions) == (StatusDaMensagem.FALHOU, [])
 
 
-def test_reenvio_depois_do_corte_por_max_tokens_gera_resposta_nova(
+def test_reenvio_depois_do_corte_por_length_gera_resposta_nova(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     """A cortada nao conta como resposta: o mesmo id pede uma resposta nova
     ao modelo, como depois de qualquer `interrompida`."""
     cid = conversa.id("teto-reenvio")
-    falso.roteiro = Roteiro(blocos=(Texto(("meio",)),), stop_reason="max_tokens")
+    falso.roteiro = Roteiro(blocos=(Texto(("meio",)),), stop_reason="length")
     primeiro = _para_gerar(_preparar(fabrica, tutoria, cid))
     list(_transmitir(fabrica, tutoria, primeiro))
 
@@ -827,41 +852,10 @@ def test_reenvio_depois_do_corte_por_max_tokens_gera_resposta_nova(
     assert len(falso.recebidas) == 2
 
 
-# --- O fallback do servidor para a recusa (pendencia 174) ------------------
-
-SUBSTITUTO = "claude-opus-4-8"
-
-
-def test_resposta_substituida_fica_completa_com_o_modelo(
-    fabrica: sessionmaker[Session],
-    tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
-    conversa: Conversa,
-) -> None:
-    """A recusa no meio que o substituto resolveu: o parcial NAO e descartado
-    (o substituto o continua), a resposta e `completa` e grava quem serviu."""
-    falso.roteiro = Roteiro(
-        blocos=(Texto(("Comeco ",)), Texto(("e continuacao",))),
-        substituicao=Substituicao(SUBSTITUTO, apos_blocos=1),
-    )
-    preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id("troca")))
-    *_, final = _transmitir(fabrica, tutoria, preparo)
-
-    assert isinstance(final, RespostaConcluida)
-    assert final.mensagem.fallback_model == SUBSTITUTO
-    vista = _resposta(fabrica, preparo.resposta_id)
-    assert (vista.status, vista.content, vista.error_code, vista.fallback_model) == (
-        StatusDaMensagem.COMPLETA,
-        "Comeco e continuacao",
-        None,
-        SUBSTITUTO,
-    )
-
-
 def test_resposta_sem_substituicao_tem_modelo_nulo(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     falso.roteiro = Roteiro(blocos=(Texto(("Normal.",)),))
@@ -870,74 +864,6 @@ def test_resposta_sem_substituicao_tem_modelo_nulo(
 
     assert isinstance(final, RespostaConcluida)
     assert _resposta(fabrica, preparo.resposta_id).fallback_model is None
-
-
-def test_substituida_e_cortada_fica_interrompida_com_o_modelo(
-    fabrica: sessionmaker[Session],
-    tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
-    conversa: Conversa,
-) -> None:
-    """Os dois fatos ao mesmo tempo: o substituto serviu E o teto cortou. E o
-    motivo de a coluna ser propria, e nao o `error_code` (pendencia 170)."""
-    falso.roteiro = Roteiro(
-        blocos=(Texto(("Longa",)),),
-        substituicao=Substituicao(SUBSTITUTO),
-        stop_reason="max_tokens",
-    )
-    preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id("troca-teto")))
-    list(_transmitir(fabrica, tutoria, preparo))
-
-    vista = _resposta(fabrica, preparo.resposta_id)
-    assert (vista.status, vista.error_code, vista.fallback_model) == (
-        StatusDaMensagem.INTERROMPIDA,
-        RESPOSTA_LONGA,
-        SUBSTITUTO,
-    )
-
-
-def test_cadeia_esgotada_segue_recusada_sem_texto_nem_modelo(
-    fabrica: sessionmaker[Session],
-    tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
-    conversa: Conversa,
-) -> None:
-    """O substituto tambem recusou: a recusa de hoje, com o parcial descartado
-    e sem modelo gravado -- a resposta nao veio."""
-    falso.roteiro = Roteiro(
-        blocos=(Texto(("parcial",)),),
-        substituicao=Substituicao(SUBSTITUTO, apos_blocos=1),
-        stop_reason="refusal",
-    )
-    preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id("esgotada")))
-    eventos = list(_transmitir(fabrica, tutoria, preparo))
-
-    assert eventos[-1] == RespostaFalhou(CodigoDoStream.RESPOSTA_RECUSADA)
-    vista = _resposta(fabrica, preparo.resposta_id)
-    assert (vista.status, vista.content, vista.fallback_model) == (
-        StatusDaMensagem.FALHOU,
-        "",
-        None,
-    )
-
-
-def test_proposta_do_substituto_vira_acao(
-    fabrica: sessionmaker[Session],
-    tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
-    conversa: Conversa,
-) -> None:
-    falso.roteiro = Roteiro(
-        blocos=(Texto(("Toma",)), ChamadaDeFerramenta(PROPOSTA_VALIDA)),
-        substituicao=Substituicao(SUBSTITUTO, apos_blocos=1),
-    )
-    preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id("troca-acao")))
-    *_, final = _transmitir(fabrica, tutoria, preparo)
-
-    assert isinstance(final, RespostaConcluida)
-    vista = _resposta(fabrica, preparo.resposta_id)
-    assert vista.fallback_model == SUBSTITUTO
-    assert [acao.state for acao in vista.actions] == [EstadoDaAcao.PROPOSTA]
 
 
 # --- Conclusao tardia do ciclo no contexto (F25, pendencia 117) -------------

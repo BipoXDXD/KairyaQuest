@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Executa o comando recebido com a API apontada para o banco de TESTE e para
-# o servidor FALSO da Anthropic, com a chave ficticia imposta.
+# o servidor FALSO do Groq, com a chave ficticia imposta.
 #
 # Duas guardas, as duas antes de o comando rodar: o banco precisa ter nome
-# terminando em `_test`, e o provedor (FOCUSQUEST_ANTHROPIC_BASE_URL, que o
+# terminando em `_test`, e o provedor (FOCUSQUEST_E2E_GROQ_URL, que o
 # playwright.config.ts define) precisa estar em loopback. E a chave da API e
 # SEMPRE a ficticia, qualquer que seja a do .env ou a do ambiente.
 #
@@ -47,11 +47,11 @@ cd "$ROOT"
 # recusar, o comando nao roda -- `set -e` derruba o script na propria
 # substituicao.
 url="$(PYTHONPATH=tests uv run python - <<'PY'
+import os
 from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
-from focusquest.core.config import Settings
 from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 from focusquest.core.database import create_engine_from_url
 from integration.banco_de_teste import exigir_banco_de_teste
@@ -70,20 +70,17 @@ finally:
     engine.dispose()
 
 # O provedor da API do E2E tem de ser a MAQUINA LOCAL (o servidor falso).
-# Lista de permissao, e nao recusa de um nome. A chave real mora no Keychain
-# do macOS, nunca no .env (decisao D-a, emenda E1 do 1b-2) -- mas uma chave
-# posta no ambiente do shell ou no .env por engano chegaria aqui, e o
-# pre-push exporta toda FOCUSQUEST_* do .env para o worktree do gate. Com o
-# provedor fora da maquina -- a Anthropic, um proxy, um IP --, essa chave e o
-# gasto iriam para longe do teste. So o HOST vai para a mensagem: uma URL com
-# credencial embutida iria inteira para o log.
-endereco = Settings(database_url=url).anthropic_base_url
+# Lista de permissao, e nao recusa de um nome. Mesmo com uma chave real posta
+# no ambiente ou no .env por engano (ou exportada pelo pre-push), a API do E2E
+# nao pode falar com o Groq real, um proxy ou um IP externo. So o HOST vai
+# para a mensagem: uma URL com credencial embutida iria inteira para o log.
+endereco = os.environ.get("FOCUSQUEST_E2E_GROQ_URL", "")
 host = urlsplit(endereco).hostname
 if host not in {"127.0.0.1", "localhost", "::1"}:
     raise SystemExit(
         "recusando subir a API do E2E com o provedor em "
         f"'{host}'; o E2E so fala com o servidor falso em loopback -- "
-        "confira FOCUSQUEST_ANTHROPIC_BASE_URL (o playwright.config.ts a define)"
+        "confira FOCUSQUEST_E2E_GROQ_URL (o playwright.config.ts a define)"
     )
 
 # hide_password=False de proposito: o valor vai para uma variavel de ambiente
@@ -93,11 +90,10 @@ PY
 )"
 
 export FOCUSQUEST_DATABASE_URL="$url"
-# A chave da API do E2E e SEMPRE a ficticia. A real mora no Keychain e nao
-# deveria estar em lugar nenhum daqui, mas uma chave posta por engano chegaria
-# a este ambiente pelo shell, pelo .env (o Settings o le) ou pelo pre-push
-# (que exporta toda FOCUSQUEST_* do .env para o worktree): impor aqui, no
-# unico caminho de subida da API do E2E, fecha os tres. O valor nao imita o
+# A chave da API do E2E e SEMPRE a ficticia. Uma chave real posta por engano
+# chegaria a este ambiente pelo shell, pelo .env (o Settings o le) ou pelo
+# pre-push (que exporta toda FOCUSQUEST_* do .env para o worktree): impor aqui,
+# no unico caminho de subida da API do E2E, fecha os tres. O valor nao imita o
 # formato de uma chave real.
-export FOCUSQUEST_ANTHROPIC_API_KEY="e2e-chave-ficticia"
+export FOCUSQUEST_GROQ_API_KEY="e2e-chave-ficticia"
 exec "$@"

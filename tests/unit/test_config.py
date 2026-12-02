@@ -131,7 +131,7 @@ def _settings_do_arquivo(
     """Um `Settings` lido SO de um .env escrito pelo teste.
 
     Tira do ambiente TODA variavel `FOCUSQUEST_*` presente no processo, nao
-    so as de banco e a chave da Anthropic: no pydantic-settings a variavel de
+    so as de banco e a chave do Groq: no pydantic-settings a variavel de
     AMBIENTE vence o arquivo, entao qualquer `FOCUSQUEST_*` que sobrevivesse
     aqui leria o valor do processo, nao o do .env que este teste acabou de
     escrever. O `pre-push` (scripts/check-push.sh + scripts/push-env.sh)
@@ -144,11 +144,7 @@ def _settings_do_arquivo(
     variaveis exportadas (valores do `.env.example`), as tres reprovacoes do
     `pre-push` foram reproduzidas fora dele, e o delenv abaixo as fez passar.
     O `chdir` continua tirando o .env real do repositorio da jogada; o
-    delenv tira o ambiente. Isto NAO toca a guarda de sessao de
-    `tests/conftest.py` (`FOCUSQUEST_ANTHROPIC_BASE_URL`): o `monkeypatch`
-    deste teste restaura o ambiente no teardown, entao a guarda volta a
-    valer para o proximo teste -- o mesmo mecanismo que
-    `test_padroes_da_tutoria` ja usa para o mesmo fim.
+    delenv tira o ambiente.
     """
     for chave in list(os.environ):
         if chave.startswith("FOCUSQUEST_"):
@@ -158,37 +154,35 @@ def _settings_do_arquivo(
     return Settings()
 
 
-def test_a_chave_da_anthropic_e_opcional(
+def test_a_chave_do_groq_e_opcional(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Sem chave, o Settings carrega: a ausencia e um estado do produto
     (a Kairya indisponivel, README s14), nao configuracao esquecida."""
-    assert _settings_do_arquivo(monkeypatch, tmp_path, "").anthropic_api_key is None
+    assert _settings_do_arquivo(monkeypatch, tmp_path, "").groq_api_key is None
 
 
 def test_chave_vazia_no_env_conta_como_ausente(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A linha do .env.example e `FOCUSQUEST_ANTHROPIC_API_KEY=`, vazia.
+    """A linha do .env.example e `FOCUSQUEST_GROQ_API_KEY=`, vazia.
 
     Sem `env_ignore_empty`, ela viraria `SecretStr("")`, e a tela diria que a
     Kairya esta disponivel ate a primeira mensagem receber 401.
     """
-    settings = _settings_do_arquivo(
-        monkeypatch, tmp_path, "FOCUSQUEST_ANTHROPIC_API_KEY=\n"
-    )
-    assert settings.anthropic_api_key is None
+    settings = _settings_do_arquivo(monkeypatch, tmp_path, "FOCUSQUEST_GROQ_API_KEY=\n")
+    assert settings.groq_api_key is None
 
 
 def test_a_chave_nao_aparece_na_representacao(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     settings = _settings_do_arquivo(
-        monkeypatch, tmp_path, "FOCUSQUEST_ANTHROPIC_API_KEY=sk-ant-segredo\n"
+        monkeypatch, tmp_path, "FOCUSQUEST_GROQ_API_KEY=gsk_segredo_teste\n"
     )
-    assert settings.anthropic_api_key == SecretStr("sk-ant-segredo")
-    assert "sk-ant-segredo" not in repr(settings)
-    assert "sk-ant-segredo" not in str(settings)
+    assert settings.groq_api_key == SecretStr("gsk_segredo_teste")
+    assert "gsk_segredo_teste" not in repr(settings)
+    assert "gsk_segredo_teste" not in str(settings)
 
 
 def test_o_nivel_de_log_e_campo_declarado_do_settings(
@@ -204,89 +198,50 @@ def test_o_nivel_de_log_e_campo_declarado_do_settings(
 
 
 def test_padroes_da_tutoria(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Os padroes da spec -- e o endereco da API escrito por extenso.
-
-    O `delenv` desfaz, so neste teste, a guarda de `tests/conftest.py`: e o
-    unico jeito de ler o padrao de verdade.
-    """
-    monkeypatch.delenv("FOCUSQUEST_ANTHROPIC_BASE_URL", raising=False)
+    """Os padroes da spec, sem override de modelo, endpoint ou fallback."""
     settings = _settings_do_arquivo(monkeypatch, tmp_path, "")
-    assert settings.anthropic_base_url == "https://api.anthropic.com"
-    assert settings.tutor_model == "claude-sonnet-5-5"
     assert settings.tutor_max_tokens == 2048
     assert settings.tutor_timeout_seconds == 54
     assert settings.tutor_history_messages == 20
     assert settings.tutor_daily_turn_limit == 60
-    assert settings.tutor_fallback is False
-    assert settings.tutor_effort == "low"
-    assert settings.evaluation_effort == "medium"
+    assert "anthropic_api_key" not in Settings.model_fields
+    assert "anthropic_base_url" not in Settings.model_fields
+    assert not any(
+        nome.startswith(("groq_", "anthropic_")) and nome != "groq_api_key"
+        for nome in Settings.model_fields
+    )
 
 
 @pytest.mark.parametrize(
-    "linha", ["FOCUSQUEST_TUTOR_EFFORT=max", "FOCUSQUEST_EVALUATION_EFFORT=alto"]
+    "linha",
+    [
+        "FOCUSQUEST_ANTHROPIC_API_KEY=qualquer",
+        "FOCUSQUEST_TUTOR_MODEL=qualquer",
+        "FOCUSQUEST_TUTOR_FALLBACK=false",
+        "FOCUSQUEST_GROQ_ENDPOINT=http://127.0.0.1:9",
+    ],
 )
-def test_esforco_recusa_valor_fora_da_lista(
+def test_variavel_do_provedor_antigo_impede_a_partida(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, linha: str
 ) -> None:
-    """Um esforco que a API nao conhece falha na partida, nao no primeiro
-    pedido ao modelo."""
+    """Um .env que traga chave do provedor antigo ou override de modelo/endpoint
+    nao sobe: o `extra="forbid"` obriga a limpar o .env antes do deploy."""
     with pytest.raises(ValidationError) as erro:
-        _settings_do_arquivo(monkeypatch, tmp_path, linha + "\n")
-    assert [e["type"] for e in erro.value.errors()] == ["literal_error"]
-
-
-def test_variavel_do_provedor_antigo_impede_a_partida(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Um .env de producao que ainda traga a chave do provedor removido nao
-    sobe: o `extra="forbid"` obriga a limpar o .env antes do deploy. O nome
-    e montado em pedacos para a fitness function do provedor removido
-    (`tests/unit/test_sem_*.py`) nao o achar."""
-    antiga = "FOCUSQUEST_" + "GR" + "OQ_API_KEY"
-    with pytest.raises(ValidationError) as erro:
-        _settings_do_arquivo(monkeypatch, tmp_path, f"{antiga}=qualquer\n")
+        _settings_do_arquivo(monkeypatch, tmp_path, f"{linha}\n")
     assert [e["type"] for e in erro.value.errors()] == ["extra_forbidden"]
-
-
-@pytest.mark.parametrize(("valor", "esperado"), [("false", False), ("true", True)])
-def test_o_fallback_da_recusa_desliga_pelo_env(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, valor: str, esperado: bool
-) -> None:
-    """`FOCUSQUEST_TUTOR_FALLBACK=false` e a saida de emergencia se o beta do
-    fallback mudar e a API passar a recusar a requisicao (pendencia 174)."""
-    settings = _settings_do_arquivo(
-        monkeypatch, tmp_path, f"FOCUSQUEST_TUTOR_FALLBACK={valor}\n"
-    )
-    assert settings.tutor_fallback is esperado
-
-
-def test_o_fallback_da_recusa_recusa_valor_que_nao_e_booleano(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Um `talvez` nao liga nem desliga: e erro na partida, e nao um padrao
-    escolhido em silencio."""
-    with pytest.raises(ValidationError) as erro:
-        _settings_do_arquivo(
-            monkeypatch, tmp_path, "FOCUSQUEST_TUTOR_FALLBACK=talvez\n"
-        )
-    assert [(e["loc"], e["type"]) for e in erro.value.errors()] == [
-        (("tutor_fallback",), "bool_parsing")
-    ]
 
 
 def test_o_env_example_traz_os_padroes_da_tutoria() -> None:
     """O `.env` nasce copiado do `.env.example`, e o arquivo VENCE o padrao do
     `Settings`: um numero velho no exemplo anularia a mudanca do padrao para
-    quem copiar. Por isso os dois andam juntos (pendencia 173: o teto subiu
-    de 1024 para 4096 e o exemplo tinha 1024; depois desceu para 2048)."""
+    quem copiar. Por isso os dois andam juntos."""
     linhas = dict(
         linha.split("=", 1)
         for linha in (RAIZ / ".env.example").read_text().splitlines()
-        if linha.startswith(("FOCUSQUEST_TUTOR_", "FOCUSQUEST_EVALUATION_"))
+        if linha.startswith("FOCUSQUEST_TUTOR_")
     )
     campos = Settings.model_fields
     assert linhas == {
-        "FOCUSQUEST_TUTOR_MODEL": str(campos["tutor_model"].default),
         "FOCUSQUEST_TUTOR_MAX_TOKENS": str(campos["tutor_max_tokens"].default),
         "FOCUSQUEST_TUTOR_TIMEOUT_SECONDS": str(
             int(campos["tutor_timeout_seconds"].default)
@@ -297,9 +252,6 @@ def test_o_env_example_traz_os_padroes_da_tutoria() -> None:
         "FOCUSQUEST_TUTOR_DAILY_TURN_LIMIT": str(
             campos["tutor_daily_turn_limit"].default
         ),
-        "FOCUSQUEST_TUTOR_FALLBACK": str(campos["tutor_fallback"].default).lower(),
-        "FOCUSQUEST_TUTOR_EFFORT": campos["tutor_effort"].default,
-        "FOCUSQUEST_EVALUATION_EFFORT": campos["evaluation_effort"].default,
     }
 
 
@@ -321,34 +273,28 @@ def test_limites_da_tutoria_recusam_zero(
         _settings_do_arquivo(monkeypatch, tmp_path, linha + "\n")
 
 
-def test_a_suite_nunca_aponta_para_a_anthropic(
+def test_a_suite_nunca_alcanca_o_endpoint_real_do_groq(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A guarda de `tests/conftest.py` vale para todo teste.
+    """A guarda de `tests/conftest.py` vale para todo teste."""
+    from focusquest.modules.tutoring import groq_provider
 
-    A chave de verdade mora no Keychain do macOS, nunca no .env (decisao
-    D-a); a guarda protege contra uma chave posta por engano no ambiente ou
-    no .env, e contra o `pre-push`, que exporta toda `FOCUSQUEST_*` do .env.
-    Com a guarda, um teste que esquecesse o override do provedor bateria numa
-    porta fechada, e nao numa chamada paga.
-    """
-    # Sem o .env do repositorio: o teste prova a guarda do AMBIENTE, e um .env
-    # local com chave desconhecida o derrubaria por outro motivo.
     _ambiente_minimo(monkeypatch, tmp_path)
-    assert Settings(_env_file=None).anthropic_base_url == "http://127.0.0.1:9"
+    assert groq_provider.ENDPOINT_GROQ == "http://127.0.0.1:9"
 
 
 def test_a_guarda_vale_com_a_chave_exportada_no_ambiente(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A chave real vive no Keychain e entra no AMBIENTE dos comandos manuais.
-    Um `make check` rodado num shell que a exportou herda a
+    """Um `make check` rodado num shell que exportou a chave herda a
     variavel: o provedor da suite tem de continuar numa porta fechada."""
-    monkeypatch.setenv("FOCUSQUEST_ANTHROPIC_API_KEY", "sk-ant-api03-parece-de-verdade")
+    from focusquest.modules.tutoring import groq_provider
+
+    monkeypatch.setenv("FOCUSQUEST_GROQ_API_KEY", "gsk_fake_parece_de_verdade")
     _ambiente_minimo(monkeypatch, tmp_path)
     settings = Settings(_env_file=None)
-    assert settings.anthropic_api_key is not None
-    assert settings.anthropic_base_url == "http://127.0.0.1:9"
+    assert settings.groq_api_key is not None
+    assert groq_provider.ENDPOINT_GROQ == "http://127.0.0.1:9"
 
 
 # ---------------------------------------------------------------------------

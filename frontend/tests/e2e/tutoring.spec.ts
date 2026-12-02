@@ -5,12 +5,12 @@ import { test } from './saudacaoJaVista'
 import { randomUUID } from 'node:crypto'
 import type { ActionRead, MessageRead } from '../../src/features/tutoring/types'
 import { instanteRelativo, isoUtc } from './datas'
-import { definirRoteiro, liberar, reiniciar, requisicoes } from './falso'
+import { APOS_O_PRIMEIRO_PEDACO, definirRoteiro, liberar, reiniciar, requisicoes } from './falso'
 import { API_URL } from './servers'
 
 /**
  * A tutoria ponta a ponta: navegador real, API real, banco real e o servidor
- * falso da Anthropic como processo (`tests/integration/falso_do_e2e.py`).
+ * falso do Groq como processo (`tests/integration/falso_do_e2e.py`).
  *
  * O falso e roteirizado ANTES de cada acao pelo controle HTTP, e reiniciado
  * antes de cada cenario: roteiro e contagem de requisicoes nunca vazam de um
@@ -99,11 +99,10 @@ test('(a) perguntar, ver o texto chegar, confirmar e ver a missao no quadro', as
   const pedido = proposta('Revisar recursão')
   await definirRoteiro({
     blocks: [{ text: ['Bora ', 'estudar ', 'recursão!'] }, { tool_input: pedido }],
-    // Presa depois do primeiro pedaco: message_start, os 4 eventos do bloco
-    // de thinking que o falso emite por padrao, content_block_start e o
-    // primeiro delta saem; o resto espera o `liberar()`. E o
-    // `APOS_O_PRIMEIRO_PEDACO` de `tests/integration/provedor_falso.py`.
-    hold_after_events: 7,
+    // Presa depois do primeiro pedaco (`APOS_O_PRIMEIRO_PEDACO` de
+    // `tests/integration/provedor_falso.py`): o primeiro `delta.content` sai e
+    // o resto espera o `liberar()`.
+    hold_after_events: APOS_O_PRIMEIRO_PEDACO,
   })
   await abrirPainel(page)
 
@@ -203,14 +202,13 @@ test('(c) a resposta cortada no meio, e o Tentar de novo sem duplicar a pergunta
   // seguida, o localizador sem sufixo resolveu para duas linhas.
   const comeco = `Começo (e2e ${EXECUCAO}) `
   const inteira = `Resposta inteira, agora sim (e2e ${EXECUCAO}).`
-  // O falso fecha a conexao depois do primeiro pedaco, sem `message_stop`:
-  // o SDK termina em silencio e o servico grava `falhou` com
-  // `provedor_indisponivel` (medido no 1b-1).
+  // O falso fecha a conexao depois do primeiro pedaco, sem `[DONE]` nem
+  // `finish_reason`: o adaptador levanta `ProvedorIndisponivelError` e o
+  // servico grava `falhou` com `provedor_indisponivel`.
   await definirRoteiro({
     blocks: [{ text: [comeco, 'do meio', ' e fim.'] }],
-    // 7: o primeiro pedaco depois do thinking (`APOS_O_PRIMEIRO_PEDACO` de
-    // `tests/integration/provedor_falso.py`).
-    cut_after_events: 7,
+    // `APOS_O_PRIMEIRO_PEDACO` de `tests/integration/provedor_falso.py`.
+    cut_after_events: APOS_O_PRIMEIRO_PEDACO,
   })
   await abrirPainel(page)
 
@@ -382,40 +380,40 @@ test('erro SSE do provedor após HTTP 200: retry preserva a pergunta e o parcial
   expect(await requisicoes()).toHaveLength(2)
 })
 
-for (const motivo of ['max_tokens', 'model_context_window_exceeded'] as const) {
-  test(`(f) a resposta cortada por tamanho (${motivo}): anunciada como cortada, com a nota de pedir por partes`, async ({
-    page,
-  }) => {
-    // Pendencias 120, 121 e 122, ponta a ponta: o SDK real le o `stop_reason`
-    // do falso, o backend grava `interrompida` com `resposta_longa`, e a tela
-    // nao diz "terminou".
-    const pergunta = `Me explica tudo de Go (${motivo}, e2e ${EXECUCAO})`
-    const comeco = `Go e uma linguagem (${motivo}, e2e ${EXECUCAO})`
-    await definirRoteiro({ blocks: [{ text: [comeco] }], stop_reason: motivo })
-    await abrirPainel(page)
+test('(f) a resposta cortada por tamanho (length): anunciada como cortada, com a nota de pedir por partes', async ({
+  page,
+}) => {
+  // Pendencias 120, 121 e 122, ponta a ponta: o adaptador le `finish_reason: "length"`
+  // do falso, o backend grava `interrompida` com `resposta_longa`, e a tela
+  // nao diz "terminou".
+  const pergunta = `Me explica tudo de Go (length, e2e ${EXECUCAO})`
+  const comeco = `Go e uma linguagem (length, e2e ${EXECUCAO})`
+  await definirRoteiro({ blocks: [{ text: [comeco] }], stop_reason: 'length' })
+  await abrirPainel(page)
 
-    await perguntar(page, pergunta)
+  await perguntar(page, pergunta)
 
-    const cortada = page.getByTestId('tutor-message').filter({ hasText: comeco })
-    await expect(cortada.getByTestId('tutor-message-mark')).toHaveText('Resposta interrompida')
-    await expect(page.getByTestId('tutor-live')).toHaveText(
-      'A resposta da Kairya ficou longa demais e foi cortada. Tente pedir por partes.',
-    )
-    await expect(page.getByTestId('tutor-history-retry-note')).toContainText(
-      'A última resposta ficou longa demais e foi cortada. Tente pedir por partes',
-    )
-    await semViolacoes(page)
+  const cortada = page.getByTestId('tutor-message').filter({ hasText: comeco })
+  await expect(cortada.getByTestId('tutor-message-mark')).toHaveText('Resposta interrompida')
+  await expect(page.getByTestId('tutor-live')).toHaveText(
+    'A resposta da Kairya ficou longa demais e foi cortada. Tente pedir por partes.',
+  )
+  await expect(page.getByTestId('tutor-history-retry-note')).toContainText(
+    'A última resposta ficou longa demais e foi cortada. Tente pedir por partes',
+  )
+  await semViolacoes(page)
 
-    const mensagens = await conversa(page)
-    const gravada = mensagens.find((m) => m.content === comeco)
-    expect([gravada?.status, gravada?.error_code]).toEqual(['interrompida', 'resposta_longa'])
-  })
-}
+  const mensagens = await conversa(page)
+  const gravada = mensagens.find((m) => m.content === comeco)
+  expect([gravada?.status, gravada?.error_code]).toEqual(['interrompida', 'resposta_longa'])
+})
 
-test('(g) a resposta recusada: alerta proprio e o parcial fora da conversa', async ({ page }) => {
+test('(g) a resposta recusada (content_filter): alerta proprio e o parcial fora da conversa', async ({
+  page,
+}) => {
   const pergunta = `Pergunta que o modelo recusa (e2e ${EXECUCAO})`
   const parcial = `Texto antes da recusa (e2e ${EXECUCAO})`
-  await definirRoteiro({ blocks: [{ text: [parcial] }], stop_reason: 'refusal' })
+  await definirRoteiro({ blocks: [{ text: [parcial] }], stop_reason: 'content_filter' })
   await abrirPainel(page)
 
   await perguntar(page, pergunta)
@@ -435,37 +433,34 @@ test('(g) a resposta recusada: alerta proprio e o parcial fora da conversa', asy
   ])
 })
 
-test('(h) a recusa no meio que o substituto continuou: o texto inteiro e a nota do substituto', async ({
+test('(h) a recusa por delta.refusal nao aciona fallback pago e grava resposta_recusada', async ({
   page,
 }) => {
-  // Pendencia 174, ponta a ponta: o SDK real le o bloco `fallback` do falso
-  // pelo endpoint beta, o backend grava `fallback_model`, e a tela mostra o
-  // parcial do modelo pedido e a continuacao do substituto, com a nota.
-  const pergunta = `Pergunta que o substituto responde (e2e ${EXECUCAO})`
-  const parcial = `Comeco do modelo pedido (e2e ${EXECUCAO}). `
-  const continuacao = `Fim do substituto (e2e ${EXECUCAO}).`
+  const pergunta = `Pergunta recusada sem fallback (e2e ${EXECUCAO})`
+  const parcial = `Comeco antes da recusa (e2e ${EXECUCAO}). `
   await definirRoteiro({
-    blocks: [{ text: [parcial] }, { text: [continuacao] }],
-    fallback: { model: 'claude-opus-4-8', after_blocks: 1 },
+    blocks: [{ text: [parcial] }],
+    refusal: true,
   })
   await abrirPainel(page)
 
   await perguntar(page, pergunta)
 
-  const resposta = page.getByTestId('tutor-message').filter({ hasText: continuacao })
-  await expect(resposta.getByTestId('tutor-message-content')).toHaveText(parcial + continuacao)
-  await expect(resposta.getByTestId('tutor-message-fallback')).toHaveText(
-    'Respondida por um modelo substituto (claude-opus-4-8), porque o modelo principal não pôde responder a esta pergunta.',
+  await expect(page.getByRole('alert')).toContainText(
+    'A Kairya não pôde responder a esta pergunta.',
   )
-  await expect(page.getByTestId('tutor-live')).toHaveText('Kairya terminou de responder.')
+  await expect(page.getByText(parcial)).toHaveCount(0)
+  await expect(page.getByTestId('tutor-message-fallback')).toHaveCount(0)
   await semViolacoes(page)
 
   const mensagens = await conversa(page)
-  const gravada = mensagens.find((m) => m.content === parcial + continuacao)
-  expect([gravada?.status, gravada?.fallback_model]).toEqual(['completa', 'claude-opus-4-8'])
-  // A requisicao pediu o fallback padrao.
-  const [enviada] = await requisicoes()
-  expect((enviada?.body as { fallbacks?: string }).fallbacks).toBe('default')
+  const perguntas = mensagens.filter((m) => m.role === 'user' && m.content === pergunta)
+  expect(perguntas).toHaveLength(1)
+  const respostas = mensagens.filter((m) => m.reply_to_id === perguntas[0]?.id)
+  expect(respostas.map((m) => [m.status, m.content, m.error_code, m.fallback_model])).toEqual([
+    ['falhou', '', 'resposta_recusada', null],
+  ])
+  expect(await requisicoes()).toHaveLength(1)
 })
 
 test('(d) indisponivel: o texto da spec, o campo desabilitado e o quadro funcionando', async ({

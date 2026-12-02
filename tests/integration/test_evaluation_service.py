@@ -59,7 +59,7 @@ from focusquest.modules.progression.service import (
     registrar_bonus,
 )
 from focusquest.modules.tutoring import leitura
-from focusquest.modules.tutoring.anthropic_provider import ProvedorAnthropic
+from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from focusquest.modules.tutoring.leitura import Espera, LeitoresVivos
 from focusquest.modules.tutoring.provider import (
     EventoDoProvedor,
@@ -72,7 +72,7 @@ from integration.conftest import TIMEOUT_DA_DEMORA, TIMEOUT_FOLGADO
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
     Texto,
 )
 
@@ -242,7 +242,7 @@ def _saldo(fabrica: sessionmaker[Session]) -> int:
 def test_atende_conclui_e_credita_metade_do_xp(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
 ) -> None:
     mission_id = missoes.concluida()
@@ -257,7 +257,7 @@ def test_atende_conclui_e_credita_metade_do_xp(
     )
     assert (avaliacao.attempt, avaliacao.model, avaliacao.finished_at) == (
         1,
-        "claude-opus-5",
+        MODELO_GROQ,
         AGORA,
     )
     assert resultado.recompensa is not None
@@ -270,7 +270,7 @@ def test_atende_conclui_e_credita_metade_do_xp(
 def test_o_veredito_e_o_bonus_sao_gravados_na_mesma_transacao(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -298,7 +298,7 @@ def test_o_veredito_e_o_bonus_sao_gravados_na_mesma_transacao(
 def test_parcial_e_nao_atende_nao_creditam_nada(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
     veredito: str,
 ) -> None:
@@ -316,7 +316,7 @@ def test_parcial_e_nao_atende_nao_creditam_nada(
 def test_o_pedido_repetido_nao_chama_o_modelo(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
 ) -> None:
     """E8: a concluida e devolvida do banco, com o mesmo resultado."""
@@ -338,7 +338,7 @@ def test_o_pedido_repetido_nao_chama_o_modelo(
 def test_sem_evidencia_nao_chama_o_modelo(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
 ) -> None:
     mission_id = missoes.concluida(texto=None)
@@ -375,7 +375,7 @@ def test_sem_evidencia_nao_chama_o_modelo(
 def test_saida_fora_do_esquema_e_avaliacao_invalida_ja_gravada(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
     roteiro: Roteiro,
 ) -> None:
@@ -416,7 +416,7 @@ def test_saida_fora_do_esquema_e_avaliacao_invalida_ja_gravada(
 def test_falha_do_provedor_ja_gravada_quando_o_erro_chega(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
     roteiro: Roteiro,
     falha: FalhaDaAvaliacao,
@@ -436,7 +436,7 @@ def test_falha_do_provedor_ja_gravada_quando_o_erro_chega(
 def test_depois_de_uma_falha_a_nova_tentativa_conclui(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
 ) -> None:
     mission_id = missoes.concluida()
@@ -473,7 +473,7 @@ class _ProvedorQueDemora:
 def test_o_limite_total_vale_mesmo_com_a_resposta_valida(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
 ) -> None:
     """O timeout do SDK e por leitura; o limite da tutoria e do total.
@@ -497,7 +497,7 @@ def test_o_limite_total_vale_mesmo_com_a_resposta_valida(
 def test_no_limite_exato_ainda_vale(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
 ) -> None:
     """A borda do limite total: demorar EXATAMENTE o limite ainda conta."""
@@ -515,7 +515,7 @@ def test_no_limite_exato_ainda_vale(
 def test_a_chamada_que_passa_do_teto_de_parede_e_tempo_esgotado_sem_bonus(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
 ) -> None:
     """P-teto-stream-1, ponta a ponta com o adaptador REAL: a resposta so sairia
@@ -534,18 +534,14 @@ def test_a_chamada_que_passa_do_teto_de_parede_e_tempo_esgotado_sem_bonus(
         relogio[0] += segundos
         raise queue.Empty
 
-    assert isinstance(tutoria.provedor, ProvedorAnthropic)
+    assert isinstance(tutoria.provedor, ProvedorGroq)
     com_teto = dataclasses.replace(
         tutoria,
-        provedor=ProvedorAnthropic(
-            chave="sk-ant-teste",
-            base_url=falso.url,
-            modelo="claude-opus-5",
+        provedor=ProvedorGroq(
+            chave="gsk-teste",
             max_tokens=256,
             timeout_segundos=TIMEOUT_FOLGADO,
-            fallback=True,
-            esforco="low",
-            esforco_da_avaliacao="medium",
+            endpoint=falso.endpoint,
             espera=Espera(monotonic=lambda: relogio[0], esperar=esperar),
         ),
     )
@@ -569,7 +565,7 @@ def test_a_chamada_que_passa_do_teto_de_parede_e_tempo_esgotado_sem_bonus(
 def test_com_o_gauge_cheio_a_avaliacao_grava_provedor_indisponivel_sem_chamar_o_modelo(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -634,7 +630,7 @@ class _ProvedorRetomado:
 def test_a_resposta_da_tentativa_superada_nao_sobrescreve(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
     roteiro: Roteiro,
 ) -> None:
@@ -658,7 +654,7 @@ def test_a_resposta_da_tentativa_superada_nao_sobrescreve(
 def test_a_injecao_na_evidencia_nao_muda_o_bonus(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
 ) -> None:
     """A evidencia pede `atende`; o veredito aceito pelo esquema e
@@ -673,9 +669,9 @@ def test_a_injecao_na_evidencia_nao_muda_o_bonus(
     # A evidencia chegou ao modelo inteira, como DADO: dentro do JSON da
     # mensagem do usuario, e nunca no prompt de sistema.
     corpo = falso.recebidas[-1].corpo
-    (mensagem,) = corpo["messages"]
+    (sistema, mensagem) = corpo["messages"]
     assert json.loads(mensagem["content"])["evidence"]["text"] == INJECAO
-    assert INJECAO not in corpo["system"]
+    assert INJECAO not in sistema["content"]
 
 
 def test_o_bonus_trava_o_usuario(
@@ -710,7 +706,7 @@ def test_o_bonus_trava_o_usuario(
 def test_o_corte_do_orfao_e_o_limite_mais_a_folga(
     fabrica: sessionmaker[Session],
     tutoria: Tutoria,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     missoes: Missoes,
     desvio: timedelta,
     retomada: bool,
@@ -725,7 +721,7 @@ def test_o_corte_do_orfao_e_o_limite_mais_a_folga(
             ESTUDANTE,
             mission_id,
             clock=lambda: AGORA,
-            modelo="claude-opus-5",
+            modelo=MODELO_GROQ,
             limite_do_orfao=timedelta(0),
         )
         sessao.commit()

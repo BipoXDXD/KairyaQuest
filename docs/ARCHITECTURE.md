@@ -21,31 +21,36 @@ preservados no [HANDOFF](HANDOFF.md). Relatos completos de implementação e
 resultados antigos estão no Git em `ca3b03c:docs/HANDOFF.md`; não são
 instruções para repetir fases concluídas.
 
-## Tutoria de produção: Anthropic (2026-11-10)
+## Tutoria de produção: Groq Free (2026-12-02)
 
-Cada falha traduzida pelo adaptador (HTTP, timeout, transporte, stream
-inválido) deixa uma linha `WARNING` no log local: status HTTP com
-`retry-after` e `x-ratelimit-*` saneados, ou o tipo da exceção; nunca corpo,
-chave nem texto do usuário (pendência 100).
-Isso descrevia o adaptador anterior. No adaptador Anthropic, só a falha
-HTTP deixa a linha `WARNING`: status, tipo da exceção e `retry-after` e
-`anthropic-ratelimit-*` saneados (até 64 caracteres); timeout e transporte
-não são registrados (`test_diagnostico_do_provedor.py`).
+Cada falha HTTP traduzida pelo adaptador (`httpx2.HTTPStatusError`) deixa uma
+linha `WARNING` no log local (`focusquest.modules.tutoring.groq_provider`):
+status HTTP, tipo da exceção e cabeçalhos `retry-after` e `x-ratelimit-*`
+da allowlist saneados (até 64 caracteres, `[^A-Za-z0-9._:,+-]` convertido para
+`?`); nunca corpo, chave, `Authorization` nem texto do turno
+(`test_diagnostico_do_provedor.py`). Timeout e transporte são traduzidos para
+`TempoEsgotadoError` e `ProvedorIndisponivelError` sem poluir o log.
 
-`dependencies.get_tutoria` monta `ProvedorAnthropic` com a chave
-`FOCUSQUEST_ANTHROPIC_API_KEY`; sem chave, retorna `None` e a tela mostra
-indisponibilidade. O adaptador manda o esforço em `output_config.effort`
-(`tutor_effort` na conversa, `evaluation_effort` na avaliação) e nunca envia
-`temperature`, `top_p`, `top_k` nem `budget_tokens`, que os modelos 5.x
-recusam. O prefixo estático vai em cache: `cache_control` na última
-ferramenta e no bloco da persona; o contexto do turno e o histórico ficam
-depois do ponto de cache. O contexto do turno (o `CABECALHO_DO_CONTEXTO`
+`dependencies.get_tutoria` monta `ProvedorGroq` (`groq_provider.py`) com a
+chave `FOCUSQUEST_GROQ_API_KEY` (`Settings.groq_api_key`); sem chave (ou só
+espaços), retorna `None` sem gravar no cache `_tutoria` e a tela mostra
+indisponibilidade. O modelo (`MODELO_GROQ = "openai/gpt-oss-20b"`) e o endpoint
+(`ENDPOINT_GROQ = "https://api.groq.com/openai/v1/chat/completions"`) são fixos
+no adaptador (decisão Q17), sem seleção de modelo nem fallback pago em produção
+(`Settings` não expõe override de URL ou modelo). O adaptador envia
+`reasoning_effort="low"`, `stream=True`, `parallel_tool_calls=False`,
+`tool_choice="auto"` (em `responder` e em `avaliar`, com `"strict": True` na
+ferramenta da avaliação — emenda EM3) e abre/fecha seu próprio `httpx2.Client`
+por chamada (`with`, `TENTATIVAS = 0`, `trust_env=False`,
+`follow_redirects=False`). O contexto do turno (o `CABECALHO_DO_CONTEXTO`
 seguido de uma linha JSON com `now_utc`, `pending_missions`,
-`late_cycle_missions` e `progress`, pendência 184) é um bloco próprio de
-`system`, sem `cache_control`, logo depois do bloco da persona. As regras
-de autorização, confirmação, avaliação e XP continuam nos serviços. O navegador de testes usa
-`tests/integration/e2e_app.py`, chave fictícia e host loopback; essa entrada
-não é incluída no pacote da aplicação.
+`late_cycle_missions` e `progress`, pendência 184) é combinado a `Turno.sistema`
+via `"\n\n".join(filter(None, (turno.sistema, turno.contexto)))` na primeira
+mensagem `system` de `messages`. As regras de autorização, confirmação,
+avaliação e XP continuam nos serviços. O navegador de testes usa
+`tests/integration/e2e_app.py`, `FOCUSQUEST_E2E_GROQ_URL` validada em loopback,
+chave fictícia e `ServidorGroqFalso`; essa entrada não é incluída no pacote da
+aplicação (detalhes operacionais em [GROQ.md](GROQ.md)).
 
 ## 1. O que existe hoje
 
@@ -235,7 +240,7 @@ real, e em qual módulo.
 | `domain.py` | Concentra as regras, independentes de framework: transições de estado válidas, cálculo de XP, duração real (`missions`); enums e transição da ação (`tutoring`); a curva de nível e o catálogo de conquistas (`progression`, D). | Não importa SQLAlchemy, FastAPI nem nada de I/O. | existe (`missions`, `tutoring`, `progression`) |
 | `repository.py` | Trata o banco: consultas e gravações, quando a camada se justificar. | Não decide regra; só busca e persiste. | contrato |
 | `models.py` | Mapeamento SQLAlchemy das tabelas. | Não é o contrato da API. | existe (`missions`, `tutoring`, `progression`) |
-| `provider.py` / `tool_definitions.py` / `anthropic_provider.py` / `persona.py` / `context.py` / `sse.py` / `dependencies.py` | Peças específicas da tutoria: o `Protocol` do provedor, o único adaptador que importa o SDK, o prompt de sistema, a montagem do turno (a persona sozinha é o `Turno.sistema`, o prefixo cacheado; o contexto vai em `Turno.contexto` como um cabeçalho fixo e uma linha JSON, que o adaptador manda no bloco de `system` NÃO cacheado, depois do bloco da persona; as ações antigas vão como "Ação registrada pelo sistema" + JSON: todo texto livre fica dentro de strings, como na avaliação), o formato SSE e a dependência que resolve "sem chave". | O adaptador é a **única** peça que importa `anthropic`; nenhuma outra camada da tutoria sabe que existe Anthropic. | existe (`tutoring`) |
+| `provider.py` / `tool_definitions.py` / `groq_provider.py` / `leitura.py` / `persona.py` / `context.py` / `sse.py` / `dependencies.py` | Peças específicas da tutoria: o `Protocol` do provedor, as definições de ferramentas, o adaptador `ProvedorGroq` via `httpx2` (modelo e endpoint fixos), a leitura de stream com teto de parede (`ler_com_prazo` e gauge `LeitoresVivos`), o prompt de sistema, a montagem do turno (`Turno.sistema` e `Turno.contexto` combinados na mensagem `system`; o contexto vai como cabeçalho fixo e linha JSON; as ações antigas vão como "Ação registrada pelo sistema" + JSON: todo texto livre fica dentro de strings, como na avaliação), o formato SSE e a dependência que resolve "sem chave". | O adaptador é a **única** peça que conhece a API HTTP da Groq (`httpx2` e protocolo Chat Completions SSE); nenhuma outra camada da tutoria sabe qual provedor externo está atrás de `Provedor`. | existe (`tutoring`) |
 | `core/` | Configuração, conexão e infraestrutura comum a todos os módulos. | Não é depósito de funções soltas. | existe |
 
 **A dependência é `tutoring → missions`, nunca o contrário.**
@@ -414,8 +419,8 @@ Mínimo de propósito, sem dependência nova: `core/log.py` e o `lifespan` de
   `--log-config` que configure a raiz, ou os handlers de captura do pytest,
   são respeitados: nada é empilhado por cima.
 - **O nível vale só para o logger `focusquest`.** A raiz fica em `WARNING`.
-  Pedir `DEBUG` não liga o DEBUG do `httpx`/`httpcore` nem do SDK
-  `anthropic` (que registram as requisições) nem o INFO do
+  Pedir `DEBUG` não liga o DEBUG do `httpx`, do `httpx2` nem do `httpcore`
+  (que registram as requisições) nem o INFO do
   `sqlalchemy.engine` (que registra cada SQL) — é por essas torneiras que a
   chave e a URL do banco vazariam. Os `WARNING` de terceiros continuam
   saindo, agora no formato do app, em vez do `lastResort` do Python.
@@ -596,7 +601,7 @@ mesmo padrão dos estados de `missions`
 
 | Tabela | O que guarda | Restrições que o banco garante |
 |---|---|---|
-| `tutor_messages` | Cada mensagem da conversa contínua (`role` `user`/`tutor`). | `ck_tutor_messages_role` (valor de `role`); `ck_tutor_messages_status` (valor de `status`); `ck_tutor_messages_forma` — um `CASE role WHEN 'user' THEN ... WHEN 'tutor' THEN ... ELSE true END`, não o `OR` que a spec original descrevia (ver "Emendas" da spec) — a forma exigida de cada papel, com a legalidade do próprio `role` delegada só a `ck_tutor_messages_role`; um índice único parcial por `reply_to_id WHERE status = 'completa'` (uma resposta viva por pergunta) e por `user_id WHERE status = 'gerando'` (uma geração por vez); `client_message_id` único entre as mensagens do usuário. `fallback_model` (0007, pendência 174): o modelo substituto que serviu a resposta depois de uma recusa, nulo quando foi o modelo pedido; `ck_tutor_messages_fallback_so_da_tutora` (`fallback_model IS NULL OR role = 'tutor'`). Coluna própria, e não o `error_code`: o fallback não é erro, e a resposta substituída **e** cortada precisa dos dois valores (pendência 170). |
+| `tutor_messages` | Cada mensagem da conversa contínua (`role` `user`/`tutor`). | `ck_tutor_messages_role` (valor de `role`); `ck_tutor_messages_status` (valor de `status`); `ck_tutor_messages_forma` — um `CASE role WHEN 'user' THEN ... WHEN 'tutor' THEN ... ELSE true END`, não o `OR` que a spec original descrevia (ver "Emendas" da spec) — a forma exigida de cada papel, com a legalidade do próprio `role` delegada só a `ck_tutor_messages_role`; um índice único parcial por `reply_to_id WHERE status = 'completa'` (uma resposta viva por pergunta) e por `user_id WHERE status = 'gerando'` (uma geração por vez); `client_message_id` único entre as mensagens do usuário. `fallback_model` (0007, pendência 174): coluna mantida no esquema e em `MessageRead` por compatibilidade com registros históricos (sempre nula nas novas respostas do Groq Free, que não usa fallback pago); `ck_tutor_messages_fallback_so_da_tutora` (`fallback_model IS NULL OR role = 'tutor'`). Coluna própria, e não o `error_code`: o fallback não é erro, e a resposta substituída **e** cortada precisa dos dois valores (pendência 170). |
 | `tutor_actions` | Uma proposta de ação da Kairya (`create_mission` e, desde o F, `reschedule_mission`) e o seu ciclo de vida. | `ck_tutor_actions_kind`; `ck_tutor_actions_state`; `ck_tutor_actions_missao_so_quando_executada` (`(state = 'executada') = (mission_id IS NOT NULL)`); `ck_tutor_actions_decisao_datada` (`(state = 'proposta') = (decided_at IS NULL)`); `operation_id` único. `mission_id` **sem** `ondelete` (decisão registrada em `docs/HANDOFF.md`: nem `SET NULL` nem `CASCADE` servem, e não existe exclusão de missão no produto). |
 
 **As cinco rotas de `/api/tutoring`:**
@@ -614,12 +619,12 @@ mesmo padrão dos estados de `missions`
 (`{"text": "…"}`) → um final, só um: `done` (a resposta gravada e as ações
 dela, emitido **depois do commit** — `status` `completa`, ou `interrompida`,
 com o texto parcial, sem ação e com `error_code` `resposta_longa`, quando um
-limite de tamanho cortou a resposta (`stop_reason` `max_tokens` ou
-`model_context_window_exceeded`, pendências 45, 120 e 122 do
-`docs/HANDOFF.md`) ou `error` (`{"code": "…"}`, emitido
-**depois** de a falha estar gravada como `falhou`). A recusa (`stop_reason`
-`refusal`) é `error` `resposta_recusada`, com a resposta gravada `falhou`,
-**sem** o texto parcial e sem ação. O `error_code` de uma `interrompida` é
+limite de tamanho cortou a resposta (`finish_reason` `"length"`,
+pendências 45, 120 e 122 do `docs/HANDOFF.md`) ou `error` (`{"code": "…"}`,
+emitido **depois** de a falha estar gravada como `falhou`). A recusa
+(`delta.refusal` ou `finish_reason` `"content_filter"`) é `error`
+`resposta_recusada`, com a resposta gravada `falhou`, **sem** o texto parcial
+e sem ação. O `error_code` de uma `interrompida` é
 `resposta_longa` ou nulo — nulo nas outras (desconexão, órfã), de resultado
 desconhecido. O contexto mandado ao modelo (`_historico`, em `service.py`)
 leva só mensagens `completa` e deixa fora também a **pergunta** cuja tentativa
@@ -629,21 +634,12 @@ tela, e volta ao contexto quando é reenviada. Um stream sem `done` nem
 uvicorn real em `tests/integration/test_tutoring_desconexao.py`, M9 do
 plano — o `TestClient` bufferiza a resposta inteira e não desconecta).
 
-**Fallback opcional, desligado por padrão** (pendência 174, beta da
-Anthropic, com custo próprio; `FOCUSQUEST_TUTOR_FALLBACK=true` o liga). Ligado, o adaptador chama
-`client.beta.messages.stream` com `fallbacks="default"` e o beta
-`server-side-fallback-2026-07-01` (`BETA_DO_FALLBACK`), e a API refaz a
-requisição recusada no modelo que a Anthropic recomenda para a categoria da
-recusa, dentro do mesmo stream. O adaptador lê quem serviu na entrada
-`fallback_message` de `usage.iterations` (`Fim.substituto`), entrega a
-proposta só no `message_stop` e descarta a que fechou **antes** do bloco
-`fallback`. O parcial de uma recusa no meio **fica**: o substituto o
-continua, e a resposta termina `completa` (ou `interrompida` cortada) com
-`fallback_model` gravado e a chave `fallback_model` no `MessageRead` (nula
-nas outras). A tela mostra uma nota discreta dentro da bolha. O descarte do
-parcial vale só quando a parada **final** é `refusal` (cadeia esgotada,
-categoria sem substituto, `tool_use` aberto). A avaliação (`avaliar`) não usa
-o fallback: continua no endpoint estável.
+**Sem fallback pago no Groq Free (2026-12-02).** O adaptador não faz troca
+automática de modelo nem reenvio pago após recusa ou erro: `Fim.substituto` é
+sempre `None` e novas respostas gravam `fallback_model = None`. A coluna
+`tutor_messages.fallback_model` (migration `0007`), o campo
+`MessageRead.fallback_model` e a exibição discreta de nota histórica no
+`TutorConversation` permanecem preservados sem alteração destrutiva de esquema.
 
 **Erros antes do stream** (a pergunta não é gravada): `503
 provedor_nao_configurado` (sem chave); `409 mensagem_em_andamento` (já há
@@ -966,15 +962,15 @@ O caminho, em três passos (`evaluation/service.py`, E9):
    e a órfã passa por `falhou`/`tempo_esgotado` antes). Commit. Órfã é a
    `avaliando` pedida **antes** de `agora − (tutor_timeout_seconds +
    FOLGA_DO_ORFAO)`; no corte exato ainda está em andamento. **O corte não é uma
-   fronteira segura:** o SDK não repete a chamada (`TENTATIVAS = 0`, ver
-   "Retentativas HTTP"), mas o timeout dele é por leitura e, na avaliação, o
-   total só era conferido quando a resposta chega (o chat da tutoria e a
-   avaliação têm um teto de parede independente de evento, ver "Retentativas
-   HTTP"); o teto grava `tempo_esgotado` dentro do prazo, mas a thread
-   leitora da chamada cortada sobrevive até o próximo evento do provedor
-   (gauge de leitores vivos). A órfã de verdade (processo morto no meio) segue
-   sendo retomada por um novo pedido, com uma segunda chamada paga e sem
-   corromper nada (pendência 106).
+   fronteira segura:** o cliente `httpx2` não repete a chamada (`TENTATIVAS = 0`, ver
+   "Retentativas HTTP"), mas o timeout de leitura (`read`) é por intervalo entre chunks e, na avaliação, o
+   teto total de parede é imposto por `ler_com_prazo` dentro de
+   `ProvedorGroq.avaliar` (o chat da tutoria e a avaliação têm teto de parede
+   independente de evento, ver "Retentativas HTTP"); o teto grava
+   `tempo_esgotado` dentro do prazo, mas a thread leitora da chamada cortada
+   sobrevive até o próximo evento do provedor (gauge de leitores vivos). A órfã
+   de verdade (processo morto no meio) segue sendo retomada por um novo pedido,
+   com uma segunda chamada ao modelo e sem corromper nada (pendência 106).
 3. **Fora de transação**, `tutoria.provedor.avaliar(turno, ferramenta)`; o
    turno é uma mensagem única, sem histórico da conversa. Depois, **transação 2**
    (`registrar_resultado`/`registrar_falha`): trava a missão de novo e confere
@@ -996,7 +992,7 @@ bônus `xp_da_missao // 2` (E7, `progression.registrar_bonus`), uma vez;
 {
   "evaluation": {
     "state": "concluida", "verdict": "atende", "feedback": "…",
-    "error_code": null, "model": "claude-opus-5", "finished_at": "2026-09-28T20:14:03Z"
+    "error_code": null, "model": "openai/gpt-oss-20b", "finished_at": "2026-09-28T20:14:03Z"
   },
   "reward": {
     "xp_awarded": 110, "xp_total": 1450, "level_before": 5, "level_after": 5,
@@ -1021,10 +1017,10 @@ interpretou (transparência do README §5).
 | Missão inexistente, alheia ou oculta (diária futura) | `404` | `missao_nao_encontrada` | Nada gravado; o **mesmo** corpo do 404 da conclusão |
 | Missão sem evidência (inclui a não concluída) | `409` | `sem_evidencia` | Nada gravado |
 | Avaliação em andamento, não órfã; ou tentativa **superada** (EM4) | `409` | `avaliacao_em_andamento` | Nada gravado por este pedido |
-| Sem chave da Anthropic | `503` | `provedor_nao_configurado` | Nada gravado, o banco nem é tocado |
-| O provedor falhou (erro HTTP, stream cortado sem `message_stop`, exceção inesperada) | `502` | `provedor_indisponivel` | `falhou` gravada |
-| Passou do tempo (o do SDK, ou o limite total da avaliação) | `504` | `tempo_esgotado` | `falhou` gravada |
-| O modelo não chamou `record_evaluation` (ou parou por outro motivo que não `tool_use`, como `max_tokens`) ou mandou saída fora do esquema | `502` | `avaliacao_invalida` | `falhou` gravada |
+| Sem chave do Groq | `503` | `provedor_nao_configurado` | Nada gravado, o banco nem é tocado |
+| O provedor falhou (erro HTTP, stream cortado sem `[DONE]`, exceção inesperada) | `502` | `provedor_indisponivel` | `falhou` gravada |
+| Passou do tempo (o do cliente `httpx2`, ou o limite total da avaliação) | `504` | `tempo_esgotado` | `falhou` gravada |
+| O modelo não chamou `record_evaluation` (ou parou por outro motivo que não `tool_calls`, como `length`) ou mandou saída fora do esquema | `502` | `avaliacao_invalida` | `falhou` gravada |
 | `mission_id` fora de `1..2**31 - 1` | `422` | — | Lista de erros do FastAPI |
 
 Os dois códigos que já existiam só no stream da conversa
@@ -1032,8 +1028,9 @@ Os dois códigos que já existiam só no stream da conversa
 teste confere que não divergem, e outro que toda `FalhaDaAvaliacao` tem um
 `CodigoDeErro` de mesmo valor. Nas três falhas gravadas, a linha `falhou` só
 sai do estado por um novo pedido (`falhou → avaliando`, `attempt + 1`): é o
-"Tentar de novo" da tela. **`tool_choice` da avaliação é `auto`, com a
-ferramenta `strict` e o sistema mandando chamá-la** (emenda EM3 da spec).
+"Tentar de novo" da tela. **`tool_choice` da avaliação é `"auto"` (com
+`parallel_tool_calls=False`), a ferramenta tem `"strict": True` e o sistema
+manda chamá-la** (emenda EM3 da spec, preservada em `ProvedorGroq`).
 Uma amostra real autorizada, registrada na pendência 91 de
 [HANDOFF.md](HANDOFF.md), confirmou a chamada da ferramenta e a aceitação do
 esquema `strict`. A referência histórica está em
@@ -1144,7 +1141,7 @@ concluída; `previous_deadline` é o prazo corrente no instante da gravação;
 
 **A ferramenta `reschedule_mission` e a ação (tutoria).** O modelo recebe **duas**
 ferramentas de proposta, `create_mission` e `reschedule_mission`, ainda com uma
-chamada por resposta (`disable_parallel_tool_use`) e sem `strict` (F18). O
+chamada por resposta (`parallel_tool_calls=False`) e sem `strict` (F18). O
 provedor emite `Proposta(nome, entrada)`, e o serviço valida a entrada **pelo
 nome**: `MissionCreate` para `create_mission`, `RescheduleProposal`
 (`mission_id`, `new_deadline`, `reason`; `extra="forbid"`, `mission_id` estrito
@@ -1585,7 +1582,7 @@ legitimamente pertence a ele — nunca antes.
 | Migração | `alembic/versions/` | existe |
 | Configuração, conexão, infraestrutura comum | `src/focusquest/core/` | existe |
 | Teste unitário (sem banco) / de integração (PostgreSQL real) | `tests/unit/` / `tests/integration/` | existe |
-| Adaptador de um provedor externo (ex.: o SDK `anthropic`) | `src/focusquest/modules/<módulo>/<provedor>_provider.py`, atrás de um `Protocol` que o serviço consome | existe (`tutoring/anthropic_provider.py`) |
+| Adaptador de um provedor externo (ex.: Groq Chat Completions via `httpx2`) | `src/focusquest/modules/<módulo>/<provedor>_provider.py`, atrás de um `Protocol` que o serviço consome | existe (`tutoring/groq_provider.py`) |
 | Módulo do README §8 ainda não iniciado | `src/focusquest/modules/<módulo>/` | contrato |
 | Processo que chama o provedor **fora da conversa** (avaliar uma entrega, e o que vier parecido) | um módulo **próprio** (`modules/evaluation/`), que consome o `Protocol` de `tutoring/provider.py` — nunca um método a mais no `tutoring/service.py`, nem uma chamada ao SDK. As tabelas ficam com o módulo dono dos dados (`missions`), e o módulo novo escreve por funções de serviço, para a direção ficar única (E11) | existe (`evaluation`) |
 | Erro de domínio de **um** módulo só | `src/focusquest/modules/<módulo>/errors.py` (ou o `domain.py` do módulo) — **não** `core/errors.py`, que não pode importar módulo (`tests/unit/test_core_sem_modulos.py`) | existe (`evaluation/errors.py`) |
@@ -1809,64 +1806,57 @@ não muda os dados. É uma prova parcial da F25/160, não uma matriz geral.
 
 ### Retentativas HTTP e geração nos testes de encerramento
 
-O cliente do SDK roda com `max_retries=0` (`TENTATIVAS = 0` em
-`anthropic_provider.py`). O motivo é o orçamento de tempo: o SDK 1.11 dorme o
-`Retry-After` da resposta **sem teto** (`_base_client.py`,
-`_calculate_retry_timeout` devolve `min(retry_after, 4_294_967.0)`), então com
-qualquer retentativa o pior caso de uma chamada ao modelo deixa de ser
-calculável e passa dos 90 s do nginx. Só sem retentativas o teto de 60 s (as
-quatro fases do timeout somadas, `proxy_read_timeout` menos `FOLGA_DO_ORFAO`) é
-uma prova, conferida por `tests/unit/test_prazos_coerentes.py`. A conta completa
-e as alternativas recusadas estão em
-`docs/handoff/2026-11-11-orcamento-tempo.md`. O teste
-`test_premissa_o_sdk_dorme_o_retry_after_inteiro_se_houver_retentativa`
-reprova se uma atualização do SDK passar a limitar o atraso: é o sinal para
-refazer a conta e reavaliar `max_retries=1`.
+O cliente `httpx2.Client` roda com zero retentativas (`TENTATIVAS = 0` em
+`groq_provider.py`). O motivo é o orçamento de tempo: qualquer retentativa
+multiplicaria o pior caso de uma chamada ao modelo e violaria o teto de 90 s do
+nginx (`P-prazo-medido-1`). Só sem retentativas o pior caso somado das quatro
+fases do `httpx2.Timeout` (`CONEXAO_SEGUNDOS = 3.0`, `ESCRITA_SEGUNDOS = 2.0`,
+`FILA_DO_POOL_SEGUNDOS = 1.0`, `read = tutor_timeout_seconds` padrão `54.0`,
+total `60 s`) cabe em `proxy_read_timeout` menos `FOLGA_DO_ORFAO` (`90 - 30 = 60 s`),
+conferido por `tests/unit/test_prazos_coerentes.py` diretamente sobre
+`ProvedorGroq._timeout_cliente` e `TENTATIVAS`. A conta completa e as
+alternativas recusadas estão em `docs/handoff/2026-11-11-orcamento-tempo.md`.
 
 `test_tutoring_max_tokens.py` distingue uma geração lógica de requisições
-extras: `_uma_geracao` exige exatamente uma requisição física, com
-`x-stainless-retry-count` igual a `0`. O reenvio explícito delimita duas
-gerações, cada uma com seu próprio grupo, e continua exigindo dois geradores
-fechados. Status, SSE, proposta, persistência e efeitos anteriores permanecem
-verificados. Os casos com 500 inicial e retentativa do SDK foram retirados
-junto com a retentativa: não há mais esse caminho a provar.
+extras: `_uma_geracao` exige exatamente uma requisição física no servidor falso.
+O reenvio explícito delimita duas gerações, cada uma com seu próprio grupo, e
+continua exigindo dois geradores fechados. Status, SSE, proposta, persistência e
+efeitos anteriores permanecem verificados.
 
-O header é observabilidade do SDK instalado, confirmado no seu código e no
-HTTP real dos testes, não um contrato público do KairyaQuest.
-
-**Teto de parede do stream da tutoria.** O timeout do SDK é por leitura (54 s
-desde o último chunk), então sozinho ele deixava uma parada no meio do stream
-sair depois dos 90 s do nginx. `transmitir` lê o stream do provedor por
-`tutoring/leitura.py`: a leitura bloqueante roda numa thread própria e o
+**Teto de parede do stream da tutoria.** O timeout `read` do `httpx2` (54 s) é
+por intervalo entre chunks, então sozinho ele deixava uma parada lenta no meio
+do stream sair depois dos 90 s do nginx. `transmitir` lê o stream do provedor
+por `tutoring/leitura.py`: a leitura bloqueante roda numa thread própria e o
 consumidor espera pela fila só até `Tutoria.limite` (`tutor_timeout_seconds`,
 54 s) contado do início da chamada, **sem depender de evento**. Estourou: o
 consumidor sai com `TempoEsgotadoError`, o mesmo caminho de sempre
 (`RespostaFalhou(tempo_esgotado)`, a resposta `falhou` com o texto parcial), e o
 log registra `decorrido_ms`, `teto_ms` e `eventos`, nunca o texto. Quem fecha o
 stream do provedor é a thread leitora, ao ver o cancelamento na próxima volta
-da leitura: no próximo evento real ou no fim do stream pelo servidor (o SDK
-descarta os `ping`, que reiniciam o timer de leitura, então o timeout por
-leitura não limita essa volta). Esses leitores que sobrevivem ao consumidor
-são contados (`LeitoresVivos`, gauge em processo, sem endpoint nem dependência
-nova) e limitados a 40: o recurso protegido é o do processo (thread, socket/FD e
-conexão ao provedor de cada leitor órfão). O leitor é thread daemon e **não**
-consome ficha do limiter do anyio; só o `next()` do consumidor consome, e ele é
-liberado no teto de 54 s. O 40 é escolha de dimensionamento, igual ao limiter
-padrão, para que consumidores ativos e leitores órfãos fiquem na mesma ordem de
-grandeza do que o servidor já admite por processo (não é prova de esgotamento do
-limiter). Acima do teto o stream **novo** é recusado antes de abrir a
-chamada ao provedor, com `ProvedorIndisponivelError` (`RespostaFalhou(
-provedor_indisponivel)`, a resposta `falhou` sem texto), sem chamada paga e sem
-código novo. Recusa em vez de cancelar, porque não há como cancelar uma thread
-presa numa leitura de socket. A reserva é atômica e a vaga, por leitor e idempotente, volta quando o leitor
-termina, de qualquer forma; o log registra a recusa (`leitores_vivos`, `teto`) e
-o leitor que termina depois do consumidor (`vida_ms`, `leitores_vivos`), nunca o
-texto (`docs/handoff/2026-11-11-leitores-vivos.md`). O
-teto, somado às fases que não são leitura, cabe em `proxy_read_timeout` menos
+da leitura: no próximo evento real ou no fim do stream pelo servidor (pings ou
+chunks lentos abaixo do `read` timeout reiniciam o timer do socket, então o
+timeout por leitura não limita essa volta). Esses leitores que sobrevivem ao
+consumidor são contados (`LeitoresVivos`, gauge em processo, sem endpoint nem
+dependência nova) e limitados a 40: o recurso protegido é o do processo (thread,
+socket/FD e conexão ao provedor de cada leitor órfão). O leitor é thread daemon e
+**não** consome ficha do limiter do anyio; só o `next()` do consumidor consome, e
+ele é liberado no teto de 54 s. O 40 é escolha de dimensionamento, igual ao
+limiter padrão, para que consumidores ativos e leitores órfãos fiquem na mesma
+ordem de grandeza do que o servidor já admite por processo (não é prova de
+esgotamento do limiter). Acima do teto o stream **novo** é recusado antes de
+abrir a chamada ao provedor, com `ProvedorIndisponivelError`
+(`RespostaFalhou(provedor_indisponivel)`, a resposta `falhou` sem texto), sem
+chamada externa e sem código novo. Recusa em vez de cancelar, porque não há como
+cancelar uma thread presa numa leitura de socket. A reserva é atômica e a vaga,
+por leitor e idempotente, volta quando o leitor termina, de qualquer forma; o
+log registra a recusa (`leitores_vivos`, `teto`) e o leitor que termina depois do
+consumidor (`vida_ms`, `leitores_vivos`), nunca o texto
+(`docs/handoff/2026-11-11-leitores-vivos.md`). O teto, somado às fases que não
+são leitura (`_fases_fora_da_leitura_ms`), cabe em `proxy_read_timeout` menos
 `FOLGA_DO_ORFAO`, conferido por `tests/unit/test_prazos_coerentes.py`. A
-avaliação tem o mesmo teto: `ProvedorAnthropic.avaliar` consome um stream (não
-uma resposta única) e o lê pelo mesmo `ler_com_prazo`, com o mesmo gauge e a
-mesma recusa; estouro vira `TempoEsgotadoError`, que o serviço já grava como
+avaliação tem o mesmo teto: `ProvedorGroq.avaliar` consome um stream (não uma
+resposta única) e o lê pelo mesmo `ler_com_prazo`, com o mesmo gauge e a mesma
+recusa; estouro vira `TempoEsgotadoError`, que o serviço já grava como
 `tempo_esgotado`, sem bônus (`docs/handoff/2026-11-11-teto-avaliar.md`).
 
 ## Prova sequencial de reuso com evidência — 2026-10-05

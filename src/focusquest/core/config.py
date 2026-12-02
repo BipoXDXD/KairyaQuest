@@ -50,17 +50,17 @@ class Settings(ConfiguracaoDeLog):
     A URL do banco e obrigatoria quando a aplicacao resolve a engine.
     O `/health` usa somente a configuracao de log.
 
-    A excecao e a chave da Anthropic, e ela e deliberada. O README s14 manda
+    A excecao e a chave do Groq, e ela e deliberada. O README s14 manda
     mostrar indisponibilidade quando nao ha credencial: a ausencia dela e um
     ESTADO do produto (a Kairya fora do ar, o Quartel-General funcionando), nao
-    uma configuracao esquecida. Por isso `anthropic_api_key` e opcional, e
+    uma configuracao esquecida. Por isso `groq_api_key` e opcional, e
     `SecretStr` a esconde do `repr` e dos logs.
 
     O .env compartilhado aceita as duas chaves usadas pelas ferramentas de
     teste. Chaves desconhecidas continuam sendo rejeitadas.
 
     Variavel VAZIA conta como ausente (`env_ignore_empty`): o .env.example
-    traz a chave como `FOCUSQUEST_ANTHROPIC_API_KEY=`, e uma chave vazia que
+    traz a chave como `FOCUSQUEST_GROQ_API_KEY=`, e uma chave vazia que
     virasse `SecretStr("")` diria "configurada" para uma credencial que nao
     existe.
     """
@@ -99,36 +99,22 @@ class Settings(ConfiguracaoDeLog):
     # .env a carrega e porque variavel desconhecida deve continuar sendo erro.
     db_port: int = 55432
 
-    anthropic_api_key: SecretStr | None = None
-    # Escrito por extenso, e nao `None`: com `base_url=None` o SDK obedece a
-    # `ANTHROPIC_BASE_URL` do ambiente (medido), e uma variavel solta no shell
-    # mandaria a conversa para outro endereco.
-    anthropic_base_url: str = "https://api.anthropic.com"
-    # O mesmo modelo conversa e avalia; o esforco e que muda entre os dois.
-    tutor_model: str = "claude-sonnet-5-5"
-    # O teto de SAIDA de uma resposta da Kairya. O thinking adaptativo gasta
-    # deste mesmo teto; a saida e cobrada pelo uso real, nao pelo teto.
+    groq_api_key: SecretStr | None = None
+    # O teto de SAIDA de uma resposta da Kairya (o reasoning_effort="low"
+    # tambem consome deste teto na resposta do modelo).
     tutor_max_tokens: int = Field(default=2048, ge=1)
     # A espera por LEITURA do provedor (pelos cabecalhos e entre chunks), nao o
     # orcamento inteiro de uma chamada: a ela o adaptador soma conexao, escrita
-    # e fila do pool (6 s, `anthropic_provider.py`). 54 + 6 = 60 s, o que sobra
+    # e fila do pool (6 s, `groq_provider.py`). 54 + 6 = 60 s, o que sobra
     # do `proxy_read_timeout` (90 s) depois da folga do orfao (30 s). Subir este
     # numero sem subir o nginx faz o 504 do proxy, sem `code`, vencer o
     # `tempo_esgotado` do backend; `tests/unit/test_prazos_coerentes.py` reprova.
     tutor_timeout_seconds: float = Field(default=54, gt=0)
     tutor_history_messages: int = Field(default=20, ge=1)
     # Teto de chamadas ao modelo por dia (de Sao Paulo) por estudante: guarda
-    # de orcamento da API, nao regra do produto. O reenvio de uma pergunta
-    # interrompida tambem conta, porque tambem e pago.
+    # de orcamento/cota da API, nao regra do produto. O reenvio de uma pergunta
+    # interrompida tambem conta.
     tutor_daily_turn_limit: int = Field(default=60, ge=1)
-    # O fallback do lado do servidor para a recusa (beta): a API refaz a
-    # requisicao recusada em outro modelo, com custo proprio. Desligado por
-    # padrao; quem o quiser liga de proposito com FOCUSQUEST_TUTOR_FALLBACK=true.
-    tutor_fallback: bool = False
-    # `output_config.effort` (os modelos 5.x recusam `temperature` e
-    # `budget_tokens`): chat curto em `low`, a avaliacao da rubrica em `medium`.
-    tutor_effort: Literal["low", "medium", "high"] = "low"
-    evaluation_effort: Literal["low", "medium", "high"] = "medium"
     # Tetos da sessao do banco, em milissegundos (ADR 0001). So a engine da
     # aplicacao os recebe (`core/database.py`); o Alembic fica sem eles. Regra:
     # teto do servidor < timeout do cliente (20 s do navegador). `ge=1` porque

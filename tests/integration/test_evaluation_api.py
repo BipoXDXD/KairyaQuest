@@ -38,12 +38,13 @@ from focusquest.modules.missions.models import Mission, MissionEvaluation, Weekl
 from focusquest.modules.progression.domain import nivel_do_saldo
 from focusquest.modules.tutoring.dependencies import get_tutoria
 from focusquest.modules.tutoring.domain import CodigoDoStream
+from focusquest.modules.tutoring.groq_provider import MODELO_GROQ
 from focusquest.modules.tutoring.service import Tutoria
 from integration.conftest import TIMEOUT_DA_DEMORA, TIMEOUT_FOLGADO
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
 )
 
 ESTUDANTE = 1
@@ -146,7 +147,7 @@ def _estado(fabrica: sessionmaker[Session], mission_id: int) -> MissionEvaluatio
 
 
 def test_atende_devolve_o_corpo_da_spec(
-    cliente: TestClient, falso: ServidorAnthropicFalso, registro: Registro
+    cliente: TestClient, falso: ServidorGroqFalso, registro: Registro
 ) -> None:
     mission_id = _com_evidencia(cliente, registro)
     saldo = cliente.get("/api/progress").json()["xp_total"]
@@ -159,7 +160,7 @@ def test_atende_devolve_o_corpo_da_spec(
             "verdict": "atende",
             "feedback": "Bom resumo.",
             "error_code": None,
-            "model": "claude-opus-5",
+            "model": MODELO_GROQ,
             "finished_at": "2030-01-09T15:00:00Z",
         },
         "reward": {
@@ -186,7 +187,7 @@ def test_atende_devolve_o_corpo_da_spec(
 
 
 def test_parcial_devolve_reward_nulo(
-    cliente: TestClient, falso: ServidorAnthropicFalso, registro: Registro
+    cliente: TestClient, falso: ServidorGroqFalso, registro: Registro
 ) -> None:
     mission_id = _com_evidencia(cliente, registro)
     falso.roteiro = _veredito("parcial")
@@ -195,7 +196,7 @@ def test_parcial_devolve_reward_nulo(
 
 
 def test_o_pedido_repetido_devolve_o_mesmo_corpo(
-    cliente: TestClient, falso: ServidorAnthropicFalso, registro: Registro
+    cliente: TestClient, falso: ServidorGroqFalso, registro: Registro
 ) -> None:
     mission_id = _com_evidencia(cliente, registro)
     falso.roteiro = _veredito("atende")
@@ -212,7 +213,7 @@ def _erro(resposta: Response) -> tuple[int, str]:
 
 
 def test_autodeclarada_e_409_sem_evidencia(
-    cliente: TestClient, falso: ServidorAnthropicFalso, registro: Registro
+    cliente: TestClient, falso: ServidorGroqFalso, registro: Registro
 ) -> None:
     mission_id = _concluida(cliente, registro, None)
     assert _erro(_avaliar(cliente, mission_id)) == (409, "sem_evidencia")
@@ -221,7 +222,7 @@ def test_autodeclarada_e_409_sem_evidencia(
 
 def test_em_andamento_e_409(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     registro: Registro,
     fabrica_de_teste: sessionmaker[Session],
 ) -> None:
@@ -232,7 +233,7 @@ def test_em_andamento_e_409(
             ESTUDANTE,
             mission_id,
             clock=lambda: AGORA,
-            modelo="claude-opus-5",
+            modelo=MODELO_GROQ,
             limite_do_orfao=timedelta(minutes=1),
         )
         sessao.commit()
@@ -339,7 +340,7 @@ def test_id_fora_da_faixa_e_422(cliente: TestClient, mission_id: int) -> None:
 )
 def test_falhas_do_modelo_ja_gravadas(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     registro: Registro,
     fabrica_de_teste: sessionmaker[Session],
     roteiro: Roteiro,

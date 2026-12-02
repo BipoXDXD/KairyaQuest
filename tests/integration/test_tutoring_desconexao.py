@@ -53,7 +53,7 @@ from integration.conftest import Conversa
 from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
     Texto,
 )
 
@@ -110,7 +110,7 @@ def _status(engine: Engine, cid: str) -> list[StatusDaMensagem]:
 def test_desconectar_no_meio_grava_interrompida(
     servidor: str,
     banco_migrado: Engine,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
 ) -> None:
     falso.roteiro = Roteiro(

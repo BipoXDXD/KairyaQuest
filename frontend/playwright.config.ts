@@ -74,7 +74,7 @@ export default defineConfig({
     },
   ],
 
-  // Os QUATRO servidores -- o falso da Anthropic, a API, o frontend e a
+  // Os QUATRO servidores -- o falso do Groq, a API, o frontend e a
   // galeria de estados da UI -- sao
   // subidos pelo proprio Playwright, em portas dedicadas, com
   // `reuseExistingServer: false`: o README §10 proibe reutilizar servidor
@@ -110,10 +110,10 @@ export default defineConfig({
       stdout: 'pipe',
       stderr: 'pipe',
       env: {
-        // O provedor da API do E2E e o servidor falso, nunca a Anthropic. O
+        // O provedor da API do E2E e o servidor falso, nunca a API real do Groq. O
         // `scripts/e2e-env.sh` RECUSA subir com qualquer endereco fora do
         // loopback e impoe a chave ficticia -- a do .env nunca chega aqui.
-        FOCUSQUEST_ANTHROPIC_BASE_URL: FALSO_URL,
+        FOCUSQUEST_E2E_GROQ_URL: FALSO_URL,
         PYTHONPATH: 'tests',
       },
     },

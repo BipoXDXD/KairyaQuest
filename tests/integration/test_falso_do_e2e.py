@@ -1,15 +1,9 @@
-"""O servidor falso do E2E: o controle HTTP e o processo.
-
-O E2E (Playwright) nao importa Python: ele fala com o falso por HTTP, e este
-arquivo prova o contrato desse controle do lado de ca. Os testes rodam o
-falso NA MESMA thread do pytest (porta 0) para o controle, e como PROCESSO
-(`python -m integration.falso_do_e2e`) para a linha de comando que o
-`playwright.config.ts` usa.
-"""
+"""O servidor falso do E2E: o controle HTTP e o processo."""
 
 import http.client
 import json
 import queue
+import re
 import socket
 import subprocess
 import sys
@@ -19,10 +13,17 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
-import anthropic
 import httpx
 import pytest
 
+from focusquest.modules.tutoring.groq_provider import ProvedorGroq
+from focusquest.modules.tutoring.provider import (
+    Delta,
+    MensagemDoTurno,
+    Proposta,
+    ProvedorIndisponivelError,
+    Turno,
+)
 from integration import provedor_falso
 from integration.falso_do_e2e import (
     LINHA_DE_PRONTO,
@@ -31,26 +32,33 @@ from integration.falso_do_e2e import (
 )
 from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
+    MODELO_DO_FALSO,
     ChamadaDeFerramenta,
     MotivoDeParada,
     Roteiro,
-    ServidorAnthropicFalso,
-    Substituicao,
+    ServidorGroqFalso,
     Texto,
 )
 
 RAIZ = Path(__file__).resolve().parents[2]
+TURNO = Turno(
+    sistema="Sistema",
+    mensagens=(MensagemDoTurno("user", "oi"),),
+)
 
 
 @pytest.fixture
-def controlado() -> Iterator[ServidorAnthropicFalso]:
-    with ServidorAnthropicFalso(tratador=TratadorComControle) as falso:
+def controlado() -> Iterator[ServidorGroqFalso]:
+    with ServidorGroqFalso(tratador=TratadorComControle) as falso:
         yield falso
 
 
-def _sdk(falso: ServidorAnthropicFalso) -> anthropic.Anthropic:
-    return anthropic.Anthropic(
-        api_key="e2e-chave-ficticia", base_url=falso.url, max_retries=0
+def _provedor(falso: ServidorGroqFalso) -> ProvedorGroq:
+    return ProvedorGroq(
+        chave="e2e-chave-ficticia",
+        max_tokens=10,
+        timeout_segundos=5.0,
+        endpoint=falso.endpoint,
     )
 
 
@@ -72,12 +80,17 @@ def test_roteiro_do_json_monta_texto_ferramenta_e_opcoes() -> None:
 
 
 @pytest.mark.parametrize(
-    "stop_reason", ["max_tokens", "model_context_window_exceeded", "refusal"]
+    "stop_reason", ["stop", "tool_calls", "length", "content_filter"]
 )
 def test_stop_reason_escolhe_a_parada(stop_reason: MotivoDeParada) -> None:
-    """O cenario do corte e da recusa (pendencia 120) roteiriza a parada."""
     roteiro = roteiro_do_json({"blocks": [], "stop_reason": stop_reason})
     assert roteiro == Roteiro(stop_reason=stop_reason)
+
+
+@pytest.mark.parametrize("recusar", [True, False])
+def test_refusal_escolhe_a_recusa(recusar: bool) -> None:
+    roteiro = roteiro_do_json({"blocks": [], "refusal": recusar})
+    assert roteiro == Roteiro(refusal=recusar)
 
 
 def test_tool_name_escolhe_a_ferramenta_e_o_padrao_e_create_mission() -> None:
@@ -147,22 +160,19 @@ def test_roteiro_do_json_seleciona_erro_sse(sobrecarregar: bool) -> None:
             {"overload_after_first_text": 1},
             "overload_after_first_text precisa ser booleano",
         ),
+        ({"refusal": "sim"}, "refusal precisa ser booleano"),
         ({"retry_after": 5}, "retry_after exige um http_status de erro"),
         (
             {"http_status": 302, "retry_after": 5},
             "retry_after exige um http_status de erro",
         ),
         ({"blocks": [], "fantasia": 1}, "chave desconhecida: fantasia"),
-        # Um motivo inventado viraria, no SDK, um `stop_reason` que a API
-        # nunca manda -- o cenario provaria um caminho que nao existe.
+        ({"blocks": [], "fallback": {}}, "chave desconhecida: fallback"),
         (
             {"blocks": [], "stop_reason": "fim_do_mundo"},
             "stop_reason precisa ser um de",
         ),
         ({"blocks": [], "stop_reason": 1}, "stop_reason precisa ser um de"),
-        # Um numero fora da faixa viraria um roteiro que nunca corta, nunca
-        # segura, ou um status que o `http.server` nem sabe mandar -- e o
-        # cenario passaria pelo motivo errado.
         (
             {"blocks": [], "cut_after_events": -1},
             "cut_after_events precisa ser inteiro entre 0 e",
@@ -186,8 +196,6 @@ def test_roteiro_do_json_seleciona_erro_sse(sobrecarregar: bool) -> None:
     ],
 )
 def test_roteiro_invalido_e_recusado_com_o_motivo(dados: object, motivo: str) -> None:
-    """Um roteiro mal escrito no cenario precisa reprovar ALTO, no PUT, e nao
-    virar uma resposta vazia que o cenario leria como "a Kairya nao disse nada"."""
     with pytest.raises(ValueError, match=motivo):
         roteiro_do_json(dados)
 
@@ -198,74 +206,10 @@ def test_retry_after_recusa_valor_invalido(valor: object) -> None:
         roteiro_do_json({"http_status": 429, "retry_after": valor})
 
 
-@pytest.mark.parametrize(
-    ("fallback", "substituicao"),
-    [
-        (
-            {"model": "claude-opus-4-8", "after_blocks": 1, "sticky": False},
-            Substituicao("claude-opus-4-8", apos_blocos=1, fixa=False),
-        ),
-        ({"sticky": True}, Substituicao(fixa=True)),
-        ({}, Substituicao()),
-    ],
-)
-def test_fallback_monta_a_substituicao(
-    fallback: dict[str, object], substituicao: Substituicao
-) -> None:
-    """Pendencia 174: o cenario do E2E roteiriza a troca de modelo depois da
-    recusa. Cada chave e opcional dentro do objeto, com o padrao do Python."""
-    assert roteiro_do_json({"blocks": [], "fallback": fallback}) == Roteiro(
-        substituicao=substituicao
-    )
-
-
-@pytest.mark.parametrize(
-    ("fallback", "motivo"),
-    [
-        ([], "fallback precisa ser um objeto"),
-        ({"modelo": "x"}, "chave desconhecida em fallback: modelo"),
-        ({"model": ""}, "fallback.model precisa ser um texto nao vazio"),
-        ({"model": 3}, "fallback.model precisa ser um texto nao vazio"),
-        ({"after_blocks": -1}, "after_blocks precisa ser inteiro entre 0 e"),
-        ({"after_blocks": True}, "after_blocks precisa ser inteiro entre 0 e"),
-        ({"sticky": "sim"}, "fallback.sticky precisa ser booleano"),
-    ],
-)
-def test_fallback_invalido_e_recusado_com_o_motivo(
-    fallback: object, motivo: str
-) -> None:
-    with pytest.raises(ValueError, match=motivo):
-        roteiro_do_json({"blocks": [], "fallback": fallback})
-
-
-def test_o_endpoint_beta_responde_o_roteiro(controlado: ServidorAnthropicFalso) -> None:
-    """A conversa de producao chama o endpoint BETA (pendencia 174), que o SDK
-    posta em `/v1/messages?beta=true`: o caminho com a query tambem e a API, e
-    nao uma rota desconhecida (404)."""
-    resposta = httpx.put(
-        f"{controlado.url}/_control/script",
-        json={
-            "blocks": [{"text": ["parcial "]}, {"text": ["fim"]}],
-            "fallback": {"model": "claude-opus-4-8", "after_blocks": 1},
-        },
-    )
-    assert resposta.status_code == 204
-    with _sdk(controlado).beta.messages.stream(
-        model="claude-opus-5",
-        max_tokens=10,
-        messages=[{"role": "user", "content": "oi"}],
-        fallbacks="default",
-        betas=["server-side-fallback-2026-07-01"],
-    ) as stream:
-        final = stream.get_final_message()
-    assert final.model == "claude-opus-4-8"
-    assert controlado.recebidas[-1].corpo["fallbacks"] == "default"
-
-
 @pytest.fixture
 def controlado_com_erro_sse(
-    controlado: ServidorAnthropicFalso,
-) -> ServidorAnthropicFalso:
+    controlado: ServidorGroqFalso,
+) -> ServidorGroqFalso:
     resposta = httpx.put(
         f"{controlado.url}/_control/script",
         json={
@@ -277,44 +221,37 @@ def controlado_com_erro_sse(
     return controlado
 
 
-def test_erro_sse_depois_do_primeiro_texto_chega_ao_sdk_beta(
-    controlado_com_erro_sse: ServidorAnthropicFalso,
+def test_erro_sse_depois_do_primeiro_texto_chega_ao_provedor(
+    controlado_com_erro_sse: ServidorGroqFalso,
 ) -> None:
-    with _sdk(controlado_com_erro_sse).beta.messages.stream(
-        model="claude-opus-5",
-        max_tokens=10,
-        messages=[{"role": "user", "content": "oi"}],
-    ) as stream:
-        textos = stream.text_stream
-        assert next(textos) == "parcial"
-        with pytest.raises(anthropic.APIStatusError) as falha:
-            next(textos)
-
-    assert falha.value.status_code == 200
-    assert falha.value.body == {
-        "type": "error",
-        "error": {"type": "overloaded_error", "message": "falso"},
-    }
+    gen = _provedor(controlado_com_erro_sse).responder(TURNO)
+    assert next(gen) == Delta("parcial")
+    with pytest.raises(ProvedorIndisponivelError):
+        next(gen)
     assert len(controlado_com_erro_sse.recebidas) == 1
 
 
 def test_erro_sse_e_o_ultimo_quadro_no_fio(
-    controlado_com_erro_sse: ServidorAnthropicFalso,
+    controlado_com_erro_sse: ServidorGroqFalso,
 ) -> None:
     resposta = httpx.post(
-        f"{controlado_com_erro_sse.url}/v1/messages?beta=true",
+        controlado_com_erro_sse.endpoint,
         json={"messages": [{"role": "user", "content": "oi"}]},
     )
 
     assert resposta.status_code == 200
     assert resposta.headers["content-type"] == "text/event-stream"
-    eventos = [
-        linha.removeprefix("event: ")
+    quadros = [
+        json.loads(linha.removeprefix("data: "))
         for linha in resposta.text.splitlines()
-        if linha.startswith("event: ")
+        if linha.startswith("data: ") and linha != "data: [DONE]"
     ]
-    assert eventos[-2:] == ["content_block_delta", "error"]
-    assert "message_stop" not in eventos
+    assert "data: [DONE]" not in resposta.text
+    assert quadros[-1] == {
+        "model": MODELO_DO_FALSO,
+        "choices": [],
+        "x_groq": {"error": "overloaded_error"},
+    }
 
 
 @pytest.mark.parametrize(
@@ -327,7 +264,7 @@ def test_erro_sse_e_o_ultimo_quadro_no_fio(
     ],
 )
 def test_erro_http_roteirizado_preserva_tipo_e_retry_after(
-    controlado: ServidorAnthropicFalso,
+    controlado: ServidorGroqFalso,
     status: int,
     tipo: str,
     retry_after: float | None,
@@ -339,19 +276,16 @@ def test_erro_http_roteirizado_preserva_tipo_e_retry_after(
     controle = httpx.put(f"{controlado.url}/_control/script", json=roteiro)
     assert controle.status_code == 204
 
-    resposta = httpx.post(f"{controlado.url}/v1/messages", json={})
+    resposta = httpx.post(controlado.endpoint, json={})
 
     assert resposta.status_code == status
     assert resposta.headers["content-type"] == "application/json"
     assert resposta.headers.get("retry-after") == cabecalho
-    assert resposta.json() == {
-        "type": "error",
-        "error": {"type": tipo, "message": "falso"},
-    }
+    assert resposta.json() == {"error": {"type": tipo, "message": "falso"}}
 
 
-def test_o_roteiro_definido_pelo_controle_chega_ao_sdk(
-    controlado: ServidorAnthropicFalso,
+def test_o_roteiro_definido_pelo_controle_chega_ao_provedor(
+    controlado: ServidorGroqFalso,
 ) -> None:
     resposta = httpx.put(
         f"{controlado.url}/_control/script",
@@ -364,22 +298,15 @@ def test_o_roteiro_definido_pelo_controle_chega_ao_sdk(
     )
     assert resposta.status_code == 204
 
-    with _sdk(controlado).messages.stream(
-        model="claude-opus-5",
-        max_tokens=10,
-        messages=[{"role": "user", "content": "oi"}],
-    ) as stream:
-        final = stream.get_final_message()
+    eventos = list(_provedor(controlado).responder(TURNO))
 
-    # O falso padrao emite o bloco de thinking da API real na frente (1b-2).
-    pensamento, texto, ferramenta = final.content
-    assert pensamento.type == "thinking"
-    assert texto.type == "text" and texto.text == "Bora, vamos!"
-    assert ferramenta.type == "tool_use" and ferramenta.input == {"difficulty": 2}
+    assert eventos[0] == Delta("Bora, ")
+    assert eventos[1] == Delta("vamos!")
+    assert eventos[2] == Proposta("create_mission", {"difficulty": 2})
 
 
 def test_roteiro_invalido_responde_400_com_o_motivo(
-    controlado: ServidorAnthropicFalso,
+    controlado: ServidorGroqFalso,
 ) -> None:
     resposta = httpx.put(
         f"{controlado.url}/_control/script", json={"blocks": [{"x": 1}]}
@@ -389,17 +316,12 @@ def test_roteiro_invalido_responde_400_com_o_motivo(
 
 
 def test_put_sem_content_length_responde_400_com_o_motivo(
-    controlado: ServidorAnthropicFalso,
+    controlado: ServidorGroqFalso,
 ) -> None:
-    """Sem `content-length` o tamanho do corpo e desconhecido: o controle
-    responde 400 com o motivo, e nao derruba o tratador com um `TypeError`
-    (que o cliente veria como conexao fechada, sem explicacao)."""
     conexao = http.client.HTTPConnection(
         "127.0.0.1", int(controlado.url.rsplit(":", 1)[1])
     )
     try:
-        # `putrequest` + `endheaders`, e nao `request`: o `request` acrescenta
-        # `Content-Length: 0` sozinho num PUT sem corpo.
         conexao.putrequest("PUT", "/_control/script")
         conexao.endheaders()
         resposta = conexao.getresponse()
@@ -411,7 +333,7 @@ def test_put_sem_content_length_responde_400_com_o_motivo(
 
 
 def test_put_em_rota_errada_responde_404_e_nao_troca_o_roteiro(
-    controlado: ServidorAnthropicFalso,
+    controlado: ServidorGroqFalso,
 ) -> None:
     resposta = httpx.put(
         f"{controlado.url}/_control/scripts", json={"blocks": [{"text": ["x"]}]}
@@ -421,34 +343,21 @@ def test_put_em_rota_errada_responde_404_e_nao_troca_o_roteiro(
 
 
 def test_as_requisicoes_recebidas_sao_lidas_pelo_controle_com_a_chave(
-    controlado: ServidorAnthropicFalso,
+    controlado: ServidorGroqFalso,
 ) -> None:
-    """E o que deixa o cenario provar que a API do E2E falou com o FALSO, e
-    com a chave FICTICIA -- nao com a Anthropic, nem com uma chave de verdade
-    que estivesse no ambiente por engano."""
-    with _sdk(controlado).messages.stream(
-        model="claude-opus-5",
-        max_tokens=7,
-        messages=[{"role": "user", "content": "oi"}],
-    ) as stream:
-        stream.get_final_message()
+    list(_provedor(controlado).responder(TURNO))
 
     corpo = httpx.get(f"{controlado.url}/_control/requests").json()
     assert len(corpo["requests"]) == 1
     assert corpo["requests"][0]["api_key"] == "e2e-chave-ficticia"
-    assert corpo["requests"][0]["body"]["max_tokens"] == 7
+    assert corpo["requests"][0]["body"]["max_completion_tokens"] == 10
 
 
 def test_reset_apaga_as_requisicoes_e_o_roteiro(
-    controlado: ServidorAnthropicFalso,
+    controlado: ServidorGroqFalso,
 ) -> None:
     httpx.put(f"{controlado.url}/_control/script", json={"blocks": [{"text": ["x"]}]})
-    with _sdk(controlado).messages.stream(
-        model="claude-opus-5",
-        max_tokens=7,
-        messages=[{"role": "user", "content": "oi"}],
-    ) as stream:
-        stream.get_final_message()
+    list(_provedor(controlado).responder(TURNO))
 
     assert httpx.post(f"{controlado.url}/_control/reset").status_code == 204
     assert httpx.get(f"{controlado.url}/_control/requests").json() == {"requests": []}
@@ -456,12 +365,9 @@ def test_reset_apaga_as_requisicoes_e_o_roteiro(
     assert not controlado.liberar.is_set()
 
 
-def test_reset_solta_uma_resposta_presa(controlado: ServidorAnthropicFalso) -> None:
-    """Um cenario que reprovou com a resposta presa nao pode prender o proximo:
-    o `beforeEach` do E2E chama o reset, e ele tem de soltar o tratador."""
+def test_reset_solta_uma_resposta_presa(controlado: ServidorGroqFalso) -> None:
     httpx.put(
         f"{controlado.url}/_control/script",
-        # Presa depois do primeiro pedaco ("um"), antes de "dois".
         json={
             "blocks": [{"text": ["um", "dois"]}],
             "hold_after_events": APOS_O_PRIMEIRO_PEDACO,
@@ -471,47 +377,25 @@ def test_reset_solta_uma_resposta_presa(controlado: ServidorAnthropicFalso) -> N
     terminou = threading.Event()
 
     def consumir() -> None:
-        with _sdk(controlado).messages.stream(
-            model="claude-opus-5",
-            max_tokens=7,
-            messages=[{"role": "user", "content": "oi"}],
-        ) as stream:
-            pedacos = stream.text_stream
-            assert next(pedacos) == "um"
-            primeiro.set()
-            for _ in pedacos:
-                pass
+        gen = _provedor(controlado).responder(TURNO)
+        assert next(gen) == Delta("um")
+        primeiro.set()
+        for _ in gen:
+            pass
         terminou.set()
 
     threading.Thread(target=consumir, daemon=True).start()
-    # O primeiro pedaco no cliente: o tratador ja o escreveu e segue para o
-    # ponto de espera (antes do evento `APOS_O_PRIMEIRO_PEDACO`). `recebidas`
-    # nao serviria:
-    # a requisicao e registrada ANTES de o tratador chegar la.
     assert primeiro.wait(timeout=5)
 
     httpx.post(f"{controlado.url}/_control/reset")
 
-    # Solto na hora, e nao pelo teto de 30 s do `liberar.wait`.
     assert terminou.wait(timeout=5)
     assert not controlado.liberar.is_set()
 
 
 def test_reset_entre_o_registro_e_a_espera_solta_o_tratador(
-    controlado: ServidorAnthropicFalso, monkeypatch: pytest.MonkeyPatch
+    controlado: ServidorGroqFalso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A corrida do reset, reproduzida sem depender de sorte.
-
-    O tratador captura o roteiro no inicio da requisicao. Se ele lesse o
-    `liberar` so na hora de esperar, um reset que chegasse ENTRE as duas
-    leituras o deixaria esperando no `Event` NOVO -- que ninguem aciona --
-    com o roteiro VELHO, que manda segurar: preso ate o teto de 30 s.
-
-    Para segurar o tratador exatamente nessa janela, o roteiro pede
-    `atrasar_cabecalhos` (a pausa fica depois do registro e antes de qualquer
-    evento) e o `time` do falso e trocado por um que, em vez de dormir,
-    avisa o teste e espera ele fazer o reset.
-    """
     na_janela = threading.Event()
     seguir = threading.Event()
 
@@ -522,20 +406,13 @@ def test_reset_entre_o_registro_e_a_espera_solta_o_tratador(
     monkeypatch.setattr(provedor_falso, "time", SimpleNamespace(sleep=segurar))
     controlado.roteiro = Roteiro(
         blocos=(Texto(("um", "dois")),),
-        # O mesmo ponto dos outros testes de espera: depois de "um". Com o
-        # thinking na frente, o 3 de antes seguraria ainda dentro dele.
         segurar_apos_eventos=APOS_O_PRIMEIRO_PEDACO,
         atrasar_cabecalhos=1.0,
     )
     terminou = threading.Event()
 
     def consumir() -> None:
-        with _sdk(controlado).messages.stream(
-            model="claude-opus-5",
-            max_tokens=7,
-            messages=[{"role": "user", "content": "oi"}],
-        ) as stream:
-            stream.get_final_message()
+        list(_provedor(controlado).responder(TURNO))
         terminou.set()
 
     threading.Thread(target=consumir, daemon=True).start()
@@ -546,51 +423,35 @@ def test_reset_entre_o_registro_e_a_espera_solta_o_tratador(
     assert terminou.wait(timeout=5)
 
 
-def test_segurar_e_liberar_pelo_controle(controlado: ServidorAnthropicFalso) -> None:
-    """A resposta fica presa depois de N eventos ate o `release`. E o que deixa o
-    axe auditar o estado "escrevendo" com o texto comprovadamente no meio."""
+def test_segurar_e_liberar_pelo_controle(controlado: ServidorGroqFalso) -> None:
     httpx.put(
         f"{controlado.url}/_control/script",
-        # Presa depois do primeiro pedaco ("um"), antes de "dois".
         json={
             "blocks": [{"text": ["um", "dois"]}],
             "hold_after_events": APOS_O_PRIMEIRO_PEDACO,
         },
     )
-    with _sdk(controlado).messages.stream(
-        model="claude-opus-5",
-        max_tokens=7,
-        messages=[{"role": "user", "content": "oi"}],
-    ) as stream:
-        pedacos = stream.text_stream
-        assert next(pedacos) == "um"
-        # O proximo pedaco e lido noutra thread, para o teste poder provar
-        # que ele NAO chega antes do release: sem essa prova, um falso que
-        # ignorasse o `hold_after_events` passaria aqui do mesmo jeito.
-        proximo: queue.Queue[str] = queue.Queue()
-        threading.Thread(target=lambda: proximo.put(next(pedacos)), daemon=True).start()
-        with pytest.raises(queue.Empty):
-            proximo.get(timeout=0.5)
-        antes = time.monotonic()
-        httpx.post(f"{controlado.url}/_control/release")
-        assert proximo.get(timeout=5) == "dois"
-    # O release destravou na hora, e nao pelo teto de 30 s do `liberar.wait`.
+    gen = _provedor(controlado).responder(TURNO)
+    assert next(gen) == Delta("um")
+    proximo: queue.Queue[object] = queue.Queue()
+    threading.Thread(target=lambda: proximo.put(next(gen)), daemon=True).start()
+    with pytest.raises(queue.Empty):
+        proximo.get(timeout=0.5)
+    antes = time.monotonic()
+    httpx.post(f"{controlado.url}/_control/release")
+    assert proximo.get(timeout=5) == Delta("dois")
     assert time.monotonic() - antes < 5
 
 
-def test_rota_desconhecida_responde_404(controlado: ServidorAnthropicFalso) -> None:
-    """Um SDK apontado para o caminho errado precisa reprovar alto."""
+def test_rota_desconhecida_responde_404(controlado: ServidorGroqFalso) -> None:
     assert httpx.post(f"{controlado.url}/v1/complete", json={}).status_code == 404
     assert httpx.get(f"{controlado.url}/qualquer").status_code == 404
 
 
 @pytest.mark.parametrize("metodo", ["DELETE", "PATCH"])
 def test_metodo_sem_tratador_responde_501(
-    controlado: ServidorAnthropicFalso, metodo: str
+    controlado: ServidorGroqFalso, metodo: str
 ) -> None:
-    """O falso so trata GET, PUT e POST. Outro metodo recebe o 501 padrao do
-    `http.server` ("metodo nao implementado") -- tambem um erro alto, que e o
-    que importa para um cliente mal apontado; o HANDOFF registra assim."""
     resposta = httpx.request(metodo, f"{controlado.url}/_control/script")
     assert resposta.status_code == 501
 
@@ -601,14 +462,10 @@ def _porta_livre() -> int:
         return int(s.getsockname()[1])
 
 
-# So um teto contra travamento, o mesmo do `webServer` do Playwright: quem
-# sincroniza e a linha de pronto, e nao o relogio. O import do SDK leva
-# segundos com a maquina livre e passava dos 15 s antigos com ela carregada.
 TETO_DA_SUBIDA_SEGUNDOS = 120
 
 
 def _primeira_linha(processo: subprocess.Popen[str]) -> str:
-    """A primeira linha do stdout, ou `""` se o processo morrer antes dela."""
     linhas: queue.Queue[str] = queue.Queue()
     assert processo.stdout is not None
     saida = processo.stdout
@@ -620,10 +477,7 @@ def _primeira_linha(processo: subprocess.Popen[str]) -> str:
 
 
 def test_o_processo_sobe_na_porta_pedida_e_responde_o_controle() -> None:
-    """A MESMA linha de comando do `playwright.config.ts`, numa porta livre."""
     porta = _porta_livre()
-    # O `with` fecha o pipe do stdout na saida; sem ele o descritor ficava
-    # aberto ate a coleta de lixo, que o acusava com `ResourceWarning`.
     with subprocess.Popen(
         [sys.executable, "-m", "integration.falso_do_e2e", "--porta", str(porta)],
         cwd=RAIZ,
@@ -641,8 +495,6 @@ def test_o_processo_sobe_na_porta_pedida_e_responde_o_controle() -> None:
             try:
                 processo.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                # Sem o kill, o `__exit__` do `Popen` chamaria `wait()` sem
-                # prazo e a suite travaria em vez de reprovar.
                 processo.kill()
                 raise
 
@@ -661,10 +513,17 @@ def test_o_processo_exige_a_porta() -> None:
 
 
 def test_o_e2e_segura_e_corta_no_mesmo_ponto_que_o_pytest() -> None:
-    """O cenario TypeScript nao importa `APOS_O_PRIMEIRO_PEDACO` e escreve o
-    numero literal. Se o falso mudar a quantidade de eventos antes do texto
-    (como o thinking do 1b-2 mudou), o E2E seguraria ou cortaria no lugar
-    errado sem reprovar pelo motivo certo; esta guarda acusa a divergencia."""
+    """O cenario TypeScript usa `APOS_O_PRIMEIRO_PEDACO` de `falso.ts` (ou o
+    literal igual a `APOS_O_PRIMEIRO_PEDACO`)."""
+    falso_ts = (RAIZ / "frontend" / "tests" / "e2e" / "falso.ts").read_text()
     fonte = (RAIZ / "frontend" / "tests" / "e2e" / "tutoring.spec.ts").read_text()
-    assert f"hold_after_events: {APOS_O_PRIMEIRO_PEDACO}," in fonte
-    assert f"cut_after_events: {APOS_O_PRIMEIRO_PEDACO}," in fonte
+    if "APOS_O_PRIMEIRO_PEDACO" in fonte:
+        assert f"APOS_O_PRIMEIRO_PEDACO = {APOS_O_PRIMEIRO_PEDACO}" in falso_ts
+    assert re.search(
+        rf"hold_after_events:\s*(?:{APOS_O_PRIMEIRO_PEDACO}|APOS_O_PRIMEIRO_PEDACO),",
+        fonte,
+    )
+    assert re.search(
+        rf"cut_after_events:\s*(?:{APOS_O_PRIMEIRO_PEDACO}|APOS_O_PRIMEIRO_PEDACO),",
+        fonte,
+    )

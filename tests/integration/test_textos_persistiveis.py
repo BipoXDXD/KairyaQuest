@@ -28,7 +28,7 @@ from integration.conftest import Conversa
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
-    ServidorAnthropicFalso,
+    ServidorGroqFalso,
     Texto,
 )
 
@@ -176,7 +176,7 @@ def test_conclusao_com_nul_e_422_sem_xp_ou_transicao(
 
 @pytest.mark.parametrize("campo", ["content", "client_message_id"])
 def test_pergunta_com_nul_e_422_sem_gravar_ou_chamar_provedor(
-    cliente: TestClient, session: Session, falso: ServidorAnthropicFalso, campo: str
+    cliente: TestClient, session: Session, falso: ServidorGroqFalso, campo: str
 ) -> None:
     antes = _contagens(session)
     corpo = {"content": "Oi", "client_message_id": "nul-pergunta", campo: "a\x00b"}
@@ -187,7 +187,7 @@ def test_pergunta_com_nul_e_422_sem_gravar_ou_chamar_provedor(
 
 
 def test_confirmacao_com_nul_preserva_a_proposta(
-    cliente: TestClient, session: Session, falso: ServidorAnthropicFalso
+    cliente: TestClient, session: Session, falso: ServidorGroqFalso
 ) -> None:
     acao = _proposta(session)
     antes = _contagens(session)
@@ -210,7 +210,7 @@ def test_confirmacao_com_nul_preserva_a_proposta(
 def test_proposta_do_modelo_com_nul_falha_sem_criar_acao(
     cliente: TestClient,
     session: Session,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     fabrica: sessionmaker[Session],
     campo: str,
@@ -295,7 +295,7 @@ def test_plano_preserva_unicode_em_diarias_e_especial(
 
 def test_pergunta_preserva_unicode_e_o_trim_existente(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     fabrica: sessionmaker[Session],
 ) -> None:
@@ -356,7 +356,7 @@ def test_confirmacao_preserva_identificador_unicode(
 def test_identificador_vazio_ou_acima_do_teto_e_422_sem_efeitos(
     cliente: TestClient,
     session: Session,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     identificador: str,
     tipo: str,
     mensagem: str,
@@ -385,7 +385,7 @@ def test_identificador_vazio_ou_acima_do_teto_e_422_sem_efeitos(
 )
 def test_pergunta_com_identificador_unicode_no_teto_e_persistida_sem_trim(
     cliente: TestClient,
-    falso: ServidorAnthropicFalso,
+    falso: ServidorGroqFalso,
     conversa: Conversa,
     fabrica: sessionmaker[Session],
     identificador: str,

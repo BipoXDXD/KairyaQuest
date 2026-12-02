@@ -1,7 +1,8 @@
 """O que o servico de tutoria sabe de um provedor de IA -- e nada alem.
 
-O servico depende deste `Protocol`, e nao do SDK: ele grava e emite, e nao
-sabe que existe Anthropic. O adaptador e a unica peca que importa o SDK.
+O servico depende deste `Protocol`, e nao do transporte HTTP do provedor: ele
+grava e emite, e nao conhece detalhes de rede ou protocolo SSE. O adaptador e
+a unica peca que fala com a API externa.
 """
 
 import json
@@ -34,18 +35,13 @@ class Proposta:
 class Parada(StrEnum):
     """Por que a resposta parou, no vocabulario do dominio (pendencias 45 e 120).
 
-    - `TERMINOU`: o modelo terminou (`end_turn`) ou chamou a ferramenta
-      (`tool_use`).
-    - `CORTADA`: o limite de tamanho cortou a resposta -- o teto de tokens
-      (`max_tokens`) ou a janela de contexto (`model_context_window_exceeded`).
+    - `TERMINOU`: o modelo terminou (`stop`) ou chamou a ferramenta
+      (`tool_calls`).
+    - `CORTADA`: o limite de tamanho cortou a resposta (`length`).
       Nem o texto nem a proposta estao inteiros.
-    - `RECUSADA`: a resposta foi recusada (`refusal`) e ninguem a refez: os
-      classificadores de seguranca do provedor ou o proprio modelo
-      declinaram, e o fallback nao estava ligado, nao tinha substituto para a
-      categoria ou o substituto tambem recusou. Pode chegar depois de texto;
-      esse texto parcial nao vale como resposta. A recusa que o fallback
-      resolveu (pendencia 174) NAO e `RECUSADA`: a parada e a da tentativa
-      final, e o parcial e o comeco da resposta que veio.
+    - `RECUSADA`: a resposta foi recusada (`refusal` ou `content_filter`): os
+      classificadores de seguranca do provedor ou o proprio modelo declinaram.
+      Pode chegar depois de texto; esse texto parcial nao vale como resposta.
     """
 
     TERMINOU = "terminou"
@@ -55,20 +51,19 @@ class Parada(StrEnum):
 
 @dataclass(frozen=True)
 class Fim:
-    """A resposta terminou de verdade (`message_stop`).
+    """A resposta terminou de verdade (`[DONE]`).
 
     Existe porque o fim da iteracao nao prova nada: um stream cortado no meio
-    termina a iteracao em silencio (o SDK nao denuncia o corte). So quem
-    recebeu `Fim` pode gravar a resposta como `completa`.
+    termina a iteracao em silencio. So quem recebeu `Fim` pode gravar a
+    resposta como `completa`.
 
-    `parada` separa os `message_stop` que o SDK entrega iguais: o do modelo
-    que terminou, o da resposta cortada e o da recusada.
+    `parada` separa os finais de stream: o do modelo que terminou, o da
+    resposta cortada e o da recusada.
     """
 
     parada: Parada = Parada.TERMINOU
-    # O modelo que serviu a resposta quando o provedor a refez noutro modelo
-    # depois de uma recusa (fallback, pendencia 174); `None` quando quem
-    # respondeu foi o modelo pedido.
+    # Mantido para compatibilidade com a coluna historica `fallback_model`;
+    # sempre `None` no provedor Groq Free.
     substituto: str | None = None
 
 
@@ -158,10 +153,10 @@ class Provedor(Protocol):
 
     def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
         """A entrada da chamada de `ferramenta`, ou `None` se o modelo terminou
-        sem chama-la ou se a resposta parou por outro motivo que `tool_use`
-        (por exemplo, `max_tokens`). A entrada ainda NAO foi validada.
+        sem chama-la ou se a resposta parou por outro motivo que `tool_calls`
+        (por exemplo, `length`). A entrada ainda NAO foi validada.
 
         Levanta `ProvedorIndisponivelError` (inclusive no stream cortado, sem
-        `message_stop`) e `TempoEsgotadoError`.
+        `[DONE]`) e `TempoEsgotadoError`.
         """
         ...

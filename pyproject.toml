@@ -5,7 +5,6 @@ description = "Plataforma de estudos gamificada com tutoria interativa"
 requires-python = ">=3.14"
 dependencies = [
     "alembic==1.20.0",
-    "anthropic==1.11.0",
     "anyio==4.15.1",
     "fastapi==0.142.2",
     "httpx2==2.13.1",
