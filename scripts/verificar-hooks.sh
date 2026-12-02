@@ -23,6 +23,9 @@
 #    passava despercebido. A causa provavel e "pre-commit install" rodado a mao;
 #  - INSTALL_PYTHON certo, mas que nao existe ou nao e executavel (o hook
 #    cairia no pre-commit do PATH, ou falharia fechado, conforme a maquina).
+#  - corpo diferente do template da distribuicao instalada, ou versao que
+#    diverge do uv.lock. Uma linha INSTALL_PYTHON correta nao aprova um exit 0
+#    antecipado, argumentos diferentes nem --skip-on-missing-config.
 #
 # Nao e parte do "make check" de proposito: o CI nao tem hooks instalados, e o
 # estado dos hooks e da maquina, nao do commit. E o "make check-hooks".
@@ -111,6 +114,63 @@ for hook in pre-commit pre-merge-commit pre-push; do
   fi
   if [ ! -x "$python" ]; then
     problema "$hook" "INSTALL_PYTHON=${python} e o esperado, mas nao existe ou nao e executavel"
+    continue
+  fi
+  # Le o recurso e os metadados pela stdlib do Python dedicado; nao importa
+  # comandos do pre-commit, nao executa o hook e nao gera arquivo de referencia.
+  if ! corpo="$("$python" -I -B - "$arquivo" "$hook" "$esperado" "${ROOT}/uv.lock" <<'PY'
+import shlex
+import sys
+import tomllib
+from importlib.metadata import PackageNotFoundError, distribution
+from pathlib import Path
+
+
+def recusa(mensagem: str) -> None:
+    print(mensagem)
+    raise SystemExit(1)
+
+
+arquivo, hook, python, lock = sys.argv[1:]
+try:
+    with Path(lock).open("rb") as entrada:
+        pacotes = tomllib.load(entrada)["package"]
+    versoes = [p["version"] for p in pacotes if p["name"] == "pre-commit"]
+    pacote = distribution("pre-commit")
+    if len(versoes) != 1 or pacote.version != versoes[0]:
+        recusa("versao instalada do pre-commit nao corresponde ao uv.lock")
+    template = Path(
+        str(pacote.locate_file("pre_commit/resources/hook-tmpl"))
+    ).read_text()
+    inicio, fim = "# start templated\n", "# end templated\n"
+    if template.count(inicio) != 1 or template.count(fim) != 1:
+        recusa("template instalado possui formato desconhecido")
+    antes, resto = template.split(inicio)
+    _, depois = resto.split(fim)
+    argumentos = shlex.join(
+        ["hook-impl", "--config=.pre-commit-config.yaml", f"--hook-type={hook}"]
+    )
+    referencia = (
+        antes
+        + inicio
+        + f"INSTALL_PYTHON={shlex.quote(python)}\n"
+        + f"ARGS=({argumentos})\n"
+        + fim
+        + depois
+    ).encode()
+    if Path(arquivo).read_bytes() != referencia:
+        recusa("conteudo diferente do corpo canonico gerado pelo pre-commit")
+except (OSError, ValueError, KeyError, TypeError, PackageNotFoundError) as erro:
+    recusa(
+        "nao foi possivel ler template, metadados ou uv.lock do pre-commit "
+        f"({type(erro).__name__})"
+    )
+print("corpo-canonico-confirmado")
+PY
+)"; then
+    problema "$hook" "corpo nao conferido: ${corpo}"
+  elif [ "$corpo" != corpo-canonico-confirmado ]; then
+    problema "$hook" "corpo nao conferido: o Python dedicado nao confirmou a leitura"
   fi
 done
 
@@ -118,4 +178,4 @@ if [ "$problemas" -gt 0 ]; then
   echo "!! conserto: scripts/instalar-hooks.sh, de qualquer worktree, que precisa da autorizacao do responsavel (nunca 'pre-commit install' direto)" >&2
   exit 1
 fi
-echo "==> hooks conferidos: INSTALL_PYTHON de pre-commit, pre-merge-commit e pre-push e exatamente ${esperado}"
+echo "==> hooks conferidos: INSTALL_PYTHON e exatamente ${esperado}; os tres corpos sao canonicos para o pre-commit do uv.lock"
