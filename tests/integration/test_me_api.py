@@ -15,12 +15,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
-from focusquest.core.database import get_session
-from focusquest.core.idioma import Idioma
-from focusquest.core.usuario_unico import USUARIO_UNICO
-from focusquest.main import app
-from focusquest.modules.users.models import User
-from focusquest.modules.users.service import atualizar_idioma, ler_idioma
+from kairyaquest.core.database import get_session
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.core.usuario_unico import USUARIO_UNICO
+from kairyaquest.main import app
+from kairyaquest.modules.users.models import User
+from kairyaquest.modules.users.service import atualizar_idioma, ler_idioma
 
 # Nenhum usuario tem este id: os testes de defeito nao o criam.
 INEXISTENTE = 987_654
@@ -166,7 +166,7 @@ def test_erro_nao_vaza_detalhe_interno(
 ) -> None:
     resposta = client.patch("/api/me", json=corpo)
     assert resposta.status_code == status
-    for proibido in ("Traceback", "sqlalchemy", "focusquest.", "SELECT"):
+    for proibido in ("Traceback", "sqlalchemy", "kairyaquest.", "SELECT"):
         assert proibido not in resposta.text
 
 

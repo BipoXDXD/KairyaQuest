@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from focusquest.modules.missions.cycle_domain import (
+from kairyaquest.modules.missions.cycle_domain import (
     NAO_CONCLUIVEIS,
     Availability,
     DiaDoPlano,
@@ -30,13 +30,13 @@ from focusquest.modules.missions.cycle_domain import (
     sequencia,
     sequencia_ate,
 )
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     DIFICULDADE_DA_ESPECIAL,
     MissionType,
     xp_da_missao,
     xp_para_dificuldade,
 )
-from focusquest.modules.missions.schemas import DIFICULDADE_MAXIMA
+from kairyaquest.modules.missions.schemas import DIFICULDADE_MAXIMA
 
 # 2026-09-21 e uma segunda-feira; a semana dela vai ate o domingo 27.
 SEGUNDA = date(2026, 9, 21)

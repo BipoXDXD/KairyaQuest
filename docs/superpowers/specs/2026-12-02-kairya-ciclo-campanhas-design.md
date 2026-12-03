@@ -60,7 +60,7 @@ Foram comparadas três abordagens arquiteturais para a Opção A:
 
 ## 3. Design de Backend e Banco de Dados
 
-### 3.1 Migration `0012_propor_plano.py` e `TutorAction` (`src/focusquest/modules/tutoring/models.py`)
+### 3.1 Migration `0012_propor_plano.py` e `TutorAction` (`src/kairyaquest/modules/tutoring/models.py`)
 
 - **Alterações na tabela `tutor_actions`:**
   1. Adicionar coluna `plan_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("weekly_plans.id"), default=None)` (sem `ondelete="CASCADE"`, pelo mesmo motivo de `mission_id`: impedir remoção silenciosa de plano referenciado por ação executada) e criar índice `ix_tutor_actions_plan_id` sobre `["plan_id"]`.
@@ -79,7 +79,7 @@ Foram comparadas três abordagens arquiteturais para a Opção A:
 - **Downgrade da `0012`:** recusa com `RuntimeError` caso exista qualquer linha em `tutor_actions` com `kind = 'propose_plan'` ou `plan_id IS NOT NULL` (mesmo padrão das migrations `0003`, `0005` e `0006`).
 - **Fronteira:** `tutoring/models.py` já pode referenciar `"weekly_plans.id"` porque `missions/models.py` é importado no módulo/registry (e `tutoring → missions` já é uma direção permitida por `test_fronteira_dos_modulos.py`, sem criar par mútuo).
 
-### 3.2 Regras e Caso de Uso no Ciclo (`src/focusquest/modules/missions/`)
+### 3.2 Regras e Caso de Uso no Ciclo (`src/kairyaquest/modules/missions/`)
 
 1. **Novo erro de domínio em `core/errors.py` e `main.py`:**
    - `PlanoNaoReplanejavelError(DomainError)`: levantado quando o plano da semana existe, a semana não está encerrada nem distante, mas não há nenhum item editável (nenhuma diária `day > hoje` em `PENDENTE` e especial não está `PENDENTE`, por exemplo no domingo com especial `em_andamento` ou `concluida`).
@@ -118,7 +118,7 @@ Foram comparadas três abordagens arquiteturais para a Opção A:
      8. Atualiza apenas os campos `instructions`, `completion_criterion`, `difficulty` (só nas diárias; especial permanece `DIFICULDADE_DA_ESPECIAL`), `estimated_minutes` nos itens editáveis. **Preserva** `WeeklyPlan.created_at`, todas as diárias com `day <= hoje`, diárias `!= PENDENTE`, especial `!= PENDENTE`, conclusões, evidências, avaliações e entradas de XP.
      9. `session.flush()` e retorna `_ler_plano(session, plano, agora)`.
 
-### 3.3 Contexto, Ferramenta, Confirmação e Personas (`src/focusquest/modules/tutoring/`)
+### 3.3 Contexto, Ferramenta, Confirmação e Personas (`src/kairyaquest/modules/tutoring/`)
 
 1. **Contexto completo do ciclo (`tutoring/context.py` e `tutoring/service.py`):**
    - `preparar_turno` já lê `ciclo = ler_ciclo(session, user_id, clock=lambda: agora)`. Passa a ler também `planos_contexto = ler_planos_para_contexto(session, user_id, clock=lambda: agora)` na mesma transação e relógio.

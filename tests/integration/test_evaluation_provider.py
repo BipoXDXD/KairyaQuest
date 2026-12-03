@@ -3,15 +3,6 @@
 
 import pytest
 
-from focusquest.modules.tutoring.groq_provider import MAX_TOKENS_DA_AVALIACAO
-from focusquest.modules.tutoring.provider import (
-    Ferramenta,
-    MensagemDoTurno,
-    ProvedorIndisponivelError,
-    TempoEsgotadoError,
-    Turno,
-)
-from focusquest.modules.tutoring.service import Tutoria
 from integration.conftest import TIMEOUT_DA_DEMORA
 from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
@@ -20,6 +11,15 @@ from integration.provedor_falso import (
     ServidorGroqFalso,
     Texto,
 )
+from kairyaquest.modules.tutoring.groq_provider import MAX_TOKENS_DA_AVALIACAO
+from kairyaquest.modules.tutoring.provider import (
+    Ferramenta,
+    MensagemDoTurno,
+    ProvedorIndisponivelError,
+    TempoEsgotadoError,
+    Turno,
+)
+from kairyaquest.modules.tutoring.service import Tutoria
 
 FERRAMENTA = Ferramenta(
     nome="record_evaluation",

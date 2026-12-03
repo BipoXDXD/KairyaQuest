@@ -6,7 +6,7 @@ acontece so aqui, no harness: o app de producao continua com `get_clock`
 devolvendo o relogio real, e nenhuma regra de negocio sabe que existe outro.
 
 Por que um app EXTERNO que monta o de producao, e nao `include_router` no
-proprio `focusquest.main.app`: o app de producao e um objeto do modulo, e o
+proprio `kairyaquest.main.app`: o app de producao e um objeto do modulo, e o
 pytest o importa. Registrar a rota nele faria o processo que importasse este
 arquivo ter a rota no app de "producao" -- exatamente o que
 `test_relogio_sem_controle_em_producao.py` existe para impedir. O override de
@@ -21,12 +21,12 @@ from typing import Annotated
 from fastapi import APIRouter, Body, FastAPI, Response, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from focusquest.core.clock import Clock, get_clock, system_now
 from integration.reset_do_e2e import (
     ContaPedidos,
     RastreadorDePedidos,
     roteador_do_reset,
 )
+from kairyaquest.core.clock import Clock, get_clock, system_now
 
 # O prefixo de controle do harness. Fora de `/api`: o `vite preview` do E2E so
 # repassa `/api` para a API, entao o navegador nao alcanca esta rota pela

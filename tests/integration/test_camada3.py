@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ
 from integration import camada3
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
@@ -15,6 +14,7 @@ from integration.provedor_falso import (
     ServidorGroqFalso,
     Texto,
 )
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ
 
 PROPOSTA = {
     "instructions": "Ler o capitulo 3",

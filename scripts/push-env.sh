@@ -14,13 +14,13 @@
 # worktree: tests/integration/test_push_env.py chama esta MESMA funcao, com um
 # .env temporario, e confere a recusa, a nao-execucao e o valor com "=".
 
-# exportar_env_focusquest ARQUIVO_ENV
+# exportar_env_kairyaquest ARQUIVO_ENV
 #
 # Lista de PERMISSAO por regex ancorada, e NUNCA "source". Um .env deveria ter
 # so pares chave=valor, mas "source" EXECUTA o arquivo: uma linha
 # "rm -rf ~" ou "$(curl ...)" que entrasse ali por acidente ou por malicia
 # rodaria com o shell de quem empurra, e num hook de push isso passaria
-# despercebido. Aqui somente "FOCUSQUEST_<MAIUSCULAS/DIGITOS/_>=" casa --
+# despercebido. Aqui somente "KAIRYAQUEST_<MAIUSCULAS/DIGITOS/_>=" casa --
 # comentario, linha em branco, "export FOO=", nome minusculo e outro prefixo
 # simplesmente nao casam -- e nada e executado.
 #
@@ -47,7 +47,7 @@
 #
 # Retorna 1 na recusa. Quem chama NAO deve envolver a chamada em "||" nem em
 # "if": sob "set -e", o retorno nao-zero e o que derruba o push.
-exportar_env_focusquest() {
+exportar_env_kairyaquest() {
   local arquivo_env="$1"
   local raiz linha nome valor faltando
   raiz="$(dirname "$arquivo_env")"
@@ -55,7 +55,7 @@ exportar_env_focusquest() {
   if [ -f "$arquivo_env" ]; then
     while IFS= read -r linha || [ -n "$linha" ]; do
       linha="${linha%$'\r'}"
-      [[ $linha =~ ^(FOCUSQUEST_[A-Z0-9_]*)=(.*)$ ]] || continue
+      [[ $linha =~ ^(KAIRYAQUEST_[A-Z0-9_]*)=(.*)$ ]] || continue
       nome="${BASH_REMATCH[1]}"
       valor="${BASH_REMATCH[2]}"
       case "$valor" in
@@ -75,7 +75,7 @@ exportar_env_focusquest() {
   fi
 
   faltando=""
-  for nome in FOCUSQUEST_DATABASE_URL FOCUSQUEST_TEST_DATABASE_URL; do
+  for nome in KAIRYAQUEST_DATABASE_URL KAIRYAQUEST_TEST_DATABASE_URL; do
     [ -n "${!nome:-}" ] || faltando="${faltando} ${nome}"
   done
 
@@ -94,15 +94,15 @@ exportar_env_focusquest() {
 # ---------------------------------------------------------------------------
 # isolar_gate_do_push
 # ---------------------------------------------------------------------------
-# Pendencia 19. Depois de exportar_env_focusquest, o worktree de validacao
+# Pendencia 19. Depois de exportar_env_kairyaquest, o worktree de validacao
 # teria o MESMO banco de teste e as MESMAS portas do E2E do worktree que
 # empurra -- e um push colidiria com um "make check" rodando ali (o DROP
 # SCHEMA de um derruba o E2E do outro; as portas fixas recusam o segundo
 # servidor). Esta funcao troca as duas coisas, so no ambiente do gate do push:
 #
 #  - O banco: o nome de teste de QUEM empurra ganha "_push" antes do "_test"
-#    (focusquest_test -> focusquest_push_test; focusquest_gate_test ->
-#    focusquest_gate_push_test). Continua terminando em "_test", entao a guarda
+#    (kairyaquest_test -> kairyaquest_push_test; kairyaquest_gate_test ->
+#    kairyaquest_gate_push_test). Continua terminando em "_test", entao a guarda
 #    do DROP SCHEMA vale para ele, e cada worktree tem o seu banco de push. O
 #    banco nasce sozinho no gate (fixture "engine" da suite pytest).
 #
@@ -114,7 +114,7 @@ exportar_env_focusquest() {
 # Recusa -- fechada, com a instrucao -- um banco de teste sem o sufixo "_test"
 # (nao ha de onde derivar, e e o erro que a guarda do DROP existe para pegar) e
 # um deslocamento fora de 0 a 24. Retorna 1 na recusa; mesma regra de chamada
-# de exportar_env_focusquest (sem "||" nem "if" em volta).
+# de exportar_env_kairyaquest (sem "||" nem "if" em volta).
 FQ_RESERVA_DO_PUSH=25
 
 # banco_do_push NOME_DE_TESTE -- imprime o banco do gate do push derivado de
@@ -138,7 +138,7 @@ branch_do_handoff() {
 isolar_gate_do_push() {
   local url base consulta nome deslocamento banco_push
 
-  url="${FOCUSQUEST_TEST_DATABASE_URL:-}"
+  url="${KAIRYAQUEST_TEST_DATABASE_URL:-}"
   # A query vem depois do PRIMEIRO "?", e pode conter "/" e ate "_test": o nome
   # do banco e o ultimo segmento do caminho ANTES dela.
   base="${url%%\?*}"
@@ -146,19 +146,19 @@ isolar_gate_do_push() {
   nome="${base##*/}"
   if [ "$nome" = "$base" ] || ! [[ $nome =~ ^.+_test$ ]]; then
     echo "!! o banco de teste '${nome}' nao e um nome que termine em _test: nao ha banco proprio para derivar ao gate do push, push rejeitado" >&2
-    echo "!! confira FOCUSQUEST_TEST_DATABASE_URL no .env (ou no ambiente) de quem empurra" >&2
+    echo "!! confira KAIRYAQUEST_TEST_DATABASE_URL no .env (ou no ambiente) de quem empurra" >&2
     return 1
   fi
 
-  deslocamento="${FOCUSQUEST_E2E_PORT_OFFSET:-0}"
+  deslocamento="${KAIRYAQUEST_E2E_PORT_OFFSET:-0}"
   if ! [[ $deslocamento =~ ^[0-9]+$ ]] || ((10#$deslocamento >= FQ_RESERVA_DO_PUSH)); then
-    echo "!! FOCUSQUEST_E2E_PORT_OFFSET='${deslocamento}' fora da faixa dos worktrees: esperado um inteiro de 0 a $((FQ_RESERVA_DO_PUSH - 1)), push rejeitado" >&2
+    echo "!! KAIRYAQUEST_E2E_PORT_OFFSET='${deslocamento}' fora da faixa dos worktrees: esperado um inteiro de 0 a $((FQ_RESERVA_DO_PUSH - 1)), push rejeitado" >&2
     echo "!! de ${FQ_RESERVA_DO_PUSH} a $((2 * FQ_RESERVA_DO_PUSH - 1)) a faixa e do proprio pre-push (deslocamento do worktree + ${FQ_RESERVA_DO_PUSH}); ver docs/QUALITY.md secao 6" >&2
     return 1
   fi
 
   banco_push="$(banco_do_push "$nome")"
-  export FOCUSQUEST_TEST_DATABASE_URL="${base%/*}/${banco_push}${consulta}"
-  export FOCUSQUEST_E2E_PORT_OFFSET="$((10#$deslocamento + FQ_RESERVA_DO_PUSH))"
-  echo "==> gate do push isolado: banco ${banco_push}, deslocamento das portas do E2E ${FOCUSQUEST_E2E_PORT_OFFSET}"
+  export KAIRYAQUEST_TEST_DATABASE_URL="${base%/*}/${banco_push}${consulta}"
+  export KAIRYAQUEST_E2E_PORT_OFFSET="$((10#$deslocamento + FQ_RESERVA_DO_PUSH))"
+  echo "==> gate do push isolado: banco ${banco_push}, deslocamento das portas do E2E ${KAIRYAQUEST_E2E_PORT_OFFSET}"
 }

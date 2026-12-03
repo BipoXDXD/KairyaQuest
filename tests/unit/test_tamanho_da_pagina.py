@@ -12,7 +12,7 @@ este teste le o arquivo TypeScript como texto, no molde de
 import re
 from pathlib import Path
 
-from focusquest.modules.missions.schemas import (
+from kairyaquest.modules.missions.schemas import (
     TAMANHO_MAXIMO_DA_PAGINA,
     TAMANHO_PADRAO_DA_PAGINA,
 )

@@ -1,7 +1,7 @@
 """Testes da guarda de `.env` do `scripts/check-push.sh`.
 
 Por que existem: o `pre-push` le o `.env` do repositorio principal e exporta
-para o worktree de validacao so as linhas `FOCUSQUEST_*`, recusando o push se
+para o worktree de validacao so as linhas `KAIRYAQUEST_*`, recusando o push se
 faltar configuracao. E uma GUARDA, e nesta base toda guarda precisa de um teste
 que a faca dizer nao. Ate aqui ela so tinha sido provada por um harness manual
 numa sessao de agente -- e uma prova que so existiu numa sessao nao e teste, e
@@ -16,7 +16,7 @@ rodando uma copia dele num diretorio sem `.env` -- com um `git` falso no PATH
 que denuncia qualquer chamada, para que "nao cria worktree" seja estrutural e
 nao promessa.
 
-O ambiente do processo filho e montado SEM nenhuma `FOCUSQUEST_*` herdada: no
+O ambiente do processo filho e montado SEM nenhuma `KAIRYAQUEST_*` herdada: no
 CI essas variaveis estao exportadas no job, e uma herdada satisfaria a guarda
 sem que o `.env` do teste tivesse nada a ver com isso.
 
@@ -38,25 +38,25 @@ CHECK_PUSH = RAIZ / "scripts" / "check-push.sh"
 
 # Os mesmos valores do `.env.example`: nenhum destes testes conecta em nada, e
 # eles so precisam ser nao vazios.
-URL_DEV = "postgresql+psycopg://focusquest:focusquest_local@127.0.0.1:55432/focusquest"
-URL_TESTE = (
-    "postgresql+psycopg://focusquest:focusquest_local@127.0.0.1:55432/focusquest_test"
+URL_DEV = (
+    "postgresql+psycopg://kairyaquest:kairyaquest_local@127.0.0.1:55432/kairyaquest"
 )
+URL_TESTE = "postgresql+psycopg://kairyaquest:kairyaquest_local@127.0.0.1:55432/kairyaquest_test"
 CONFIG_COMPLETA = (
-    f"FOCUSQUEST_DATABASE_URL={URL_DEV}\nFOCUSQUEST_TEST_DATABASE_URL={URL_TESTE}\n"
+    f"KAIRYAQUEST_DATABASE_URL={URL_DEV}\nKAIRYAQUEST_TEST_DATABASE_URL={URL_TESTE}\n"
 )
 
 # Carrega a biblioteca como o `check-push.sh` a carrega e, se a funcao nao
 # recusar, executa o comando recebido -- que e como o teste le o que foi
 # exportado.
-HARNESS = 'set -euo pipefail; . "$1"; exportar_env_focusquest "$2"; shift 2; exec "$@"'
+HARNESS = 'set -euo pipefail; . "$1"; exportar_env_kairyaquest "$2"; shift 2; exec "$@"'
 
 
-def _ambiente_sem_focusquest(**extra: str) -> dict[str, str]:
+def _ambiente_sem_kairyaquest(**extra: str) -> dict[str, str]:
     ambiente = {
         chave: valor
         for chave, valor in os.environ.items()
-        if not chave.startswith("FOCUSQUEST_")
+        if not chave.startswith("KAIRYAQUEST_")
     }
     return ambiente | extra
 
@@ -69,14 +69,14 @@ def _carregar(
         capture_output=True,
         text=True,
         check=False,
-        env=_ambiente_sem_focusquest(**extra),
+        env=_ambiente_sem_kairyaquest(**extra),
     )
 
 
 def test_recusa_quando_falta_variavel_e_nomeia_a_que_falta(tmp_path: Path) -> None:
     """A guarda diz NAO, nomeia exatamente o que falta, e nada depois dela roda."""
     arquivo_env = tmp_path / ".env"
-    arquivo_env.write_text(f"FOCUSQUEST_DATABASE_URL={URL_DEV}\n")
+    arquivo_env.write_text(f"KAIRYAQUEST_DATABASE_URL={URL_DEV}\n")
 
     resultado = _carregar(arquivo_env, ["echo", "A GUARDA DEIXOU PASSAR"])
 
@@ -88,7 +88,7 @@ def test_recusa_quando_falta_variavel_e_nomeia_a_que_falta(tmp_path: Path) -> No
         for linha in resultado.stderr.splitlines()
         if "variaveis obrigatorias sem valor" in linha
     )
-    assert linha.endswith(": FOCUSQUEST_TEST_DATABASE_URL")
+    assert linha.endswith(": KAIRYAQUEST_TEST_DATABASE_URL")
     assert "push rejeitado" in resultado.stderr
     assert "A GUARDA DEIXOU PASSAR" not in resultado.stdout
 
@@ -100,7 +100,7 @@ def test_recusa_sem_env_nenhum_nomeando_as_duas(tmp_path: Path) -> None:
     assert resultado.returncode != 0
     assert (
         "variaveis obrigatorias sem valor: "
-        "FOCUSQUEST_DATABASE_URL FOCUSQUEST_TEST_DATABASE_URL"
+        "KAIRYAQUEST_DATABASE_URL KAIRYAQUEST_TEST_DATABASE_URL"
     ) in resultado.stderr
     assert "A GUARDA DEIXOU PASSAR" not in resultado.stdout
 
@@ -120,10 +120,10 @@ def test_linha_executavel_no_env_nao_executa(tmp_path: Path) -> None:
         CONFIG_COMPLETA
         + f"touch {marcadores[0]}\n"
         + f"$(touch {marcadores[1]})\n"
-        + f"FOCUSQUEST_EXTRA={literal}\n"
+        + f"KAIRYAQUEST_EXTRA={literal}\n"
     )
 
-    resultado = _carregar(arquivo_env, ["printenv", "FOCUSQUEST_EXTRA"])
+    resultado = _carregar(arquivo_env, ["printenv", "KAIRYAQUEST_EXTRA"])
 
     assert resultado.returncode == 0, resultado.stderr
     assert [m for m in marcadores if m.exists()] == []
@@ -135,15 +135,15 @@ def test_valor_com_igual_no_meio_atravessa_inteiro(tmp_path: Path) -> None:
     inteira. Dividir no ultimo `=` -- ou cortar no segundo -- entregaria ao
     Settings uma URL truncada, e o gate do worktree falharia longe da causa."""
     url = (
-        "postgresql+psycopg://focusquest:s3nh4=c0m=igual@127.0.0.1:55432/"
-        "focusquest_test?options=-c%20timezone=UTC"
+        "postgresql+psycopg://kairyaquest:s3nh4=c0m=igual@127.0.0.1:55432/"
+        "kairyaquest_test?options=-c%20timezone=UTC"
     )
     arquivo_env = tmp_path / ".env"
     arquivo_env.write_text(
-        f"FOCUSQUEST_DATABASE_URL={URL_DEV}\nFOCUSQUEST_TEST_DATABASE_URL={url}\n"
+        f"KAIRYAQUEST_DATABASE_URL={URL_DEV}\nKAIRYAQUEST_TEST_DATABASE_URL={url}\n"
     )
 
-    resultado = _carregar(arquivo_env, ["printenv", "FOCUSQUEST_TEST_DATABASE_URL"])
+    resultado = _carregar(arquivo_env, ["printenv", "KAIRYAQUEST_TEST_DATABASE_URL"])
 
     assert resultado.returncode == 0, resultado.stderr
     assert resultado.stdout.rstrip("\n") == url
@@ -156,13 +156,13 @@ def test_variavel_ja_exportada_vence_a_linha_do_env(tmp_path: Path) -> None:
 
     resultado = _carregar(
         arquivo_env,
-        ["printenv", "FOCUSQUEST_DATABASE_URL"],
-        FOCUSQUEST_DATABASE_URL="postgresql+psycopg://do-ambiente/focusquest",
+        ["printenv", "KAIRYAQUEST_DATABASE_URL"],
+        KAIRYAQUEST_DATABASE_URL="postgresql+psycopg://do-ambiente/kairyaquest",
     )
 
     assert resultado.returncode == 0, resultado.stderr
     assert (
-        resultado.stdout.rstrip("\n") == "postgresql+psycopg://do-ambiente/focusquest"
+        resultado.stdout.rstrip("\n") == "postgresql+psycopg://do-ambiente/kairyaquest"
     )
 
 
@@ -192,7 +192,7 @@ def test_check_push_recusa_pela_guarda_antes_de_tocar_no_git(tmp_path: Path) -> 
     git_falso.write_text(f'#!/bin/sh\ntouch "{marcador}"\nexit 97\n')
     git_falso.chmod(0o755)
 
-    ambiente = _ambiente_sem_focusquest(
+    ambiente = _ambiente_sem_kairyaquest(
         PATH=f"{bin_falso}{os.pathsep}{os.environ['PATH']}"
     )
     for chave in list(ambiente):
@@ -212,7 +212,7 @@ def test_check_push_recusa_pela_guarda_antes_de_tocar_no_git(tmp_path: Path) -> 
     assert resultado.returncode == 1
     assert (
         "variaveis obrigatorias sem valor: "
-        "FOCUSQUEST_DATABASE_URL FOCUSQUEST_TEST_DATABASE_URL"
+        "KAIRYAQUEST_DATABASE_URL KAIRYAQUEST_TEST_DATABASE_URL"
     ) in resultado.stderr
     assert "nada foi validado" not in resultado.stderr
     assert not marcador.exists()
@@ -224,10 +224,10 @@ def test_check_push_recusa_pela_guarda_antes_de_tocar_no_git(tmp_path: Path) -> 
 # ---------------------------------------------------------------------------
 
 HARNESS_ISOLADO = (
-    'set -euo pipefail; . "$1"; exportar_env_focusquest "$2"; '
+    'set -euo pipefail; . "$1"; exportar_env_kairyaquest "$2"; '
     'isolar_gate_do_push; shift 2; exec "$@"'
 )
-PREFIXO = "postgresql+psycopg://focusquest:focusquest_local@127.0.0.1:55432/"
+PREFIXO = "postgresql+psycopg://kairyaquest:kairyaquest_local@127.0.0.1:55432/"
 
 
 def _isolar(
@@ -235,8 +235,8 @@ def _isolar(
 ) -> subprocess.CompletedProcess[str]:
     arquivo_env = tmp_path / ".env"
     arquivo_env.write_text(
-        f"FOCUSQUEST_DATABASE_URL={URL_DEV}\n"
-        f"FOCUSQUEST_TEST_DATABASE_URL={url_teste}\n" + conteudo_extra
+        f"KAIRYAQUEST_DATABASE_URL={URL_DEV}\n"
+        f"KAIRYAQUEST_TEST_DATABASE_URL={url_teste}\n" + conteudo_extra
     )
     return subprocess.run(
         [
@@ -251,7 +251,7 @@ def _isolar(
         capture_output=True,
         text=True,
         check=False,
-        env=_ambiente_sem_focusquest(),
+        env=_ambiente_sem_kairyaquest(),
     )
 
 
@@ -260,52 +260,52 @@ def _ambiente_do_filho(resultado: subprocess.CompletedProcess[str]) -> dict[str,
     return dict(
         linha.split("=", 1)
         for linha in resultado.stdout.splitlines()
-        if linha.startswith("FOCUSQUEST_")
+        if linha.startswith("KAIRYAQUEST_")
     )
 
 
 def test_o_push_usa_um_banco_proprio_derivado_do_de_teste(tmp_path: Path) -> None:
-    """`focusquest_test` vira `focusquest_push_test`: outro banco, no mesmo
+    """`kairyaquest_test` vira `kairyaquest_push_test`: outro banco, no mesmo
     servidor, com o nome AINDA terminando em `_test` (a guarda do DROP
     continua valendo para ele)."""
     filho = _ambiente_do_filho(_isolar(tmp_path, "", ["env"]))
-    assert filho["FOCUSQUEST_TEST_DATABASE_URL"] == PREFIXO + "focusquest_push_test"
+    assert filho["KAIRYAQUEST_TEST_DATABASE_URL"] == PREFIXO + "kairyaquest_push_test"
     # O banco de desenvolvimento nao muda: o gate nao o usa, e trocar um
     # endereco que ninguem pediu para trocar seria surpresa.
-    assert filho["FOCUSQUEST_DATABASE_URL"] == URL_DEV
+    assert filho["KAIRYAQUEST_DATABASE_URL"] == URL_DEV
 
 
 def test_o_banco_do_push_de_um_worktree_e_so_dele(tmp_path: Path) -> None:
     """Dois worktrees empurrando ao mesmo tempo nao dividem o banco do push:
     o nome deriva do banco de teste de QUEM empurra. A query da URL atravessa
     intacta -- inclusive com `/` e `_test` dentro dela."""
-    url = PREFIXO + "focusquest_gate_test?options=-c%20a/b_test"
+    url = PREFIXO + "kairyaquest_gate_test?options=-c%20a/b_test"
     filho = _ambiente_do_filho(_isolar(tmp_path, "", ["env"], url_teste=url))
-    assert filho["FOCUSQUEST_TEST_DATABASE_URL"] == (
-        PREFIXO + "focusquest_gate_push_test?options=-c%20a/b_test"
+    assert filho["KAIRYAQUEST_TEST_DATABASE_URL"] == (
+        PREFIXO + "kairyaquest_gate_push_test?options=-c%20a/b_test"
     )
 
 
 def test_o_push_desloca_as_portas_para_a_faixa_reservada(tmp_path: Path) -> None:
     """Sem deslocamento no `.env` (o worktree principal, 0), o push usa 25."""
     filho = _ambiente_do_filho(_isolar(tmp_path, "", ["env"]))
-    assert filho["FOCUSQUEST_E2E_PORT_OFFSET"] == "25"
+    assert filho["KAIRYAQUEST_E2E_PORT_OFFSET"] == "25"
 
 
 def test_o_push_de_um_worktree_deslocado_soma_a_reserva(tmp_path: Path) -> None:
     """Worktree com 7 empurra com 32: distinto de todo worktree (0 a 24) e do
     push de qualquer outro worktree (que soma 25 a um deslocamento distinto)."""
     filho = _ambiente_do_filho(
-        _isolar(tmp_path, "FOCUSQUEST_E2E_PORT_OFFSET=7\n", ["env"])
+        _isolar(tmp_path, "KAIRYAQUEST_E2E_PORT_OFFSET=7\n", ["env"])
     )
-    assert filho["FOCUSQUEST_E2E_PORT_OFFSET"] == "32"
+    assert filho["KAIRYAQUEST_E2E_PORT_OFFSET"] == "32"
 
 
 def test_deslocamento_vazio_no_env_conta_como_zero(tmp_path: Path) -> None:
     filho = _ambiente_do_filho(
-        _isolar(tmp_path, "FOCUSQUEST_E2E_PORT_OFFSET=\n", ["env"])
+        _isolar(tmp_path, "KAIRYAQUEST_E2E_PORT_OFFSET=\n", ["env"])
     )
-    assert filho["FOCUSQUEST_E2E_PORT_OFFSET"] == "25"
+    assert filho["KAIRYAQUEST_E2E_PORT_OFFSET"] == "25"
 
 
 @pytest.mark.parametrize("valor", ["25", "49", "abc", "-1", "1.5"])
@@ -316,24 +316,24 @@ def test_recusa_o_push_com_deslocamento_fora_da_faixa_dos_worktrees(
     fora do limite -- e o push de um colidiria com o `make check` de outro."""
     resultado = _isolar(
         tmp_path,
-        f"FOCUSQUEST_E2E_PORT_OFFSET={valor}\n",
+        f"KAIRYAQUEST_E2E_PORT_OFFSET={valor}\n",
         ["echo", "A GUARDA DEIXOU PASSAR"],
     )
     assert resultado.returncode != 0
-    assert "FOCUSQUEST_E2E_PORT_OFFSET" in resultado.stderr
+    assert "KAIRYAQUEST_E2E_PORT_OFFSET" in resultado.stderr
     assert "de 0 a 24" in resultado.stderr
     assert "push rejeitado" in resultado.stderr
     assert "A GUARDA DEIXOU PASSAR" not in resultado.stdout
 
 
 @pytest.mark.parametrize(
-    "url", [URL_DEV, PREFIXO + "_test", PREFIXO + "focusquest_testes"]
+    "url", [URL_DEV, PREFIXO + "_test", PREFIXO + "kairyaquest_testes"]
 )
 def test_recusa_o_push_se_o_banco_de_teste_nao_termina_em_test(
     tmp_path: Path, url: str
 ) -> None:
     """Sem o sufixo nao ha de onde derivar um banco `_push_test` -- e um
-    `FOCUSQUEST_TEST_DATABASE_URL` apontado para o banco de desenvolvimento e
+    `KAIRYAQUEST_TEST_DATABASE_URL` apontado para o banco de desenvolvimento e
     exatamente o erro que a guarda do DROP existe para pegar. Recusa aqui, com
     a instrucao, em vez de levar o erro ao gate do worktree."""
     resultado = _isolar(tmp_path, "", ["echo", "A GUARDA DEIXOU PASSAR"], url_teste=url)
@@ -361,7 +361,7 @@ def _check_push_numa_copia(
     git_falso.write_text("#!/bin/sh\nexit 97\n")
     git_falso.chmod(0o755)
 
-    ambiente = _ambiente_sem_focusquest(
+    ambiente = _ambiente_sem_kairyaquest(
         PATH=f"{bin_falso}{os.pathsep}{os.environ['PATH']}"
     )
     for chave in list(ambiente):
@@ -384,7 +384,7 @@ def test_check_push_isola_o_gate_antes_de_validar(tmp_path: Path) -> None:
     prova que passou pelo isolamento SEM recusar."""
     resultado = _check_push_numa_copia(tmp_path, CONFIG_COMPLETA)
     assert (
-        "==> gate do push isolado: banco focusquest_push_test, "
+        "==> gate do push isolado: banco kairyaquest_push_test, "
         "deslocamento das portas do E2E 25"
     ) in resultado.stdout
     assert "nada foi validado" in resultado.stderr
@@ -392,7 +392,7 @@ def test_check_push_isola_o_gate_antes_de_validar(tmp_path: Path) -> None:
 
 def test_check_push_recusa_pelo_isolamento(tmp_path: Path) -> None:
     resultado = _check_push_numa_copia(
-        tmp_path, CONFIG_COMPLETA + "FOCUSQUEST_E2E_PORT_OFFSET=30\n"
+        tmp_path, CONFIG_COMPLETA + "KAIRYAQUEST_E2E_PORT_OFFSET=30\n"
     )
     assert resultado.returncode == 1
     assert "de 0 a 24" in resultado.stderr
@@ -430,7 +430,7 @@ def test_branch_do_handoff_tira_o_prefixo_refs_heads(ref: str, esperado: str) ->
         capture_output=True,
         text=True,
         check=True,
-        env=_ambiente_sem_focusquest(),
+        env=_ambiente_sem_kairyaquest(),
     )
 
     assert resultado.stdout == esperado

@@ -15,12 +15,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import DBAPIError, InternalError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolEsgotadoError
 
-from focusquest.core.database import (
+from kairyaquest.core.database import (
     e_falha_transitoria_do_banco,
     get_session,
     motivo_da_falha_transitoria,
 )
-from focusquest.main import app
+from kairyaquest.main import app
 
 
 def _erro_operacional(original: BaseException) -> OperationalError:
@@ -148,7 +148,7 @@ def _registros_do_handler(caplog: pytest.LogCaptureFixture) -> list[logging.LogR
     return [
         r
         for r in caplog.records
-        if r.name == "focusquest.main" and r.levelno >= logging.WARNING
+        if r.name == "kairyaquest.main" and r.levelno >= logging.WARNING
     ]
 
 

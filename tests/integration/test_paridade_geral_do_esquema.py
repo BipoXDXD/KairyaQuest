@@ -25,10 +25,10 @@ from sqlalchemy import CheckConstraint, Engine, inspect
 # Os mesmos tres imports do alembic/env.py: sao eles que registram as tabelas
 # em Base.metadata. Se um modulo novo de modelos ficar de fora, a tabela dele
 # aparece no diff como `remove_table` -- a omissao nao passa calada.
-import focusquest.modules.missions.models  # noqa: F401
-import focusquest.modules.progression.models  # noqa: F401
-import focusquest.modules.tutoring.models  # noqa: F401
-from focusquest.core.base import Base
+import kairyaquest.modules.missions.models  # noqa: F401
+import kairyaquest.modules.progression.models  # noqa: F401
+import kairyaquest.modules.tutoring.models  # noqa: F401
+from kairyaquest.core.base import Base
 
 TABELA_DO_ALEMBIC = "alembic_version"
 

@@ -26,9 +26,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool, QueuePool
 
-from focusquest.core import database
-from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
-from focusquest.core.database import (
+from kairyaquest.core import database
+from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+from kairyaquest.core.database import (
     SQLSTATE_DA_TRANSACAO_OCIOSA,
     LimitesDaSessao,
     create_engine_from_url,
@@ -36,10 +36,10 @@ from focusquest.core.database import (
     get_engine,
     get_session,
 )
-from focusquest.main import app
-from focusquest.modules.missions.domain import MissionState
-from focusquest.modules.missions.models import Mission, MissionOperation
-from focusquest.modules.missions.service import criar_missao
+from kairyaquest.main import app
+from kairyaquest.modules.missions.domain import MissionState
+from kairyaquest.modules.missions.models import Mission, MissionOperation
+from kairyaquest.modules.missions.service import criar_missao
 
 # O usuario unico semeado pela migracao (README s8).
 ESTUDANTE = 1
@@ -104,13 +104,13 @@ def engine_da_aplicacao(
     configura o `Settings`.
     """
     monkeypatch.setenv(
-        "FOCUSQUEST_DATABASE_URL", configuracao_de_teste.test_database_url
+        "KAIRYAQUEST_DATABASE_URL", configuracao_de_teste.test_database_url
     )
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     for variavel in (
-        "FOCUSQUEST_DB_LOCK_TIMEOUT_MS",
-        "FOCUSQUEST_DB_STATEMENT_TIMEOUT_MS",
-        "FOCUSQUEST_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS",
+        "KAIRYAQUEST_DB_LOCK_TIMEOUT_MS",
+        "KAIRYAQUEST_DB_STATEMENT_TIMEOUT_MS",
+        "KAIRYAQUEST_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS",
     ):
         monkeypatch.delenv(variavel, raising=False)
     monkeypatch.chdir(tmp_path)
@@ -135,9 +135,9 @@ def test_os_tetos_vem_do_settings_e_sobrevivem_a_devolucao_ao_pool(
     """Valores fora do padrao provam que o numero vem do `Settings`. A segunda
     leitura, na MESMA conexao (mesmo pid) depois do rollback do pool, e a
     armadilha que o docstring de `_configurar_sessao` mediu para o fuso."""
-    monkeypatch.setenv("FOCUSQUEST_DB_LOCK_TIMEOUT_MS", "1234")
-    monkeypatch.setenv("FOCUSQUEST_DB_STATEMENT_TIMEOUT_MS", "4321")
-    monkeypatch.setenv("FOCUSQUEST_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS", "7000")
+    monkeypatch.setenv("KAIRYAQUEST_DB_LOCK_TIMEOUT_MS", "1234")
+    monkeypatch.setenv("KAIRYAQUEST_DB_STATEMENT_TIMEOUT_MS", "4321")
+    monkeypatch.setenv("KAIRYAQUEST_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS", "7000")
     engine = engine_da_aplicacao()
 
     primeira = _tetos_da_sessao(engine)
@@ -412,7 +412,7 @@ def test_transacao_ociosa_numa_rota_vira_503_e_loga_erro(
     erros = [
         r
         for r in caplog.records
-        if r.name == "focusquest.main" and r.levelno >= logging.WARNING
+        if r.name == "kairyaquest.main" and r.levelno >= logging.WARNING
     ]
     assert [r.levelno for r in erros] == [logging.ERROR]
     assert "transacao ociosa" in erros[0].getMessage()

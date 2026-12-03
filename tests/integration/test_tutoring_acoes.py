@@ -16,15 +16,15 @@ from sqlalchemy import Engine, delete, event, func, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine
-from focusquest.core.errors import AcaoNaoEncontradaError, OperacaoReutilizadaError
-from focusquest.main import app
-from focusquest.modules.missions.domain import MissionState, TransicaoIlegalError
-from focusquest.modules.missions.models import (
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine
+from kairyaquest.core.errors import AcaoNaoEncontradaError, OperacaoReutilizadaError
+from kairyaquest.main import app
+from kairyaquest.modules.missions.domain import MissionState, TransicaoIlegalError
+from kairyaquest.modules.missions.models import (
     Mission,
 )
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.tutoring.domain import (
     ESTIMATIVA_FORA_DO_LIMITE,
     PRAZO_EXPIRADO,
     PRAZO_FORA_DO_LIMITE,
@@ -34,8 +34,8 @@ from focusquest.modules.tutoring.domain import (
     StatusDaMensagem,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.service import (
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.service import (
     Executada,
     ForaDoLimite,
     PrazoExpirado,
@@ -44,7 +44,7 @@ from focusquest.modules.tutoring.service import (
     confirmar_acao,
     rejeitar_acao,
 )
-from focusquest.modules.users.models import User
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 OUTRO = 2

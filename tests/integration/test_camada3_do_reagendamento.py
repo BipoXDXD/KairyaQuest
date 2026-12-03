@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from focusquest.modules.tutoring.domain import TipoDeAcao
-from focusquest.modules.tutoring.provider import Proposta
 from integration import camada3, camada3_do_reagendamento
 from integration.conftest import TIMEOUT_FOLGADO
 from integration.espiao import provedor_espionado
@@ -18,6 +16,8 @@ from integration.provedor_falso import (
     ServidorGroqFalso,
     Texto,
 )
+from kairyaquest.modules.tutoring.domain import TipoDeAcao
+from kairyaquest.modules.tutoring.provider import Proposta
 
 AGORA = datetime(2026, 9, 29, 15, tzinfo=UTC)
 

@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from focusquest.modules.progression.domain import PAINEL, ConquistaDoPainel
-from focusquest.modules.progression.schemas import UnlockedAchievementRead
+from kairyaquest.modules.progression.domain import PAINEL, ConquistaDoPainel
+from kairyaquest.modules.progression.schemas import UnlockedAchievementRead
 
 RAIZ = Path(__file__).resolve().parents[2]
 PT_BR = RAIZ / "frontend/src/shared/i18n/messages/pt-BR.ts"

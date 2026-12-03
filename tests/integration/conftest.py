@@ -11,13 +11,13 @@ from alembic.config import Config
 from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.config import Settings
-from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
-from focusquest.core.database import create_engine_from_url
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from focusquest.modules.tutoring.models import TutorMessage
-from focusquest.modules.tutoring.service import Tutoria
 from integration.provedor_falso import ServidorGroqFalso, iniciar
+from kairyaquest.core.config import Settings
+from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+from kairyaquest.core.database import create_engine_from_url
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
+from kairyaquest.modules.tutoring.models import TutorMessage
+from kairyaquest.modules.tutoring.service import Tutoria
 
 from .banco_de_teste import criar_banco_se_ausente, recriar_esquema
 

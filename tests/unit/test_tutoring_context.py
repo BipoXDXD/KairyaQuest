@@ -13,15 +13,15 @@ from typing import Any
 
 import pytest
 
-from focusquest.modules.missions.cycle_domain import Availability, fim_do_dia
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.modules.missions.cycle_domain import Availability, fim_do_dia
+from kairyaquest.modules.missions.cycle_service import (
     CicloLido,
     DiaContexto,
     EspecialContexto,
     MissaoLida,
     PlanoContexto,
 )
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     EstadoDaAvaliacao,
     MissionState,
     MissionType,
@@ -29,29 +29,29 @@ from focusquest.modules.missions.domain import (
     OrigemDoReagendamento,
     Veredito,
 )
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionEvaluation,
     MissionEvidence,
     MissionReschedule,
 )
-from focusquest.modules.progression.domain import CATALOGO, Codigo, FaixaDoNivel
-from focusquest.modules.progression.service import ConquistaNoPainel, Progresso
-from focusquest.modules.tutoring.context import (
+from kairyaquest.modules.progression.domain import CATALOGO, Codigo, FaixaDoNivel
+from kairyaquest.modules.progression.service import ConquistaNoPainel, Progresso
+from kairyaquest.modules.tutoring.context import (
     CABECALHO_DO_CONTEXTO,
     PREFIXO_DA_ACAO,
     ROTULO_DO_MOTIVO,
     montar_turno,
     tardias_do_ciclo,
 )
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.tutoring.domain import (
     EstadoDaAcao,
     Papel,
     StatusDaMensagem,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.provider import MensagemDoTurno, Turno
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.provider import MensagemDoTurno, Turno
 
 AGORA = datetime(2026, 9, 19, 12, 0, tzinfo=UTC)
 

@@ -1,7 +1,7 @@
 """O relogio controlavel do E2E e o app que o monta sobre o de producao.
 
 Um app de producao FALSO, com uma rota que le `get_clock`, no lugar do
-`focusquest.main.app`: `montar_app_do_e2e` troca o relogio do app que recebe,
+`kairyaquest.main.app`: `montar_app_do_e2e` troca o relogio do app que recebe,
 e fazer isso no app de producao vazaria o override para o resto da suite.
 """
 
@@ -14,12 +14,12 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from focusquest.core.clock import Clock, get_clock
 from integration.relogio_do_e2e import (
     ROTA_DO_RELOGIO,
     RelogioDoE2E,
     montar_app_do_e2e,
 )
+from kairyaquest.core.clock import Clock, get_clock
 
 INSTANTE = datetime(2025, 1, 9, 3, 10, tzinfo=UTC)
 

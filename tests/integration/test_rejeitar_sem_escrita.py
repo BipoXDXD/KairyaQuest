@@ -20,18 +20,18 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy.orm import Session
 
-from focusquest.core.errors import AcaoNaoEncontradaError
-from focusquest.modules.missions.domain import TransicaoIlegalError
-from focusquest.modules.tutoring.domain import (
+from integration.foto_do_banco import foto_do_banco
+from kairyaquest.core.errors import AcaoNaoEncontradaError
+from kairyaquest.modules.missions.domain import TransicaoIlegalError
+from kairyaquest.modules.tutoring.domain import (
     EstadoDaAcao,
     Papel,
     StatusDaMensagem,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.service import confirmar_acao, rejeitar_acao
-from focusquest.modules.users.models import User
-from integration.foto_do_banco import foto_do_banco
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.service import confirmar_acao, rejeitar_acao
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 OUTRO = 2

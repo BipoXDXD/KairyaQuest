@@ -10,24 +10,30 @@ from sqlalchemy import Engine, delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine
-from focusquest.main import CodigoDeErro, app
-from focusquest.modules.missions.cycle_service import (
+from integration.provedor_falso import (
+    ChamadaDeFerramenta,
+    Roteiro,
+    ServidorGroqFalso,
+    Texto,
+)
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine
+from kairyaquest.main import CodigoDeErro, app
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
 )
-from focusquest.modules.missions.domain import MissionType
-from focusquest.modules.missions.models import Mission, WeeklyPlan
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.domain import MissionType
+from kairyaquest.modules.missions.models import Mission, WeeklyPlan
+from kairyaquest.modules.missions.service import (
     NovaEvidencia,
     concluir_missao,
     iniciar_missao,
 )
-from focusquest.modules.progression.models import XpEntry
-from focusquest.modules.tutoring.dependencies import get_tutoria
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.progression.models import XpEntry
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.domain import (
     PLANO_NAO_REPLANEJAVEL,
     PROPOSTA_INVALIDA,
     SEMANA_DISTANTE,
@@ -37,18 +43,12 @@ from focusquest.modules.tutoring.domain import (
     StatusDaMensagem,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.service import (
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.service import (
     PlanoExecutado,
     Tutoria,
     confirmar_acao,
     preparar_turno,
-)
-from integration.provedor_falso import (
-    ChamadaDeFerramenta,
-    Roteiro,
-    ServidorGroqFalso,
-    Texto,
 )
 
 ESTUDANTE = 1

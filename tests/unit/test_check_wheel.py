@@ -17,8 +17,8 @@ import pytest
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / ".git").exists())
 SCRIPT = ROOT / "scripts" / "check_wheel.py"
 
-PERSONA = "focusquest/modules/tutoring/prompts/persona.en.md"
-RUBRICA = "focusquest/modules/evaluation/prompts/rubric.en.md"
+PERSONA = "kairyaquest/modules/tutoring/prompts/persona.en.md"
+RUBRICA = "kairyaquest/modules/evaluation/prompts/rubric.en.md"
 
 
 def _checkout(raiz: Path, *caminhos: str) -> Path:
@@ -31,7 +31,7 @@ def _checkout(raiz: Path, *caminhos: str) -> Path:
 
 
 def _wheel(raiz: Path, conteudo: dict[str, str]) -> Path:
-    wheel = raiz / "focusquest-0-py3-none-any.whl"
+    wheel = raiz / "kairyaquest-0-py3-none-any.whl"
     with zipfile.ZipFile(wheel, "w") as arquivo:
         for nome, texto in conteudo.items():
             arquivo.writestr(nome, texto)

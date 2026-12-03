@@ -6,7 +6,7 @@ continuam provando a recusa de duplicatas, referencias orfas e o CASCADE.
 
 from sqlalchemy import Engine, UniqueConstraint, inspect
 
-from focusquest.modules.missions.models import MissionOperation
+from kairyaquest.modules.missions.models import MissionOperation
 
 TABELA = "mission_operations"
 

@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import Text
 from sqlalchemy.dialects import postgresql
 
-from focusquest.core.texto_de_enum import TextoDeEnum
+from kairyaquest.core.texto_de_enum import TextoDeEnum
 
 # O `__init__` do dialeto nao tem anotacao de tipo no SQLAlchemy; ver
 # `test_leitura_tolerante`.

@@ -5,7 +5,7 @@ entrada do E2E (`tests/integration/e2e_app.py`). Se ela aparecesse no app de
 producao, qualquer cliente que alcancasse a API poderia mover "agora" --
 abrir de novo uma diaria perdida, concluir fora do prazo, destravar o teto
 diario da tutoria. Estes testes montam o app de producao como o uvicorn de
-producao o monta (`focusquest.main:app`) e conferem que a rota nao existe e
+producao o monta (`kairyaquest.main:app`) e conferem que a rota nao existe e
 que o relogio nao muda.
 
 Importar `integration.relogio_do_e2e` aqui e seguro: o modulo so declara o
@@ -22,11 +22,11 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import get_clock, system_now
-from focusquest.core.database import get_session
-from focusquest.main import app
 from integration.relogio_do_e2e import ROTA_DO_RELOGIO
 from integration.reset_do_e2e import ROTA_DO_RESET
+from kairyaquest.core.clock import get_clock, system_now
+from kairyaquest.core.database import get_session
+from kairyaquest.main import app
 
 # Um instante que nenhum relogio real devolve hoje: se ele aparecer como o dia
 # do ciclo, a rota de controle existiu e funcionou.

@@ -17,34 +17,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.database import get_engine
-from focusquest.core.idioma import Idioma
-from focusquest.core.usuario_unico import USUARIO_UNICO
-from focusquest.main import app
-from focusquest.modules.evaluation.rubric import rubrica_do_idioma
-from focusquest.modules.evaluation.service import avaliar_missao
-from focusquest.modules.missions.models import (
-    Mission,
-)
-from focusquest.modules.missions.service import (
-    NovaEvidencia,
-    concluir_missao,
-    criar_missao,
-)
-from focusquest.modules.tutoring.domain import StatusDaMensagem
-from focusquest.modules.tutoring.groq_provider import ProvedorGroq
-from focusquest.modules.tutoring.models import TutorMessage
-from focusquest.modules.tutoring.persona import persona_do_idioma
-from focusquest.modules.tutoring.service import (
-    JaRespondida,
-    ParaGerar,
-    RespostaConcluida,
-    Trecho,
-    Tutoria,
-    preparar_turno,
-    transmitir,
-)
-from focusquest.modules.users.models import User
 from integration.conftest import Conversa
 from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
@@ -53,6 +25,34 @@ from integration.provedor_falso import (
     ServidorGroqFalso,
     Texto,
 )
+from kairyaquest.core.database import get_engine
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.core.usuario_unico import USUARIO_UNICO
+from kairyaquest.main import app
+from kairyaquest.modules.evaluation.rubric import rubrica_do_idioma
+from kairyaquest.modules.evaluation.service import avaliar_missao
+from kairyaquest.modules.missions.models import (
+    Mission,
+)
+from kairyaquest.modules.missions.service import (
+    NovaEvidencia,
+    concluir_missao,
+    criar_missao,
+)
+from kairyaquest.modules.tutoring.domain import StatusDaMensagem
+from kairyaquest.modules.tutoring.groq_provider import ProvedorGroq
+from kairyaquest.modules.tutoring.models import TutorMessage
+from kairyaquest.modules.tutoring.persona import persona_do_idioma
+from kairyaquest.modules.tutoring.service import (
+    JaRespondida,
+    ParaGerar,
+    RespostaConcluida,
+    Trecho,
+    Tutoria,
+    preparar_turno,
+    transmitir,
+)
+from kairyaquest.modules.users.models import User
 
 # Um dia so destes testes: o teto diario conta por dia de Sao Paulo.
 AGORA = datetime(2026, 11, 3, 15, tzinfo=UTC)

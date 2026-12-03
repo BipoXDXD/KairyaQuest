@@ -7,30 +7,30 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from focusquest.core.errors import (
+from kairyaquest.core.errors import (
     AvaliacaoEmAndamentoError,
     MissaoNaoEncontradaError,
     SemEvidenciaError,
 )
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
 )
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     EstadoDaAvaliacao,
     FalhaDaAvaliacao,
     MissionType,
     Veredito,
 )
-from focusquest.modules.missions.evaluation_records import (
+from kairyaquest.modules.missions.evaluation_records import (
     Tentativa,
     abrir_tentativa,
     registrar_falha,
     registrar_resultado,
 )
-from focusquest.modules.missions.models import Mission, MissionEvaluation
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.models import Mission, MissionEvaluation
+from kairyaquest.modules.missions.service import (
     NovaEvidencia,
     concluir_missao,
     criar_missao,

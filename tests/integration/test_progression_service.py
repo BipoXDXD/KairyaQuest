@@ -8,43 +8,43 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
 )
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     EstadoDaAvaliacao,
     MissionState,
     MissionType,
     Veredito,
     xp_da_missao,
 )
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionEvaluation,
 )
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.service import (
     concluir_missao,
     criar_missao,
     iniciar_missao,
 )
-from focusquest.modules.progression.domain import PAINEL, Codigo, FaixaDoNivel
-from focusquest.modules.progression.models import UserAchievement, XpEntry
-from focusquest.modules.progression.service import (
+from kairyaquest.modules.progression.domain import PAINEL, Codigo, FaixaDoNivel
+from kairyaquest.modules.progression.models import UserAchievement, XpEntry
+from kairyaquest.modules.progression.service import (
     ler_progresso,
     recompensa_da_missao,
     recompensa_do_bonus,
     registrar_bonus,
 )
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.tutoring.domain import (
     EstadoDaAcao,
     Papel,
     StatusDaMensagem,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.users.models import User
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 OUTRO = 2

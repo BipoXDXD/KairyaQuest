@@ -165,7 +165,7 @@ export interface StatusRead {
 /**
  * Os `code` que o `POST /api/tutoring/messages` devolve ANTES do stream, em
  * JSON comum (spec, "Erros antes do stream"). Espelham membros do
- * `CodigoDeErro` de `src/focusquest/main.py`, a mao -- nada amarra os dois
+ * `CodigoDeErro` de `src/kairyaquest/main.py`, a mao -- nada amarra os dois
  * (pendencia 32 do HANDOFF). O 422 do Pydantic nao tem `code`.
  */
 export type PreStreamErrorCode =
@@ -176,7 +176,7 @@ export type PreStreamErrorCode =
 
 /**
  * Os `code` do evento `error` DENTRO do stream. Espelham o `CodigoDoStream` de
- * `src/focusquest/modules/tutoring/domain.py`, a mao (pendencia 32). Nao estao
+ * `src/kairyaquest/modules/tutoring/domain.py`, a mao (pendencia 32). Nao estao
  * no `CodigoDeErro` porque nao passam por handler HTTP.
  */
 export type StreamErrorCode =

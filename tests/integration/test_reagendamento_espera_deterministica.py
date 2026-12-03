@@ -15,20 +15,20 @@ import pytest
 from sqlalchemy import Engine, delete, select, text
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import Clock
-from focusquest.core.errors import PrazoExpiradoError
-from focusquest.modules.missions.domain import (
+from kairyaquest.core.clock import Clock
+from kairyaquest.core.errors import PrazoExpiradoError
+from kairyaquest.modules.missions.domain import (
     MissionState,
     MotivoDoReagendamento,
     OrigemDoReagendamento,
 )
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionOperation,
     MissionReschedule,
 )
-from focusquest.modules.missions.service import criar_missao, reagendar_missao
-from focusquest.modules.progression.models import XpEntry
+from kairyaquest.modules.missions.service import criar_missao, reagendar_missao
+from kairyaquest.modules.progression.models import XpEntry
 
 ESTUDANTE = 1
 AGORA = datetime(2026, 10, 5, 12, tzinfo=UTC)

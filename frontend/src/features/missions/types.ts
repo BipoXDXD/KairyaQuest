@@ -34,7 +34,7 @@ export interface Cycle {
 
 /**
  * Os `code` de erro que as rotas de missao devolvem (spec do ciclo diario,
- * decisao C12). Espelha `CodigoDeErro`, em src/focusquest/main.py, e nada amarra
+ * decisao C12). Espelha `CodigoDeErro`, em src/kairyaquest/main.py, e nada amarra
  * os dois automaticamente: um code novo no backend entra aqui a mao, e entao o
  * `tsc` exige a traducao dele em `completionFailure.ts`.
  *
@@ -47,7 +47,7 @@ export type MissionErrorCode =
 /**
  * Os `code` de erro que `POST /api/missions/{id}/evaluation` devolve (spec do
  * incremento E, secao "API"). Espelha `CodigoDeErro`, em
- * src/focusquest/main.py, a mao: um code novo entra aqui, e entao o `tsc`
+ * src/kairyaquest/main.py, a mao: um code novo entra aqui, e entao o `tsc`
  * exige a traducao dele em `evaluationFailure.ts`.
  */
 export type EvaluationErrorCode =
@@ -78,7 +78,7 @@ export interface EvidenceDraft {
 /**
  * Os `code` de erro que `POST /api/missions/{id}/start` devolve (spec do
  * incremento F, tabela de erros). Espelha `CodigoDeErro`, em
- * src/focusquest/main.py, a mao: um code novo entra aqui, e entao o `tsc`
+ * src/kairyaquest/main.py, a mao: um code novo entra aqui, e entao o `tsc`
  * exige a traducao dele em `startFailure.ts`.
  */
 export type StartErrorCode =

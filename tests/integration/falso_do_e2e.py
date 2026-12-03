@@ -7,7 +7,7 @@ trocar o `roteiro` do objeto Python como a fixture `falso` faz.
 
 Nao existe "modo falso" em `src/`: a API do E2E (`tests/integration/e2e_app.py`)
 injeta `ProvedorGroq(..., endpoint=...)` apontando para ca via
-`FOCUSQUEST_E2E_GROQ_URL`, e `scripts/e2e-env.sh` recusa subi-la fora do loopback.
+`KAIRYAQUEST_E2E_GROQ_URL`, e `scripts/e2e-env.sh` recusa subi-la fora do loopback.
 """
 
 import argparse

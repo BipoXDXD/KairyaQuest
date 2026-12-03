@@ -43,12 +43,6 @@ import uvicorn
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from focusquest.core.database import get_engine
-from focusquest.main import app
-from focusquest.modules.tutoring.dependencies import get_tutoria
-from focusquest.modules.tutoring.domain import StatusDaMensagem
-from focusquest.modules.tutoring.models import TutorMessage
-from focusquest.modules.tutoring.service import Tutoria
 from integration.conftest import Conversa
 from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
@@ -56,6 +50,12 @@ from integration.provedor_falso import (
     ServidorGroqFalso,
     Texto,
 )
+from kairyaquest.core.database import get_engine
+from kairyaquest.main import app
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.domain import StatusDaMensagem
+from kairyaquest.modules.tutoring.models import TutorMessage
+from kairyaquest.modules.tutoring.service import Tutoria
 
 PRAZO = 15.0
 

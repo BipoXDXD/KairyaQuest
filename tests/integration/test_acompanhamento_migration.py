@@ -15,12 +15,12 @@ from sqlalchemy import Engine, delete, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     MotivoDoReagendamento,
     OrigemDoReagendamento,
 )
-from focusquest.modules.missions.models import Mission, MissionReschedule
-from focusquest.modules.missions.service import criar_missao
+from kairyaquest.modules.missions.models import Mission, MissionReschedule
+from kairyaquest.modules.missions.service import criar_missao
 
 from .conftest import alembic_config
 

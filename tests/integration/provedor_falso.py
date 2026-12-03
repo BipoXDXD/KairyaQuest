@@ -18,7 +18,7 @@ from types import TracebackType
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from focusquest.modules.tutoring.context import CABECALHO_DO_CONTEXTO
+from kairyaquest.modules.tutoring.context import CABECALHO_DO_CONTEXTO
 
 _LOG = logging.getLogger(__name__)
 

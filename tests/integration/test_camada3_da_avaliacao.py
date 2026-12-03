@@ -7,13 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from focusquest.core.idioma import Idioma
-from focusquest.modules.evaluation.rubric import (
-    FERRAMENTA_DA_AVALIACAO,
-    NOME_DA_FERRAMENTA,
-    rubrica_do_idioma,
-)
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ
 from integration import camada3, camada3_da_avaliacao
 from integration.conftest import TIMEOUT_FOLGADO
 from integration.espiao import provedor_espionado
@@ -22,6 +15,13 @@ from integration.provedor_falso import (
     Roteiro,
     ServidorGroqFalso,
 )
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.evaluation.rubric import (
+    FERRAMENTA_DA_AVALIACAO,
+    NOME_DA_FERRAMENTA,
+    rubrica_do_idioma,
+)
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ
 
 SAIDA_VALIDA = {"verdict": "atende", "feedback": "A evidencia mostra o criterio."}
 

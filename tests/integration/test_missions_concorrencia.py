@@ -44,11 +44,11 @@ from sqlalchemy import Engine, delete, func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import system_now
-from focusquest.core.errors import OperacaoReutilizadaError
-from focusquest.modules.missions.domain import MissionState, TransicaoIlegalError
-from focusquest.modules.missions.models import Mission, MissionOperation
-from focusquest.modules.missions.service import concluir_missao, criar_missao
+from kairyaquest.core.clock import system_now
+from kairyaquest.core.errors import OperacaoReutilizadaError
+from kairyaquest.modules.missions.domain import MissionState, TransicaoIlegalError
+from kairyaquest.modules.missions.models import Mission, MissionOperation
+from kairyaquest.modules.missions.service import concluir_missao, criar_missao
 
 # O usuario unico semeado pela migracao (README s8). Repetido aqui, e nao
 # importado de test_missions_service: um modulo de teste que importa outro

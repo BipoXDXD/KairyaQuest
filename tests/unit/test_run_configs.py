@@ -103,7 +103,7 @@ def test_api_sobe_o_app_pelo_venv_do_projeto() -> None:
     assert o["ADD_SOURCE_ROOTS"] == "false"
     assert o["ADD_CONTENT_ROOTS"] == "false"
     alvo, *resto = o["PARAMETERS"].split()
-    assert alvo == "focusquest.main:app"
+    assert alvo == "kairyaquest.main:app"
     assert resto == ["--host", "127.0.0.1", "--port", "8000"]
     assert importlib.util.find_spec(alvo.split(":")[0]) is not None
 

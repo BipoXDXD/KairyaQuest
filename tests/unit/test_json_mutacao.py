@@ -8,11 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine, get_session
-from focusquest.main import app
-from focusquest.modules.tutoring.domain import EstadoDaAcao, TipoDeAcao
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine, get_session
+from kairyaquest.main import app
+from kairyaquest.modules.tutoring.domain import EstadoDaAcao, TipoDeAcao
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
 
 AGORA = datetime(2026, 11, 20, 12, tzinfo=UTC)
 RECUSAR = "/api/tutoring/actions/7/reject"

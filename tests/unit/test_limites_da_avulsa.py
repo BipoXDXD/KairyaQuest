@@ -11,8 +11,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from focusquest.core.errors import EstimativaForaDoLimite, PrazoForaDoLimite
-from focusquest.modules.missions.service import (
+from kairyaquest.core.errors import EstimativaForaDoLimite, PrazoForaDoLimite
+from kairyaquest.modules.missions.service import (
     validar_limites_da_avulsa,
     validar_prazo_da_avulsa,
 )

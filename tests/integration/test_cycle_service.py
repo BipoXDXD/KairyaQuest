@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.core.errors import (
+from kairyaquest.core.errors import (
     MissaoExpiradaError,
     MissaoNaoEncontradaError,
     PlanoExistenteError,
@@ -16,12 +16,12 @@ from focusquest.core.errors import (
     SemanaDistanteError,
     SemanaEncerradaError,
 )
-from focusquest.modules.missions.cycle_domain import (
+from kairyaquest.modules.missions.cycle_domain import (
     Availability,
     fim_da_janela_da_especial,
     fim_do_dia,
 )
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     PlanoAtualLido,
@@ -35,16 +35,16 @@ from focusquest.modules.missions.cycle_service import (
     ler_planos_para_contexto,
     replanejar_plano,
 )
-from focusquest.modules.missions.domain import MissionState, MissionType
-from focusquest.modules.missions.models import Mission, MissionOperation, WeeklyPlan
-from focusquest.modules.missions.schemas import MissionRead
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import Mission, MissionOperation, WeeklyPlan
+from kairyaquest.modules.missions.schemas import MissionRead
+from kairyaquest.modules.missions.service import (
     concluir_missao,
     criar_missao,
     iniciar_missao,
 )
-from focusquest.modules.progression.models import UserAchievement, XpEntry
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.progression.models import UserAchievement, XpEntry
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
 
 ESTUDANTE = 1
 SEGUNDA = date(2026, 9, 21)

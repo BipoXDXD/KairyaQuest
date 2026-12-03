@@ -11,8 +11,8 @@ import pytest
 from alembic import command
 from sqlalchemy import Engine, inspect, make_url, text
 
-from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
-from focusquest.core.database import create_engine_from_url
+from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+from kairyaquest.core.database import create_engine_from_url
 
 from .banco_de_teste import (
     criar_banco_se_ausente,
@@ -31,7 +31,7 @@ def test_ddl_recusa_parametro_de_alvo_antes_de_conectar(
     url = make_url("postgresql+psycopg://127.0.0.1:9/fixture_test")
     url = url.update_query_dict({"dbname": "outro_fixture_test"})
     texto = url.render_as_string(hide_password=False)
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", texto)
+    monkeypatch.setenv("KAIRYAQUEST_TEST_DATABASE_URL", texto)
     engine = create_engine_from_url(texto)
     dbapi = engine.dialect.loaded_dbapi
 
@@ -48,7 +48,7 @@ def test_ddl_recusa_parametro_de_alvo_antes_de_conectar(
 
 def test_guarda_aceita_opcoes_de_transporte(monkeypatch: pytest.MonkeyPatch) -> None:
     url = "postgresql+psycopg://127.0.0.1:9/fixture_test?sslmode=require&connect_timeout=5"
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", url)
+    monkeypatch.setenv("KAIRYAQUEST_TEST_DATABASE_URL", url)
     engine = create_engine_from_url(url)
     try:
         exigir_banco_de_teste(engine)
@@ -64,7 +64,7 @@ def test_recriar_esquema_recusa_o_banco_de_desenvolvimento() -> None:
     maquina (nenhum servico escuta ai) -- com a guarda, a condicao 1 recusa por
     comparacao de string, antes de qualquer tentativa de conexao; sem ela, o
     proprio teste provaria o perigo com um OperationalError, nunca com um DROP."""
-    engine = create_engine_from_url("postgresql+psycopg://x:x@127.0.0.1:9/focusquest")
+    engine = create_engine_from_url("postgresql+psycopg://x:x@127.0.0.1:9/kairyaquest")
     try:
         with pytest.raises(RuntimeError, match="recusando rodar teste destrutivo"):
             recriar_esquema(engine)
@@ -90,7 +90,7 @@ def test_o_modulo_como_comando_recusa_o_banco_errado() -> None:
     ambiente = {
         **os.environ,
         "PYTHONPATH": "tests",
-        "FOCUSQUEST_TEST_DATABASE_URL": "postgresql+psycopg://x:x@127.0.0.1:9/focusquest",
+        "KAIRYAQUEST_TEST_DATABASE_URL": "postgresql+psycopg://x:x@127.0.0.1:9/kairyaquest",
     }
     resultado = subprocess.run(
         [sys.executable, "-m", "integration.banco_de_teste"],
@@ -154,7 +154,7 @@ def banco_novo(configuracao_de_teste: ConfiguracaoDeTeste) -> Iterator[tuple[str
     O hifen no nome e de proposito: o `novo-worktree.sh` aceita `[a-z0-9-]`, e
     `CREATE DATABASE` com hifen so funciona com o identificador entre aspas.
     """
-    nome = f"focusquest_criacao-{uuid4().hex[:8]}_test"
+    nome = f"kairyaquest_criacao-{uuid4().hex[:8]}_test"
     url = (
         make_url(configuracao_de_teste.test_database_url)
         .set(database=nome)
@@ -174,8 +174,8 @@ def test_criar_banco_recusa_nome_sem_sufixo_antes_de_conectar(
     alvo (a condicao 1 aprovaria); a condicao 2, a do nome, recusa. A porta 9
     esta fechada: sem a guarda, o teste reprovaria com OperationalError ao
     tentar o banco de manutencao, nunca com um CREATE DATABASE de verdade."""
-    url = "postgresql+psycopg://x:x@127.0.0.1:9/focusquest"
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", url)
+    url = "postgresql+psycopg://x:x@127.0.0.1:9/kairyaquest"
+    monkeypatch.setenv("KAIRYAQUEST_TEST_DATABASE_URL", url)
     engine = create_engine_from_url(url)
     try:
         with pytest.raises(RuntimeError, match="termine em '_test'"):
@@ -200,9 +200,9 @@ def test_criar_banco_recusa_nome_que_o_postgresql_truncaria(
 ) -> None:
     """Acima de 63 bytes o PostgreSQL TRUNCA o identificador em silencio -- e o
     nome truncado deixaria de terminar em `_test`. Recusado antes de conectar."""
-    nome = "focusquest_" + "x" * 50 + "_test"
+    nome = "kairyaquest_" + "x" * 50 + "_test"
     url = f"postgresql+psycopg://x:x@127.0.0.1:9/{nome}"
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", url)
+    monkeypatch.setenv("KAIRYAQUEST_TEST_DATABASE_URL", url)
     engine = create_engine_from_url(url)
     try:
         with pytest.raises(RuntimeError, match="63 bytes"):
@@ -217,7 +217,7 @@ def test_criar_banco_cria_o_que_falta_e_e_idempotente(
     banco_novo: tuple[str, str],
 ) -> None:
     nome, url = banco_novo
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", url)
+    monkeypatch.setenv("KAIRYAQUEST_TEST_DATABASE_URL", url)
     engine = create_engine_from_url(url)
     try:
         criar_banco_se_ausente(engine)
@@ -245,7 +245,7 @@ def _rodar(
         [sys.executable, *argumentos],
         cwd=RAIZ,
         env=ambiente
-        | {"PYTHONPATH": "tests", "FOCUSQUEST_TEST_DATABASE_URL": url}
+        | {"PYTHONPATH": "tests", "KAIRYAQUEST_TEST_DATABASE_URL": url}
         | extra,
         capture_output=True,
         text=True,

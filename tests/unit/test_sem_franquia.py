@@ -58,11 +58,11 @@ EXCLUSOES = ("docs/HANDOFF.md", "docs/superpowers/", "docs/handoff/2")
 # Cada entrada e (caminho, trecho literal da linha), nunca o numero da linha.
 ALLOWLIST_TEMPORARIA: tuple[tuple[str, str], ...] = (
     (
-        "src/focusquest/modules/missions/models.py",
+        "src/kairyaquest/modules/missions/models.py",
         '"tifa": OrigemDoReagendamento.KAIRYA,',
     ),
     (
-        "src/focusquest/modules/progression/models.py",
+        "src/kairyaquest/modules/progression/models.py",
         '{"tifa_partnership": Codigo.KAIRYA_PARTNERSHIP}',
     ),
 )

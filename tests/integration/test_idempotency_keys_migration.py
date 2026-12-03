@@ -13,7 +13,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.core.usuario_unico import USUARIO_UNICO
+from kairyaquest.core.usuario_unico import USUARIO_UNICO
 
 from .conftest import alembic_config
 

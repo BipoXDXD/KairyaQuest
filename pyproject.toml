@@ -1,5 +1,5 @@
 [project]
-name = "focusquest"
+name = "kairyaquest"
 version = "0.1.0"
 description = "Plataforma de estudos gamificada com tutoria interativa"
 requires-python = ">=3.14"
@@ -31,7 +31,7 @@ requires = ["hatchling==1.32.4"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/focusquest"]
+packages = ["src/kairyaquest"]
 
 [tool.ruff]
 target-version = "py314"
@@ -68,14 +68,14 @@ addopts = "-q"
 # exemplo num `uv lock` que regrida o starlette. Qualquer outro aviso continua
 # sendo so aviso, salvo a guarda de SQLAlchemy da aplicacao indicada acima.
 filterwarnings = [
-    "error::sqlalchemy.exc.SADeprecationWarning:focusquest[.]",
+    "error::sqlalchemy.exc.SADeprecationWarning:kairyaquest[.]",
     "error:The anyio\\.abc\\.BlockingPortal alias is deprecated",
     "error:Using `httpx` with `starlette\\.testclient` is deprecated",
 ]
 
 [tool.coverage.run]
 branch = true
-source = ["src/focusquest"]
+source = ["src/kairyaquest"]
 
 [tool.coverage.report]
 fail_under = 100

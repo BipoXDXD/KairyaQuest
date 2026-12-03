@@ -86,21 +86,21 @@ jobs:
         # outro banco.
         image: postgres:18.6-alpine
         env:
-          POSTGRES_USER: focusquest
-          POSTGRES_PASSWORD: focusquest_local
-          POSTGRES_DB: focusquest
+          POSTGRES_USER: kairyaquest
+          POSTGRES_PASSWORD: kairyaquest_local
+          POSTGRES_DB: kairyaquest
         ports:
           - 55432:5432
         options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U focusquest -d focusquest"
+          --health-cmd "pg_isready -h 127.0.0.1 -U kairyaquest -d kairyaquest"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 15
     env:
       # As duas variaveis nao tem valor padrao em core/config.py: sem elas o
       # Settings reprova na partida, e e assim de proposito.
-      FOCUSQUEST_DATABASE_URL: postgresql+psycopg://focusquest:focusquest_local@127.0.0.1:55432/focusquest
-      FOCUSQUEST_TEST_DATABASE_URL: postgresql+psycopg://focusquest:focusquest_local@127.0.0.1:55432/focusquest_test
+      KAIRYAQUEST_DATABASE_URL: postgresql+psycopg://kairyaquest:kairyaquest_local@127.0.0.1:55432/kairyaquest
+      KAIRYAQUEST_TEST_DATABASE_URL: postgresql+psycopg://kairyaquest:kairyaquest_local@127.0.0.1:55432/kairyaquest_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,11 +116,11 @@ jobs:
         run: uv sync --locked
       # O `services:` do Actions nao monta o volume de
       # /docker-entrypoint-initdb.d/ que o compose.yaml usa, entao o
-      # focusquest_test nao nasce com o servico. O arquivo executado aqui e o
+      # kairyaquest_test nao nasce com o servico. O arquivo executado aqui e o
       # MESMO scripts/init-test-db.sql do compose: a DDL do banco de teste
       # tem um lugar so.
       - name: Criar o banco de teste
-        run: PGPASSWORD=focusquest_local psql -h 127.0.0.1 -p 55432 -U focusquest -d focusquest -v ON_ERROR_STOP=1 -f scripts/init-test-db.sql
+        run: PGPASSWORD=kairyaquest_local psql -h 127.0.0.1 -p 55432 -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 -f scripts/init-test-db.sql
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '24'
@@ -139,24 +139,24 @@ jobs:
     timeout-minutes: 25
     services:
       # Servico PROPRIO deste job, e nao compartilhado com o check-api. E o
-      # que faz a corrida pelo focusquest_test nao existir no CI: cada job tem
+      # que faz a corrida pelo kairyaquest_test nao existir no CI: cada job tem
       # o seu PostgreSQL, no seu container.
       postgres:
         image: postgres:18.6-alpine
         env:
-          POSTGRES_USER: focusquest
-          POSTGRES_PASSWORD: focusquest_local
-          POSTGRES_DB: focusquest
+          POSTGRES_USER: kairyaquest
+          POSTGRES_PASSWORD: kairyaquest_local
+          POSTGRES_DB: kairyaquest
         ports:
           - 55432:5432
         options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U focusquest -d focusquest"
+          --health-cmd "pg_isready -h 127.0.0.1 -U kairyaquest -d kairyaquest"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 15
     env:
-      FOCUSQUEST_DATABASE_URL: postgresql+psycopg://focusquest:focusquest_local@127.0.0.1:55432/focusquest
-      FOCUSQUEST_TEST_DATABASE_URL: postgresql+psycopg://focusquest:focusquest_local@127.0.0.1:55432/focusquest_test
+      KAIRYAQUEST_DATABASE_URL: postgresql+psycopg://kairyaquest:kairyaquest_local@127.0.0.1:55432/kairyaquest
+      KAIRYAQUEST_TEST_DATABASE_URL: postgresql+psycopg://kairyaquest:kairyaquest_local@127.0.0.1:55432/kairyaquest_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -179,7 +179,7 @@ jobs:
       - name: Instalar dependencias do backend
         run: uv sync --locked
       - name: Criar o banco de teste
-        run: PGPASSWORD=focusquest_local psql -h 127.0.0.1 -p 55432 -U focusquest -d focusquest -v ON_ERROR_STOP=1 -f scripts/init-test-db.sql
+        run: PGPASSWORD=kairyaquest_local psql -h 127.0.0.1 -p 55432 -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 -f scripts/init-test-db.sql
       # `--with-deps` AQUI, e nao no macOS: o installDeps() do Playwright so
       # trata win32 e linux. Em darwin ele e no-op; no runner ubuntu-24.04 e
       # ele que instala as bibliotecas de sistema do Chromium.

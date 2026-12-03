@@ -10,23 +10,23 @@ import pytest
 from sqlalchemy import Connection, Engine, ExecutionContext, delete, event, select, text
 from sqlalchemy.orm import Session
 
-from focusquest.modules.missions.cycle_domain import Availability
-from focusquest.modules.missions.cycle_schemas import CycleRead
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.modules.missions.cycle_domain import Availability
+from kairyaquest.modules.missions.cycle_schemas import CycleRead
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
     ler_ciclo,
 )
-from focusquest.modules.missions.domain import MissionState, MissionType
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionOperation,
     WeeklyPlan,
 )
-from focusquest.modules.missions.service import NovaEvidencia, concluir_missao
-from focusquest.modules.progression.models import UserAchievement, XpEntry
-from focusquest.modules.users.models import User
+from kairyaquest.modules.missions.service import NovaEvidencia, concluir_missao
+from kairyaquest.modules.progression.models import UserAchievement, XpEntry
+from kairyaquest.modules.users.models import User
 
 SEGUNDA = date(2026, 9, 21)
 SEGUNDOS_LIMITE = 30
@@ -301,7 +301,7 @@ def test_ciclo_nao_revela_plano_futuro_nem_avulsa_e_le_clock_uma_vez(
     session: Session,
 ) -> None:
     """Remover filtros de tipo/dia ou consultar o clock de novo vaza o futuro."""
-    from focusquest.modules.missions.service import criar_missao
+    from kairyaquest.modules.missions.service import criar_missao
 
     _plano(session, 1, SEGUNDA + timedelta(days=7))
     criar_missao(
@@ -494,11 +494,11 @@ def test_snapshot_preserva_entrega_e_avaliacao_das_missoes_do_ciclo(
     A leitura e um unico comando mesmo com entrega/avaliacao. Atualizar as
     identidades originais nao pode modificar o snapshot ja devolvido.
     """
-    from focusquest.modules.missions.cycle_service import ler_missao
-    from focusquest.modules.missions.domain import EstadoDaAvaliacao, Veredito
-    from focusquest.modules.missions.models import MissionEvaluation
-    from focusquest.modules.missions.schemas import MissionRead
-    from focusquest.modules.missions.service import iniciar_missao
+    from kairyaquest.modules.missions.cycle_service import ler_missao
+    from kairyaquest.modules.missions.domain import EstadoDaAvaliacao, Veredito
+    from kairyaquest.modules.missions.models import MissionEvaluation
+    from kairyaquest.modules.missions.schemas import MissionRead
+    from kairyaquest.modules.missions.service import iniciar_missao
 
     _plano(session, 1)
     agora = _meio_dia(SEGUNDA)

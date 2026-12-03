@@ -43,9 +43,10 @@ from sqlalchemy import Engine, delete, event, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine
-from focusquest.core.errors import (
+from integration.foto_do_banco import Foto, foto_do_banco
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine
+from kairyaquest.core.errors import (
     MissaoExpiradaError,
     MissaoNaoEncontradaError,
     NaoPertenceAoUsuarioError,
@@ -55,26 +56,26 @@ from focusquest.core.errors import (
     PrazoForaDoLimite,
     PrazoInalteradoError,
 )
-from focusquest.main import app
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.main import app
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
 )
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     MissionState,
     MissionType,
     MotivoDoReagendamento,
     OrigemDoReagendamento,
     TransicaoIlegalError,
 )
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionEvidence,
     MissionOperation,
     WeeklyPlan,
 )
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.service import (
     UNICIDADE_DA_OPERACAO,
     NovaEvidencia,
     concluir_missao,
@@ -82,9 +83,8 @@ from focusquest.modules.missions.service import (
     iniciar_missao,
     reagendar_missao,
 )
-from focusquest.modules.progression.models import XpEntry
-from focusquest.modules.users.models import User
-from integration.foto_do_banco import Foto, foto_do_banco
+from kairyaquest.modules.progression.models import XpEntry
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 OUTRO = 2

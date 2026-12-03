@@ -4,7 +4,7 @@ import type { MessageRead } from './types'
 /**
  * O `error_code` de uma resposta `interrompida` porque um limite de tamanho a
  * cortou (o teto de tokens ou a janela de contexto). Espelha `RESPOSTA_LONGA`
- * de `src/focusquest/modules/tutoring/domain.py`, a mao (pendencia 32). Nao e
+ * de `src/kairyaquest/modules/tutoring/domain.py`, a mao (pendencia 32). Nao e
  * code do evento `error`: a cortada chega no `done`.
  */
 export const LONG_ANSWER = 'resposta_longa'

@@ -10,24 +10,24 @@ import pytest
 from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session
 
-from focusquest.modules.missions.cycle_domain import Availability
-from focusquest.modules.missions.cycle_schemas import CurrentPlanRead, PlanRead
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.modules.missions.cycle_domain import Availability
+from kairyaquest.modules.missions.cycle_schemas import CurrentPlanRead, PlanRead
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
     ler_plano_atual,
     ler_plano_atual_com_sequencia,
 )
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     EstadoDaAvaliacao,
     MissionState,
     MissionType,
     Veredito,
     Verificacao,
 )
-from focusquest.modules.missions.models import Mission, MissionEvaluation
-from focusquest.modules.missions.service import NovaEvidencia, concluir_missao
+from kairyaquest.modules.missions.models import Mission, MissionEvaluation
+from kairyaquest.modules.missions.service import NovaEvidencia, concluir_missao
 
 SEGUNDA = date(2026, 9, 21)
 ESTUDANTE = 1

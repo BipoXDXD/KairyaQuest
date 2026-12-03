@@ -17,10 +17,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from focusquest.core.database import get_session
-from focusquest.main import app
-from focusquest.modules.missions.service import criar_missao
-from focusquest.modules.users.models import User
+from kairyaquest.core.database import get_session
+from kairyaquest.main import app
+from kairyaquest.modules.missions.service import criar_missao
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 OUTRO = 2

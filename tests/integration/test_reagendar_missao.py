@@ -14,41 +14,41 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_session
-from focusquest.core.errors import (
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_session
+from kairyaquest.core.errors import (
     OperacaoReutilizadaError,
     PrazoDerivadoError,
     PrazoExpiradoError,
     PrazoForaDoLimite,
     PrazoInalteradoError,
 )
-from focusquest.main import app
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.main import app
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
 )
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     MissionState,
     MissionType,
     MotivoDoReagendamento,
     OrigemDoReagendamento,
     TransicaoIlegalError,
 )
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionOperation,
     MissionReschedule,
 )
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.service import (
     concluir_missao,
     criar_missao,
     iniciar_missao,
     missao_reagendavel,
     reagendar_missao,
 )
-from focusquest.modules.users.models import User
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 OUTRO = 2

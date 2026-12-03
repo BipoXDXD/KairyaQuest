@@ -11,9 +11,9 @@ from collections.abc import Callable
 
 import pytest
 
-from focusquest.core.idioma import Idioma
-from focusquest.modules.evaluation.rubric import rubrica_do_idioma
-from focusquest.modules.tutoring.persona import persona_do_idioma
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.evaluation.rubric import rubrica_do_idioma
+from kairyaquest.modules.tutoring.persona import persona_do_idioma
 from unit.secoes_do_prompt import SECAO, secoes
 
 CABECALHO = re.compile(r"^(#{1,6}) (\d+(?:\.\d+)*)\. \S", re.M)

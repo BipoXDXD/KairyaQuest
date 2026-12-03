@@ -25,7 +25,7 @@ Estas diretrizes complementam o `AGENTS.md` para qualquer sessão no repositóri
 ## 3. Provedor de IA da Kairya no Produto
 
 - A tutoria e a avaliação da Kairya devem operar sobre **Groq Free** (`openai/gpt-oss-20b` no endpoint fixo `https://api.groq.com/openai/v1/chat/completions`, **sem fallback pago** e com teto diário de turnos preservado).
-- **Não** utilizar nem exigir `FOCUSQUEST_ANTHROPIC_API_KEY` para as falas ou avaliações da Kairya.
+- **Não** utilizar nem exigir `KAIRYAQUEST_ANTHROPIC_API_KEY` para as falas ou avaliações da Kairya.
 
 ## 4. Precedência e Fluxo de Entrega
 

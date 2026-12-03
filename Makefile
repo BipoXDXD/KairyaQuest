@@ -87,7 +87,7 @@ check-proxy: ## Testa a autenticacao HTTP e as rotas de saude no Nginx em contai
 # ignorado pelo git, entao nao existe em clone novo nem no CI -- e o cliente
 # HTTP recusa carregar sem a variavel, de proposito.
 #
-# O deslocamento das portas (FOCUSQUEST_E2E_PORT_OFFSET, pendencia 19) chega ao
+# O deslocamento das portas (KAIRYAQUEST_E2E_PORT_OFFSET, pendencia 19) chega ao
 # Playwright por esta receita, e SO ele: o `servers.ts` le a variavel do
 # ambiente do processo, e o Node nao le o `.env`. Quem resolve o valor e o
 # `ConfiguracaoDeTeste`: le o ambiente antes do `.env` e valida a faixa de
@@ -99,8 +99,8 @@ check-proxy: ## Testa a autenticacao HTTP e as rotas de saude no Nginx em contai
 check-e2e: reset-test-db ## Build e testes ponta a ponta com Playwright e axe-core
 	python3 scripts/picomatch_backport.py verify .
 	cd $(WEB) && VITE_API_URL=/api npm run build
-	deslocamento="$$(uv run python -c 'from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste; print(ConfiguracaoDeTeste().e2e_port_offset)')" \
-		&& cd $(WEB) && FOCUSQUEST_E2E_PORT_OFFSET="$$deslocamento" npx playwright test
+	deslocamento="$$(uv run python -c 'from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste; print(ConfiguracaoDeTeste().e2e_port_offset)')" \
+		&& cd $(WEB) && KAIRYAQUEST_E2E_PORT_OFFSET="$$deslocamento" npx playwright test
 
 # Desde a pendencia 19 o banco de teste e POR WORKTREE (o nome vem do .env), e
 # por isso o primeiro passo tambem CRIA o banco se ele ainda nao existir -- atras

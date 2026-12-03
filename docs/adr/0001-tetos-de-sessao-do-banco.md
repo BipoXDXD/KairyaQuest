@@ -42,9 +42,9 @@ Alternativa 1. `core/database.py` define `LimitesDaSessao`;
 
 | Campo do `Settings` | Variável | Padrão | Por quê |
 |---|---|---|---|
-| `db_lock_timeout_ms` | `FOCUSQUEST_DB_LOCK_TIMEOUT_MS` | 5 s | Trava + fila do pool (4 s) cabem nos 20 s da mutação. |
-| `db_statement_timeout_ms` | `FOCUSQUEST_DB_STATEMENT_TIMEOUT_MS` | 15 s | Somado à fila do pool (4 s), dá 19 s: para um comando por requisição, o servidor desiste antes dos 20 s do navegador. |
-| `db_idle_in_transaction_timeout_ms` | `FOCUSQUEST_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS` | 60 s | Uma transação esquecida aberta não segura travas para sempre. |
+| `db_lock_timeout_ms` | `KAIRYAQUEST_DB_LOCK_TIMEOUT_MS` | 5 s | Trava + fila do pool (4 s) cabem nos 20 s da mutação. |
+| `db_statement_timeout_ms` | `KAIRYAQUEST_DB_STATEMENT_TIMEOUT_MS` | 15 s | Somado à fila do pool (4 s), dá 19 s: para um comando por requisição, o servidor desiste antes dos 20 s do navegador. |
+| `db_idle_in_transaction_timeout_ms` | `KAIRYAQUEST_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS` | 60 s | Uma transação esquecida aberta não segura travas para sempre. |
 
 Os três exigem `>= 1`: zero desliga o teto no PostgreSQL. O erro de validação
 nomeia o campo e não imprime o valor (`hide_input_in_errors`).

@@ -17,8 +17,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from focusquest.core import database
-from focusquest.main import app
+from kairyaquest.core import database
+from kairyaquest.main import app
 
 # Teto para `join`/`wait`: um deadlock vira falha do teste, nao suite pendurada.
 TETO_DA_THREAD = 10.0
@@ -85,9 +85,9 @@ def test_get_engine_depois_do_descarte_cria_outra(
 ) -> None:
     primeira, segunda = EngineFalsa(), EngineFalsa()
     fila = [primeira, segunda]
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/d")
+    monkeypatch.setenv("KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/d")
     monkeypatch.setenv(
-        "FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/t"
+        "KAIRYAQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/t"
     )
     monkeypatch.setattr(
         database,
@@ -180,11 +180,11 @@ def test_erro_ao_fechar_o_pool_nao_impede_restaurar_o_log(
             super().dispose()
             raise RuntimeError("falha ao fechar o pool")
 
-    nivel_de_antes = logging.getLogger("focusquest").level
+    nivel_de_antes = logging.getLogger("kairyaquest").level
     monkeypatch.setattr(database, "_engine", EngineQueFalha())
 
     with pytest.raises(RuntimeError, match="falha ao fechar o pool"), TestClient(app):
         # Dentro do lifespan o nivel ja foi configurado pela partida.
-        logging.getLogger("focusquest").setLevel(logging.CRITICAL)
+        logging.getLogger("kairyaquest").setLevel(logging.CRITICAL)
 
-    assert logging.getLogger("focusquest").level == nivel_de_antes
+    assert logging.getLogger("kairyaquest").level == nivel_de_antes

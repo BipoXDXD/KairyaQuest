@@ -11,15 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from focusquest.modules.missions.cycle_domain import MINUTOS_DO_DIA
-from focusquest.modules.missions.schemas import (
+from kairyaquest.modules.missions.cycle_domain import MINUTOS_DO_DIA
+from kairyaquest.modules.missions.schemas import (
     DIFICULDADE_MAXIMA,
     DIFICULDADE_MINIMA,
     MINUTOS_MINIMOS,
     TAMANHO_MAXIMO_DA_EVIDENCIA,
     TAMANHO_MAXIMO_DO_LINK,
 )
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.service import (
     ESTIMATIVA_MAXIMA_DA_AVULSA,
     ESTIMATIVA_MINIMA_DA_AVULSA,
     HORIZONTE_DO_PRAZO_DA_AVULSA,

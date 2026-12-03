@@ -28,10 +28,10 @@ referencia quando `_em_sse` termina, e a asserção passaria mesmo com o
 from collections.abc import Generator
 from datetime import UTC, datetime
 
-from focusquest.modules.tutoring.domain import Papel, StatusDaMensagem
-from focusquest.modules.tutoring.models import TutorMessage
-from focusquest.modules.tutoring.router import _em_sse
-from focusquest.modules.tutoring.service import EventoDoTurno, PerguntaGravada, Trecho
+from kairyaquest.modules.tutoring.domain import Papel, StatusDaMensagem
+from kairyaquest.modules.tutoring.models import TutorMessage
+from kairyaquest.modules.tutoring.router import _em_sse
+from kairyaquest.modules.tutoring.service import EventoDoTurno, PerguntaGravada, Trecho
 
 AGORA = datetime(2026, 9, 19, 12, 0, tzinfo=UTC)
 

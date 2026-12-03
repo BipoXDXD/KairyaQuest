@@ -37,10 +37,10 @@ from pathlib import Path
 
 from sqlalchemy.pool import NullPool, QueuePool
 
-from focusquest.core.config import Settings
-from focusquest.core.database import create_engine_from_url
-from focusquest.modules.tutoring.groq_provider import TENTATIVAS, ProvedorGroq
-from focusquest.modules.tutoring.service import FOLGA_DO_ORFAO
+from kairyaquest.core.config import Settings
+from kairyaquest.core.database import create_engine_from_url
+from kairyaquest.modules.tutoring.groq_provider import TENTATIVAS, ProvedorGroq
+from kairyaquest.modules.tutoring.service import FOLGA_DO_ORFAO
 
 RAIZ = Path(__file__).resolve().parents[2]
 CLIENTE = RAIZ / "frontend/src/shared/api/client.ts"

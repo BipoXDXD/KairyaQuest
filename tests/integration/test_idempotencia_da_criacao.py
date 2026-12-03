@@ -22,18 +22,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine, get_session
-from focusquest.core.errors import ChaveDeIdempotenciaReutilizadaError
-from focusquest.main import app
-from focusquest.modules.missions.idempotency import (
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine, get_session
+from kairyaquest.core.errors import ChaveDeIdempotenciaReutilizadaError
+from kairyaquest.main import app
+from kairyaquest.modules.missions.idempotency import (
     criar_com_chave,
     impressao_do_pedido,
 )
-from focusquest.modules.missions.models import IdempotencyKey, Mission
-from focusquest.modules.missions.schemas import MissionCreate
-from focusquest.modules.missions.service import criar_missao
-from focusquest.modules.users.models import User
+from kairyaquest.modules.missions.models import IdempotencyKey, Mission
+from kairyaquest.modules.missions.schemas import MissionCreate
+from kairyaquest.modules.missions.service import criar_missao
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 OUTRO = 2
@@ -304,13 +304,13 @@ def test_cada_criacao_registra_o_tamanho_e_a_idade_das_reservas(
     session.flush()
     for user_id in (ESTUDANTE, OUTRO):
         _criar_com_chave(session, user_id, CHAVE, AGORA)
-    caplog.set_level(logging.INFO, logger="focusquest")
+    caplog.set_level(logging.INFO, logger="kairyaquest")
     caplog.clear()
 
     depois = datetime(2026, 9, 19, 15, 0, 1, tzinfo=UTC)
     _criar_com_chave(session, ESTUDANTE, OUTRA_CHAVE, depois, impressao=IMPRESSAO)
 
-    (registro,) = [r for r in caplog.records if r.name.startswith("focusquest")]
+    (registro,) = [r for r in caplog.records if r.name.startswith("kairyaquest")]
     assert registro.levelno == logging.INFO
     assert registro.getMessage() == (
         "reservas de idempotencia: total=1 mais_antiga_s=86401"
@@ -325,11 +325,11 @@ def test_cada_criacao_registra_o_tamanho_e_a_idade_das_reservas(
 def test_sem_reservas_o_registro_traz_total_e_idade_zero(
     session: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="focusquest")
+    caplog.set_level(logging.INFO, logger="kairyaquest")
 
     _criar_com_chave(session, ESTUDANTE, CHAVE, AGORA)
 
-    (registro,) = [r for r in caplog.records if r.name.startswith("focusquest")]
+    (registro,) = [r for r in caplog.records if r.name.startswith("kairyaquest")]
     assert registro.getMessage() == "reservas de idempotencia: total=0 mais_antiga_s=0"
 
 

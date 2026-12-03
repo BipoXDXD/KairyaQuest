@@ -13,7 +13,7 @@ const LIMITE_DO_COMANDO_MS = 60_000
  * O ambiente do processo filho e explicito: o processo dos testes nao herda o
  * `env` do `webServer`. Sem `PYTHONPATH=tests`, `integration.*` nao e
  * importavel; sem a URL de loopback, o `scripts/e2e-env.sh` recusa rodar (exige
- * `FOCUSQUEST_E2E_GROQ_URL` em loopback). `execFile`, sem shell.
+ * `KAIRYAQUEST_E2E_GROQ_URL` em loopback). `execFile`, sem shell.
  */
 function rodar(acao: 'semear' | 'apagar'): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -23,7 +23,7 @@ function rodar(acao: 'semear' | 'apagar'): Promise<void> {
       {
         cwd: REPO_ROOT,
         timeout: LIMITE_DO_COMANDO_MS,
-        env: { ...process.env, PYTHONPATH: 'tests', FOCUSQUEST_E2E_GROQ_URL: FALSO_URL },
+        env: { ...process.env, PYTHONPATH: 'tests', KAIRYAQUEST_E2E_GROQ_URL: FALSO_URL },
       },
       (erro, _stdout, stderr) => {
         if (erro === null) {

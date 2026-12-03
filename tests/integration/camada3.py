@@ -2,7 +2,7 @@
 
 Uso, uma vez, com a chave no ambiente so para este processo:
 
-    FOCUSQUEST_GROQ_API_KEY=... PYTHONPATH=tests uv run python -m integration.camada3
+    KAIRYAQUEST_GROQ_API_KEY=... PYTHONPATH=tests uv run python -m integration.camada3
 
 Grava `referencia_da_api_real.json`, ao lado deste arquivo, com os tipos dos
 quadros SSE (`chunk:text`, `chunk:tool_calls`, `chunk:finish:*`, `done`) --
@@ -18,19 +18,19 @@ from urllib.parse import urlsplit
 
 import httpx2
 
-from focusquest.core.config import Settings
-from focusquest.core.idioma import Idioma
-from focusquest.modules.progression.domain import CATALOGO, FaixaDoNivel
-from focusquest.modules.progression.service import ConquistaNoPainel, Progresso
-from focusquest.modules.tutoring import groq_provider
-from focusquest.modules.tutoring.context import montar_turno
-from focusquest.modules.tutoring.domain import TipoDeAcao
-from focusquest.modules.tutoring.groq_provider import (
+from kairyaquest.core.config import Settings
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.progression.domain import CATALOGO, FaixaDoNivel
+from kairyaquest.modules.progression.service import ConquistaNoPainel, Progresso
+from kairyaquest.modules.tutoring import groq_provider
+from kairyaquest.modules.tutoring.context import montar_turno
+from kairyaquest.modules.tutoring.domain import TipoDeAcao
+from kairyaquest.modules.tutoring.groq_provider import (
     DESCRICAO_DA_FERRAMENTA,
     MODELO_GROQ,
     esquema_da_proposta,
 )
-from focusquest.modules.tutoring.persona import persona_do_idioma
+from kairyaquest.modules.tutoring.persona import persona_do_idioma
 
 _SEM_PROGRESSO = Progresso(
     xp_total=0,
@@ -149,7 +149,7 @@ def main() -> None:
         )
     settings = Settings()
     if settings.groq_api_key is None:
-        raise SystemExit("sem FOCUSQUEST_GROQ_API_KEY no ambiente; nada foi gravado")
+        raise SystemExit("sem KAIRYAQUEST_GROQ_API_KEY no ambiente; nada foi gravado")
     try:
         tipos = capturar(
             chave=settings.groq_api_key.get_secret_value(),

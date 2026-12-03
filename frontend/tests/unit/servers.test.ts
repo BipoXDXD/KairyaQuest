@@ -10,7 +10,7 @@
  * Playwright carrega estes modulos, e o `playwright.config.ts` resolve a raiz
  * do repositorio por `import.meta.url`, que so e `file:` no Node.
  *
- * `servers.ts` le `FOCUSQUEST_E2E_PORT_OFFSET` na CARGA do modulo; por isso os
+ * `servers.ts` le `KAIRYAQUEST_E2E_PORT_OFFSET` na CARGA do modulo; por isso os
  * testes das constantes trocam a variavel e reimportam o modulo do zero.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -37,7 +37,7 @@ describe('lerDeslocamento', () => {
   it.each(['-1', '50', 'abc', '1.5', ' 3', '3 ', '0x10', '1e1', '+2'])(
     'recusa %j com uma mensagem que nomeia a variavel e a faixa',
     (valor) => {
-      expect(() => lerDeslocamento(valor)).toThrow(/FOCUSQUEST_E2E_PORT_OFFSET.*inteiro de 0 a 49/)
+      expect(() => lerDeslocamento(valor)).toThrow(/KAIRYAQUEST_E2E_PORT_OFFSET.*inteiro de 0 a 49/)
     },
   )
 })
@@ -74,9 +74,9 @@ describe('enderecos', () => {
   })
 })
 
-describe('as constantes do modulo seguem FOCUSQUEST_E2E_PORT_OFFSET', () => {
+describe('as constantes do modulo seguem KAIRYAQUEST_E2E_PORT_OFFSET', () => {
   it('sem a variavel, as portas de sempre', async () => {
-    vi.stubEnv('FOCUSQUEST_E2E_PORT_OFFSET', undefined)
+    vi.stubEnv('KAIRYAQUEST_E2E_PORT_OFFSET', undefined)
     const servidores = await import('../e2e/servers')
     expect([
       servidores.API_URL,
@@ -92,7 +92,7 @@ describe('as constantes do modulo seguem FOCUSQUEST_E2E_PORT_OFFSET', () => {
   })
 
   it('com 7, as quatro deslocadas', async () => {
-    vi.stubEnv('FOCUSQUEST_E2E_PORT_OFFSET', '7')
+    vi.stubEnv('KAIRYAQUEST_E2E_PORT_OFFSET', '7')
     const servidores = await import('../e2e/servers')
     expect([
       servidores.API_URL,
@@ -108,14 +108,14 @@ describe('as constantes do modulo seguem FOCUSQUEST_E2E_PORT_OFFSET', () => {
   })
 
   it('com um valor invalido, a carga do modulo falha -- e o Playwright nao sobe', async () => {
-    vi.stubEnv('FOCUSQUEST_E2E_PORT_OFFSET', '50')
-    await expect(import('../e2e/servers')).rejects.toThrow(/FOCUSQUEST_E2E_PORT_OFFSET/)
+    vi.stubEnv('KAIRYAQUEST_E2E_PORT_OFFSET', '50')
+    await expect(import('../e2e/servers')).rejects.toThrow(/KAIRYAQUEST_E2E_PORT_OFFSET/)
   })
 })
 
 describe('playwright.config.ts deriva TODAS as portas de servers.ts', () => {
   it('os quatro webServer usam as portas deslocadas', async () => {
-    vi.stubEnv('FOCUSQUEST_E2E_PORT_OFFSET', '7')
+    vi.stubEnv('KAIRYAQUEST_E2E_PORT_OFFSET', '7')
     const { default: config } = await import('../../playwright.config')
     const servidores = [config.webServer].flat()
     expect(servidores.map((s) => s?.command)).toEqual([
@@ -132,7 +132,7 @@ describe('playwright.config.ts deriva TODAS as portas de servers.ts', () => {
     ])
     expect(config.use?.baseURL).toBe('http://127.0.0.1:5280')
     expect(servidores[1]?.env).toEqual({
-      FOCUSQUEST_E2E_GROQ_URL: 'http://127.0.0.1:8157',
+      KAIRYAQUEST_E2E_GROQ_URL: 'http://127.0.0.1:8157',
       PYTHONPATH: 'tests',
     })
     expect(servidores[1]?.command).toContain('uvicorn integration.e2e_app:app')
@@ -147,7 +147,7 @@ describe('playwright.config.ts deriva TODAS as portas de servers.ts', () => {
   })
 
   it('o projeto ui-states usa a galeria e os demais ignoram o spec dela', async () => {
-    vi.stubEnv('FOCUSQUEST_E2E_PORT_OFFSET', '7')
+    vi.stubEnv('KAIRYAQUEST_E2E_PORT_OFFSET', '7')
     const { default: config } = await import('../../playwright.config')
     const projetos = config.projects ?? []
     expect(projetos.map((p) => [p.name, p.testMatch, p.testIgnore, p.use?.baseURL])).toEqual([

@@ -1,7 +1,7 @@
 import type { Mission } from './mission'
 
 /**
- * O contrato da recompensa (`RewardRead`, src/focusquest/modules/progression/schemas.py)
+ * O contrato da recompensa (`RewardRead`, src/kairyaquest/modules/progression/schemas.py)
  * como a resposta da conclusao a publica (spec do incremento D, decisao D14,
  * secao "O anuncio no cartao", D16).
  *

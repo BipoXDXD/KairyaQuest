@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from focusquest.core.database import get_session
-from focusquest.main import app
+from kairyaquest.core.database import get_session
+from kairyaquest.main import app
 
 
 @pytest.fixture

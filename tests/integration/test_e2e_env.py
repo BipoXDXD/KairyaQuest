@@ -21,13 +21,15 @@ from pathlib import Path
 import pytest
 from sqlalchemy import make_url
 
-from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "e2e-env.sh"
 
 # Um banco SEM o sufixo `_test`: o de desenvolvimento, que e justamente o erro
 # de configuracao que a guarda precisa recusar.
-URL_DE_DESENVOLVIMENTO = "postgresql+psycopg://focusquest:x@127.0.0.1:55432/focusquest"
+URL_DE_DESENVOLVIMENTO = (
+    "postgresql+psycopg://kairyaquest:x@127.0.0.1:55432/kairyaquest"
+)
 
 
 def _rodar(
@@ -47,7 +49,7 @@ def test_recusa_banco_sem_sufixo_de_teste() -> None:
     """A guarda diz NAO, e o comando recebido nem chega a rodar."""
     resultado = _rodar(
         ["sh", "-c", "echo A GUARDA DEIXOU PASSAR"],
-        {"FOCUSQUEST_TEST_DATABASE_URL": URL_DE_DESENVOLVIMENTO},
+        {"KAIRYAQUEST_TEST_DATABASE_URL": URL_DE_DESENVOLVIMENTO},
     )
 
     assert resultado.returncode != 0
@@ -63,7 +65,7 @@ def test_recusa_parametro_de_alvo_antes_de_subir_api() -> None:
     )
     resultado = _rodar(
         ["echo", "A API SUBIU"],
-        {"FOCUSQUEST_TEST_DATABASE_URL": url.render_as_string(hide_password=False)},
+        {"KAIRYAQUEST_TEST_DATABASE_URL": url.render_as_string(hide_password=False)},
     )
 
     assert resultado.returncode != 0
@@ -71,7 +73,7 @@ def test_recusa_parametro_de_alvo_antes_de_subir_api() -> None:
     assert "A API SUBIU" not in resultado.stdout
 
 
-def test_aponta_focusquest_database_url_para_o_banco_de_teste() -> None:
+def test_aponta_kairyaquest_database_url_para_o_banco_de_teste() -> None:
     """A guarda diz SIM: o processo filho recebe a URL do banco de TESTE.
 
     A comparacao e com `ConfiguracaoDeTeste().test_database_url` -- a mesma fonte que o
@@ -80,8 +82,8 @@ def test_aponta_focusquest_database_url_para_o_banco_de_teste() -> None:
     nesta maquina.
     """
     resultado = _rodar(
-        ["printenv", "FOCUSQUEST_DATABASE_URL"],
-        {"FOCUSQUEST_E2E_GROQ_URL": FALSO_LOCAL},
+        ["printenv", "KAIRYAQUEST_DATABASE_URL"],
+        {"KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL},
     )
 
     assert resultado.returncode == 0, resultado.stderr
@@ -113,7 +115,7 @@ def test_recusa_provedor_fora_do_loopback(url: str) -> None:
     """
     resultado = _rodar(
         ["sh", "-c", "echo A GUARDA DEIXOU PASSAR"],
-        {"FOCUSQUEST_E2E_GROQ_URL": url},
+        {"KAIRYAQUEST_E2E_GROQ_URL": url},
     )
 
     assert resultado.returncode != 0
@@ -123,8 +125,8 @@ def test_recusa_provedor_fora_do_loopback(url: str) -> None:
 
 
 def test_sem_o_endereco_do_falso_e_recusado() -> None:
-    """Sem `FOCUSQUEST_E2E_GROQ_URL` no ambiente, a guarda recusa subir a API."""
-    ambiente = {k: v for k, v in os.environ.items() if k != "FOCUSQUEST_E2E_GROQ_URL"}
+    """Sem `KAIRYAQUEST_E2E_GROQ_URL` no ambiente, a guarda recusa subir a API."""
+    ambiente = {k: v for k, v in os.environ.items() if k != "KAIRYAQUEST_E2E_GROQ_URL"}
     resultado = subprocess.run(
         [str(SCRIPT), "sh", "-c", "echo A GUARDA DEIXOU PASSAR"],
         capture_output=True,
@@ -142,8 +144,8 @@ def test_sem_o_endereco_do_falso_e_recusado() -> None:
 )
 def test_aceita_o_falso_local(url: str) -> None:
     resultado = _rodar(
-        ["printenv", "FOCUSQUEST_E2E_GROQ_URL"],
-        {"FOCUSQUEST_E2E_GROQ_URL": url},
+        ["printenv", "KAIRYAQUEST_E2E_GROQ_URL"],
+        {"KAIRYAQUEST_E2E_GROQ_URL": url},
     )
     assert resultado.returncode == 0, resultado.stderr
     assert resultado.stdout.strip() == url
@@ -151,13 +153,13 @@ def test_aceita_o_falso_local(url: str) -> None:
 
 def test_impoe_a_chave_ficticia_mesmo_com_uma_chave_no_ambiente() -> None:
     """Uma chave posta por engano no ambiente ou no .env chegaria ao E2E --
-    tambem pelo `pre-push`, que exporta toda FOCUSQUEST_* do .env. O script a
+    tambem pelo `pre-push`, que exporta toda KAIRYAQUEST_* do .env. O script a
     SUBSTITUI pela chave ficticia."""
     resultado = _rodar(
-        ["printenv", "FOCUSQUEST_GROQ_API_KEY"],
+        ["printenv", "KAIRYAQUEST_GROQ_API_KEY"],
         {
-            "FOCUSQUEST_E2E_GROQ_URL": FALSO_LOCAL,
-            "FOCUSQUEST_GROQ_API_KEY": "gsk_parece_de_verdade_teste",
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+            "KAIRYAQUEST_GROQ_API_KEY": "gsk_parece_de_verdade_teste",
         },
     )
     assert resultado.returncode == 0, resultado.stderr

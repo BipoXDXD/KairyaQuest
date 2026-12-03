@@ -8,10 +8,10 @@ regredir justamente a clausula que protege, em silencio.
 
 import pytest
 
-from focusquest.core.idioma import Idioma
-from focusquest.modules.tutoring.context import PREFIXO_DA_ACAO
-from focusquest.modules.tutoring.domain import TipoDeAcao
-from focusquest.modules.tutoring.persona import persona_do_idioma
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.tutoring.context import PREFIXO_DA_ACAO
+from kairyaquest.modules.tutoring.domain import TipoDeAcao
+from kairyaquest.modules.tutoring.persona import persona_do_idioma
 from unit.secoes_do_prompt import secoes
 
 # As invariantes de estrutura do texto em pt-BR. As que valem para os dois

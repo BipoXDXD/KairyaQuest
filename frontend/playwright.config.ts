@@ -3,7 +3,7 @@ import { API_URL, FALSO_URL, GALERIA_URL, REPO_ROOT, WEB_URL } from './tests/e2e
 
 /**
  * As portas saem de `servers.ts`, a fonte unica -- nenhuma e escrita aqui.
- * Com `FOCUSQUEST_E2E_PORT_OFFSET` (pendencia 19), todas se deslocam juntas;
+ * Com `KAIRYAQUEST_E2E_PORT_OFFSET` (pendencia 19), todas se deslocam juntas;
  * uma porta escrita a mao neste arquivo ficaria para tras, e o gate de um
  * worktree subiria um servidor na porta do gate de outro.
  */
@@ -95,7 +95,7 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      // O script aponta FOCUSQUEST_DATABASE_URL para o banco de TESTE antes
+      // O script aponta KAIRYAQUEST_DATABASE_URL para o banco de TESTE antes
       // de trocar de processo para o uvicorn. Ver scripts/e2e-env.sh.
       command: `./scripts/e2e-env.sh uv run uvicorn integration.e2e_app:app --host 127.0.0.1 --port ${porta(API_URL)}`,
       cwd: REPO_ROOT,
@@ -113,7 +113,7 @@ export default defineConfig({
         // O provedor da API do E2E e o servidor falso, nunca a API real do Groq. O
         // `scripts/e2e-env.sh` RECUSA subir com qualquer endereco fora do
         // loopback e impoe a chave ficticia -- a do .env nunca chega aqui.
-        FOCUSQUEST_E2E_GROQ_URL: FALSO_URL,
+        KAIRYAQUEST_E2E_GROQ_URL: FALSO_URL,
         PYTHONPATH: 'tests',
       },
     },

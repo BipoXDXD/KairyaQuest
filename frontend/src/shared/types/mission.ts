@@ -1,7 +1,7 @@
 import type { MessageKey } from '../i18n/catalog'
 
 /**
- * O contrato de missao (`MissionRead`, src/focusquest/modules/missions/schemas.py)
+ * O contrato de missao (`MissionRead`, src/kairyaquest/modules/missions/schemas.py)
  * como a API o publica.
  *
  * Mora em `shared/types/` desde o Incremento C (`docs/ARCHITECTURE.md` §5,
@@ -38,13 +38,13 @@ export type Availability =
 
 /**
  * Dias de sequencia por missao especial. Espelha `DIAS_POR_MARCO`, em
- * src/focusquest/modules/missions/cycle_domain.py, a mao (pendencia 32).
+ * src/kairyaquest/modules/missions/cycle_domain.py, a mao (pendencia 32).
  */
 export const DAYS_PER_MILESTONE = 7
 
 /**
  * A dificuldade maxima, declarada so aqui no front. Espelha
- * `DIFICULDADE_MAXIMA`, em src/focusquest/modules/missions/schemas.py, e
+ * `DIFICULDADE_MAXIMA`, em src/kairyaquest/modules/missions/schemas.py, e
  * `tests/unit/test_paridade_dos_limites.py` prende os dois. A trilha
  * (`features/campaigns/`), o cartao de `features/missions/MissionCard.tsx` e o
  * de proposta da tutoria (`features/tutoring/ProposalCard.tsx`) escrevem o
@@ -54,7 +54,7 @@ export const MAX_DIFFICULTY = 5
 
 /**
  * Os limites da missao avulsa, espelhos de `ESTIMATIVA_MINIMA_DA_AVULSA`,
- * `ESTIMATIVA_MAXIMA_DA_AVULSA` e `HORIZONTE_DO_PRAZO_DA_AVULSA` (src/focusquest/modules/missions/service.py),
+ * `ESTIMATIVA_MAXIMA_DA_AVULSA` e `HORIZONTE_DO_PRAZO_DA_AVULSA` (src/kairyaquest/modules/missions/service.py),
  * presos pelo `tests/unit/test_paridade_dos_limites.py`. O servidor e quem
  * decide; aqui eles evitam um envio que voltaria recusado e entram nos textos
  * do catalogo, que nao escrevem o numero.
@@ -115,7 +115,7 @@ export interface Mission {
   completion_criterion: string
   /**
    * De 1 a 5; o teto e imposto pela API. O 5 e `MAX_DIFFICULTY`, que espelha
-   * `DIFICULDADE_MAXIMA` (src/focusquest/modules/missions/schemas.py), preso
+   * `DIFICULDADE_MAXIMA` (src/kairyaquest/modules/missions/schemas.py), preso
    * pelo teste de paridade dos limites.
    */
   difficulty: number

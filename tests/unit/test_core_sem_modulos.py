@@ -5,18 +5,18 @@ from pathlib import Path
 
 import pytest
 
-import focusquest.core
+import kairyaquest.core
 
-NUCLEO = Path(focusquest.core.__file__).parent
-PROIBIDO = "focusquest.modules"
+NUCLEO = Path(kairyaquest.core.__file__).parent
+PROIBIDO = "kairyaquest.modules"
 
 
 def _e_proibido(nome: str) -> bool:
     return nome == PROIBIDO or nome.startswith(f"{PROIBIDO}.")
 
 
-def imports_proibidos(fonte: str, pacote: str = "focusquest.core") -> set[str]:
-    """Nomes absolutos sob `focusquest.modules` que `fonte` importa.
+def imports_proibidos(fonte: str, pacote: str = "kairyaquest.core") -> set[str]:
+    """Nomes absolutos sob `kairyaquest.modules` que `fonte` importa.
 
     `pacote` e o pacote do proprio arquivo, para resolver o import relativo.
     Cobre `import a.b`, `from a import b` (o `b` pode ser um submodulo, entao
@@ -41,50 +41,50 @@ def imports_proibidos(fonte: str, pacote: str = "focusquest.core") -> set[str]:
 @pytest.mark.parametrize(
     ("fonte", "esperado"),
     [
-        ("import focusquest.modules.missions", {"focusquest.modules.missions"}),
+        ("import kairyaquest.modules.missions", {"kairyaquest.modules.missions"}),
         (
-            "from focusquest.modules.missions import x",
-            {"focusquest.modules.missions", "focusquest.modules.missions.x"},
+            "from kairyaquest.modules.missions import x",
+            {"kairyaquest.modules.missions", "kairyaquest.modules.missions.x"},
         ),
-        ("from focusquest import modules", {"focusquest.modules"}),
-        ("from focusquest import modules as m", {"focusquest.modules"}),
-        ("from .. import modules", {"focusquest.modules"}),
+        ("from kairyaquest import modules", {"kairyaquest.modules"}),
+        ("from kairyaquest import modules as m", {"kairyaquest.modules"}),
+        ("from .. import modules", {"kairyaquest.modules"}),
         (
             "from ..modules import missions",
-            {"focusquest.modules", "focusquest.modules.missions"},
+            {"kairyaquest.modules", "kairyaquest.modules.missions"},
         ),
         (
             "from ..modules.missions import x",
-            {"focusquest.modules.missions", "focusquest.modules.missions.x"},
+            {"kairyaquest.modules.missions", "kairyaquest.modules.missions.x"},
         ),
-        ("from focusquest.core import erros", set()),
+        ("from kairyaquest.core import erros", set()),
         ("from . import erros", set()),
-        ("import focusquest.modulesx", set()),
+        ("import kairyaquest.modulesx", set()),
         ("import os", set()),
         (
-            "import os, focusquest.modules.missions as m, "
-            "focusquest.modules.tutoring as t",
-            {"focusquest.modules.missions", "focusquest.modules.tutoring"},
+            "import os, kairyaquest.modules.missions as m, "
+            "kairyaquest.modules.tutoring as t",
+            {"kairyaquest.modules.missions", "kairyaquest.modules.tutoring"},
         ),
         (
-            "from focusquest import modules as m, core as c, modulesx as x",
-            {"focusquest.modules"},
+            "from kairyaquest import modules as m, core as c, modulesx as x",
+            {"kairyaquest.modules"},
         ),
         (
-            "from focusquest.modules import missions as m, tutoring as t",
+            "from kairyaquest.modules import missions as m, tutoring as t",
             {
-                "focusquest.modules",
-                "focusquest.modules.missions",
-                "focusquest.modules.tutoring",
+                "kairyaquest.modules",
+                "kairyaquest.modules.missions",
+                "kairyaquest.modules.tutoring",
             },
         ),
         (
             "from .. import modules as m, core as c",
-            {"focusquest.modules"},
+            {"kairyaquest.modules"},
         ),
-        ("import focusquest.modulesx.missions as m", set()),
-        ("from focusquest.modulesx import missions", set()),
-        ("from focusquest import modules_extra", set()),
+        ("import kairyaquest.modulesx.missions as m", set()),
+        ("from kairyaquest.modulesx import missions", set()),
+        ("from kairyaquest import modules_extra", set()),
     ],
 )
 def test_imports_proibidos_pega_cada_forma(fonte: str, esperado: set[str]) -> None:
@@ -93,10 +93,10 @@ def test_imports_proibidos_pega_cada_forma(fonte: str, esperado: set[str]) -> No
 
 
 def test_import_relativo_num_subpacote_sobe_do_pacote_do_arquivo() -> None:
-    """`..` a partir de `focusquest.core.sub` e `focusquest.core`, nao a raiz."""
-    assert imports_proibidos("from .. import modules", "focusquest.core.sub") == set()
-    assert imports_proibidos("from ... import modules", "focusquest.core.sub") == {
-        "focusquest.modules"
+    """`..` a partir de `kairyaquest.core.sub` e `kairyaquest.core`, nao a raiz."""
+    assert imports_proibidos("from .. import modules", "kairyaquest.core.sub") == set()
+    assert imports_proibidos("from ... import modules", "kairyaquest.core.sub") == {
+        "kairyaquest.modules"
     }
 
 
@@ -108,6 +108,6 @@ def test_nenhum_arquivo_de_core_importa_um_modulo() -> None:
     assert arquivos
     for arquivo in arquivos:
         relativo = arquivo.relative_to(NUCLEO).parent.parts
-        pacote = ".".join(("focusquest", "core", *relativo))
+        pacote = ".".join(("kairyaquest", "core", *relativo))
         proibidos = imports_proibidos(arquivo.read_text(), pacote)
         assert proibidos == set(), f"{arquivo.relative_to(NUCLEO)} importa {proibidos}"

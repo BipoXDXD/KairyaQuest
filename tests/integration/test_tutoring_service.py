@@ -15,30 +15,40 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.errors import MensagemEmAndamentoError, OperacaoReutilizadaError
-from focusquest.modules.missions.cycle_service import (
+from integration.conftest import TIMEOUT_DA_DEMORA, Conversa
+from integration.provedor_falso import (
+    APOS_O_PRIMEIRO_PEDACO,
+    ChamadaDeFerramenta,
+    MotivoDeParada,
+    Roteiro,
+    ServidorGroqFalso,
+    Texto,
+    dados_do_contexto,
+)
+from kairyaquest.core.errors import MensagemEmAndamentoError, OperacaoReutilizadaError
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
 )
-from focusquest.modules.missions.domain import MissionType
-from focusquest.modules.missions.models import Mission
-from focusquest.modules.missions.service import concluir_missao, iniciar_missao
-from focusquest.modules.progression.models import XpEntry
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.missions.domain import MissionType
+from kairyaquest.modules.missions.models import Mission
+from kairyaquest.modules.missions.service import concluir_missao, iniciar_missao
+from kairyaquest.modules.progression.models import XpEntry
+from kairyaquest.modules.tutoring.domain import (
     RESPOSTA_LONGA,
     CodigoDoStream,
     EstadoDaAcao,
     StatusDaMensagem,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.provider import (
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.provider import (
     Delta,
     EventoDoProvedor,
     Ferramenta,
     Turno,
 )
-from focusquest.modules.tutoring.service import (
+from kairyaquest.modules.tutoring.service import (
     FOLGA_DO_ORFAO,
     EventoDoTurno,
     JaRespondida,
@@ -52,17 +62,7 @@ from focusquest.modules.tutoring.service import (
     preparar_turno,
     transmitir,
 )
-from focusquest.modules.users.models import User
-from integration.conftest import TIMEOUT_DA_DEMORA, Conversa
-from integration.provedor_falso import (
-    APOS_O_PRIMEIRO_PEDACO,
-    ChamadaDeFerramenta,
-    MotivoDeParada,
-    Roteiro,
-    ServidorGroqFalso,
-    Texto,
-    dados_do_contexto,
-)
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 OUTRO = 2

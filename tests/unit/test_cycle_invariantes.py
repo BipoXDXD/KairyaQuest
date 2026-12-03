@@ -9,10 +9,10 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from focusquest.modules.missions.cycle_domain import Availability
-from focusquest.modules.missions.cycle_service import dia_da_diaria, leitura_da_avulsa
-from focusquest.modules.missions.domain import MissionState, MissionType
-from focusquest.modules.missions.models import Mission
+from kairyaquest.modules.missions.cycle_domain import Availability
+from kairyaquest.modules.missions.cycle_service import dia_da_diaria, leitura_da_avulsa
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import Mission
 
 PRAZO = datetime(2026, 9, 30, 15, tzinfo=UTC)
 

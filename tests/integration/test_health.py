@@ -8,14 +8,14 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import Engine
 
-from focusquest.core import database
-from focusquest.core.config import Settings
-from focusquest.core.database import (
+from kairyaquest.core import database
+from kairyaquest.core.config import Settings
+from kairyaquest.core.database import (
     create_engine_from_url,
     get_engine,
     get_engine_se_configurada,
 )
-from focusquest.main import app
+from kairyaquest.main import app
 
 
 @pytest.fixture
@@ -58,7 +58,7 @@ def engine_quebrada() -> Iterator[Engine]:
     corpo do teste ele deixaria de rodar assim que algo falhasse antes dele.
     """
     engine = create_engine_from_url(
-        "postgresql+psycopg://focusquest:focusquest_local@127.0.0.1:1/inexistente"
+        "postgresql+psycopg://kairyaquest:kairyaquest_local@127.0.0.1:1/inexistente"
     )
     yield engine
     engine.dispose()
@@ -109,8 +109,8 @@ def test_health_responde_sem_configuracao_de_banco(
     /health limpo, 200.
     """
     monkeypatch.setattr(database, "_engine", None)
-    monkeypatch.delenv("FOCUSQUEST_DATABASE_URL", raising=False)
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     # Sem o chdir, o .env do repositorio supriria a configuracao e o teste
     # pararia de testar o que promete (mesmo motivo do tests/unit/test_config.py).
     monkeypatch.chdir(tmp_path)
@@ -151,8 +151,8 @@ def test_ready_sem_configuracao_de_banco_responde_503(
     sem as variaveis no ambiente, `Settings()` falha.
     """
     monkeypatch.setattr(database, "_engine", None)
-    monkeypatch.delenv("FOCUSQUEST_DATABASE_URL", raising=False)
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     monkeypatch.chdir(tmp_path)
 
     with TestClient(app) as c:
@@ -169,10 +169,10 @@ def test_ready_com_outra_configuracao_invalida_sobe_o_erro(
     monkeypatch.setattr(database, "_engine", None)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(
-        "FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://127.0.0.1:9/dev"
+        "KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://127.0.0.1:9/dev"
     )
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
-    monkeypatch.setenv("FOCUSQUEST_TUTOR_MAX_TOKENS", "0")
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.setenv("KAIRYAQUEST_TUTOR_MAX_TOKENS", "0")
 
     with TestClient(app) as c, pytest.raises(ValidationError) as erro:
         c.get("/ready")
@@ -255,8 +255,10 @@ def test_ready_sem_url_de_teste_chega_a_verificar_o_banco(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://127.0.0.1:9/db")
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.setenv(
+        "KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://127.0.0.1:9/db"
+    )
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     monkeypatch.setattr(database, "_engine", None)
 
     with TestClient(app) as c:
@@ -274,10 +276,10 @@ def test_api_funciona_sem_url_de_teste_e_descarta_a_engine_no_fim(
 ) -> None:
     # O runtime usa seu caminho normal, apontado para o PostgreSQL isolado.
     monkeypatch.setenv(
-        "FOCUSQUEST_DATABASE_URL",
+        "KAIRYAQUEST_DATABASE_URL",
         banco_migrado.url.render_as_string(hide_password=False),
     )
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(database, "_engine", None)
     try:

@@ -41,19 +41,19 @@ import pytest
 from sqlalchemy import Engine, delete, func, select, text
 from sqlalchemy.orm import Session
 
-from focusquest.core.errors import MissaoExpiradaError
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.core.errors import MissaoExpiradaError
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
 )
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     MissionState,
     MissionType,
     TransicaoIlegalError,
 )
-from focusquest.modules.missions.models import Mission, MissionOperation, WeeklyPlan
-from focusquest.modules.missions.service import concluir_missao
+from kairyaquest.modules.missions.models import Mission, MissionOperation, WeeklyPlan
+from kairyaquest.modules.missions.service import concluir_missao
 
 ESTUDANTE = 1
 SEGUNDA = date(2026, 9, 21)

@@ -8,22 +8,24 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
-from focusquest.core.config import Settings
-from focusquest.core.idioma import Idioma
-from focusquest.modules.missions.cycle_domain import (
+from integration import camada3
+from integration.espiao import Espiao, provedor_espionado
+from kairyaquest.core.config import Settings
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.missions.cycle_domain import (
     Availability,
     dia_de,
     fim_do_dia,
 )
-from focusquest.modules.missions.cycle_service import MissaoLida
-from focusquest.modules.missions.domain import MissionState, MissionType
-from focusquest.modules.missions.models import Mission
-from focusquest.modules.tutoring import groq_provider
-from focusquest.modules.tutoring.context import montar_turno
-from focusquest.modules.tutoring.domain import TipoDeAcao
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from focusquest.modules.tutoring.persona import persona_do_idioma
-from focusquest.modules.tutoring.provider import (
+from kairyaquest.modules.missions.cycle_service import MissaoLida
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import Mission
+from kairyaquest.modules.tutoring import groq_provider
+from kairyaquest.modules.tutoring.context import montar_turno
+from kairyaquest.modules.tutoring.domain import TipoDeAcao
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
+from kairyaquest.modules.tutoring.persona import persona_do_idioma
+from kairyaquest.modules.tutoring.provider import (
     Delta,
     MensagemDoTurno,
     Proposta,
@@ -31,8 +33,6 @@ from focusquest.modules.tutoring.provider import (
     TempoEsgotadoError,
     Turno,
 )
-from integration import camada3
-from integration.espiao import Espiao, provedor_espionado
 
 _API_REAL = "api.groq.com"
 
@@ -139,7 +139,7 @@ def main() -> None:
         )
     settings = Settings()
     if settings.groq_api_key is None:
-        raise SystemExit("sem FOCUSQUEST_GROQ_API_KEY no ambiente")
+        raise SystemExit("sem KAIRYAQUEST_GROQ_API_KEY no ambiente")
     provedor, espiao = provedor_espionado(
         chave=settings.groq_api_key.get_secret_value(),
         endpoint=endpoint,

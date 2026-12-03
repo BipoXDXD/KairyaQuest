@@ -17,10 +17,10 @@ from pathlib import Path
 
 import pytest
 
-import focusquest.modules
+import kairyaquest.modules
 
-MODULOS = Path(focusquest.modules.__file__).parent
-PREFIXO = "focusquest.modules"
+MODULOS = Path(kairyaquest.modules.__file__).parent
+PREFIXO = "kairyaquest.modules"
 
 Par = frozenset[str]
 Arestas = dict[tuple[str, str], list[str]]
@@ -129,29 +129,29 @@ def _arvore(tmp_path: Path, arquivos: dict[str, str]) -> Path:
     ("fonte", "pacote", "esperado"),
     [
         (
-            "import focusquest.modules.missions.domain",
-            "focusquest.modules.x",
+            "import kairyaquest.modules.missions.domain",
+            "kairyaquest.modules.x",
             {"missions"},
         ),
         (
-            "from focusquest.modules.missions import domain",
-            "focusquest.modules.x",
+            "from kairyaquest.modules.missions import domain",
+            "kairyaquest.modules.x",
             {"missions"},
         ),
         (
-            "from focusquest.modules import missions, tutoring",
-            "focusquest.modules.x",
+            "from kairyaquest.modules import missions, tutoring",
+            "kairyaquest.modules.x",
             {"missions", "tutoring"},
         ),
-        ("from ..missions import domain", "focusquest.modules.x", {"missions"}),
-        ("from .. import missions", "focusquest.modules.x", {"missions"}),
-        ("from ...missions import y", "focusquest.modules.x.sub", {"missions"}),
-        ("from . import domain", "focusquest.modules.x", {"x"}),
-        ("from focusquest.core import errors", "focusquest.modules.x", set()),
-        ("import focusquest.modulesx.missions", "focusquest.modules.x", set()),
-        ("import focusquest.modules", "focusquest.modules.x", set()),
-        ("from focusquest.modules import *", "focusquest.modules.x", set()),
-        ("from .. import *", "focusquest.modules.x", set()),
+        ("from ..missions import domain", "kairyaquest.modules.x", {"missions"}),
+        ("from .. import missions", "kairyaquest.modules.x", {"missions"}),
+        ("from ...missions import y", "kairyaquest.modules.x.sub", {"missions"}),
+        ("from . import domain", "kairyaquest.modules.x", {"x"}),
+        ("from kairyaquest.core import errors", "kairyaquest.modules.x", set()),
+        ("import kairyaquest.modulesx.missions", "kairyaquest.modules.x", set()),
+        ("import kairyaquest.modules", "kairyaquest.modules.x", set()),
+        ("from kairyaquest.modules import *", "kairyaquest.modules.x", set()),
+        ("from .. import *", "kairyaquest.modules.x", set()),
     ],
 )
 def test_resolve_o_pacote_alvo_de_cada_forma_de_import(
@@ -169,12 +169,12 @@ def test_aresta_guarda_arquivo_e_linha_e_ignora_o_proprio_pacote(
     raiz = _arvore(
         tmp_path,
         {
-            "__init__.py": "import focusquest.modules.a\n",
+            "__init__.py": "import kairyaquest.modules.a\n",
             "a/x.py": (
                 "import os\n"
-                "from focusquest.modules.a import y\n"
+                "from kairyaquest.modules.a import y\n"
                 "\n"
-                "from focusquest.modules.b import z\n"
+                "from kairyaquest.modules.b import z\n"
             ),
             "a/sub/w.py": "def f() -> None:\n    from ...b import q\n",
         },
@@ -191,9 +191,9 @@ def test_locais_de_um_arquivo_saem_na_ordem_das_linhas(tmp_path: Path) -> None:
         {
             "a/x.py": (
                 "def f() -> None:\n"
-                "    from focusquest.modules.b import q\n"
+                "    from kairyaquest.modules.b import q\n"
                 "\n"
-                "from focusquest.modules.b import z\n"
+                "from kairyaquest.modules.b import z\n"
             ),
         },
     )
@@ -207,7 +207,7 @@ def test_le_o_arquivo_pela_declaracao_de_encoding(tmp_path: Path) -> None:
     arquivo.write_bytes(
         "# -*- coding: latin-1 -*-\n"
         "# missão\n"
-        "from focusquest.modules.b import y\n".encode("latin-1")
+        "from kairyaquest.modules.b import y\n".encode("latin-1")
     )
     assert arestas_entre_pacotes(tmp_path) == {("a", "b"): ["a/x.py:3"]}
 
@@ -216,9 +216,9 @@ def test_par_mutuo_novo_reprova_com_par_e_arquivo_linha(tmp_path: Path) -> None:
     raiz = _arvore(
         tmp_path,
         {
-            "a/x.py": "from focusquest.modules.b import y\n",
-            "b/y.py": "\n\nimport focusquest.modules.a.x\n",
-            "c/z.py": "from focusquest.modules.a import x\n",
+            "a/x.py": "from kairyaquest.modules.b import y\n",
+            "b/y.py": "\n\nimport kairyaquest.modules.a.x\n",
+            "c/z.py": "from kairyaquest.modules.a import x\n",
         },
     )
     assert violacoes(arestas_entre_pacotes(raiz), set()) == [
@@ -229,7 +229,7 @@ def test_par_mutuo_novo_reprova_com_par_e_arquivo_linha(tmp_path: Path) -> None:
 
 
 def test_par_conhecido_que_sumiu_reprova(tmp_path: Path) -> None:
-    raiz = _arvore(tmp_path, {"a/x.py": "from focusquest.modules.b import y\n"})
+    raiz = _arvore(tmp_path, {"a/x.py": "from kairyaquest.modules.b import y\n"})
     assert violacoes(arestas_entre_pacotes(raiz), {frozenset({"a", "b"})}) == [
         "par a <-> b sumiu: tire-o de PARES_CONHECIDOS"
     ]
@@ -239,8 +239,8 @@ def test_par_conhecido_presente_nao_reprova(tmp_path: Path) -> None:
     raiz = _arvore(
         tmp_path,
         {
-            "a/x.py": "from focusquest.modules.b import y\n",
-            "b/y.py": "from focusquest.modules.a import x\n",
+            "a/x.py": "from kairyaquest.modules.b import y\n",
+            "b/y.py": "from kairyaquest.modules.a import x\n",
         },
     )
     assert violacoes(arestas_entre_pacotes(raiz), {frozenset({"a", "b"})}) == []

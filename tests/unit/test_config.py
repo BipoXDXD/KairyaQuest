@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from focusquest.core.config import Settings
-from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+from kairyaquest.core.config import Settings
+from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 
 # A raiz do repositorio, onde mora o `.env.example`.
 RAIZ = Path(__file__).resolve().parents[2]
@@ -18,10 +18,10 @@ RAIZ = Path(__file__).resolve().parents[2]
 def test_le_a_url_do_banco_do_ambiente(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/d")
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.setenv("KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/d")
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     # Sem o chdir, este teste le o .env real do repositorio: com
-    # extra="forbid" ativo, qualquer chave FOCUSQUEST_* que alguem acrescente
+    # extra="forbid" ativo, qualquer chave KAIRYAQUEST_* que alguem acrescente
     # la derruba este teste por um motivo que ele nao afirma testar.
     monkeypatch.chdir(tmp_path)
     settings = Settings()
@@ -31,8 +31,8 @@ def test_le_a_url_do_banco_do_ambiente(
 def test_falha_quando_a_url_do_banco_nao_esta_no_ambiente(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.delenv("FOCUSQUEST_DATABASE_URL", raising=False)
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     # O Settings le ".env" (caminho relativo) do diretorio de trabalho. Sem
     # o chdir, o .env real do repositorio (README s4) esconderia a
     # falta de configuracao e o teste pararia de testar o que promete.
@@ -47,12 +47,12 @@ def test_falha_quando_a_url_do_banco_nao_esta_no_ambiente(
 def test_runtime_aceita_dotenv_compartilhado_sem_validar_chaves_de_teste(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.delenv("FOCUSQUEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_DATABASE_URL", raising=False)
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text(
-        "FOCUSQUEST_DATABASE_URL=postgresql+psycopg://u:p@h:55432/d\n"
-        "FOCUSQUEST_TEST_DATABASE_URL=valor-que-o-runtime-ignora\n"
-        "FOCUSQUEST_E2E_PORT_OFFSET=fora-da-faixa\n"
+        "KAIRYAQUEST_DATABASE_URL=postgresql+psycopg://u:p@h:55432/d\n"
+        "KAIRYAQUEST_TEST_DATABASE_URL=valor-que-o-runtime-ignora\n"
+        "KAIRYAQUEST_E2E_PORT_OFFSET=fora-da-faixa\n"
     )
     assert Settings().database_url.endswith("/d")
 
@@ -60,8 +60,8 @@ def test_runtime_aceita_dotenv_compartilhado_sem_validar_chaves_de_teste(
 def test_configuracao_de_teste_exige_sua_propria_url(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/d")
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.setenv("KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/d")
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     monkeypatch.chdir(tmp_path)
 
     with pytest.raises(ValidationError) as erro:
@@ -76,7 +76,7 @@ def test_falha_quando_ha_variavel_desconhecida_no_env(
 ) -> None:
     """Variavel desconhecida no .env e erro, nao e ignorada em silencio.
 
-    Sem essa politica, digitar "FOCUSQUEST_DATABSE_URL" (sem o "E") no .env
+    Sem essa politica, digitar "KAIRYAQUEST_DATABSE_URL" (sem o "E") no .env
     faria o pydantic engolir a variavel desconhecida e reportar a de sempre
     como ausente -- apontando para o lugar errado do defeito real.
 
@@ -91,17 +91,17 @@ def test_falha_quando_ha_variavel_desconhecida_no_env(
     """
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text(
-        "FOCUSQUEST_DATABASE_URL=postgresql+psycopg://u:p@h:55432/d\n"
-        "FOCUSQUEST_TEST_DATABASE_URL=postgresql+psycopg://u:p@h:55432/t\n"
-        "FOCUSQUEST_VARIAVEL_INEXISTENTE=qualquer-coisa\n"
+        "KAIRYAQUEST_DATABASE_URL=postgresql+psycopg://u:p@h:55432/d\n"
+        "KAIRYAQUEST_TEST_DATABASE_URL=postgresql+psycopg://u:p@h:55432/t\n"
+        "KAIRYAQUEST_VARIAVEL_INEXISTENTE=qualquer-coisa\n"
     )
     with pytest.raises(ValueError):
         Settings()
 
 
 _BANCOS = (
-    "FOCUSQUEST_DATABASE_URL=postgresql+psycopg://u:p@h:55432/d\n"
-    "FOCUSQUEST_TEST_DATABASE_URL=postgresql+psycopg://u:p@h:55432/t\n"
+    "KAIRYAQUEST_DATABASE_URL=postgresql+psycopg://u:p@h:55432/d\n"
+    "KAIRYAQUEST_TEST_DATABASE_URL=postgresql+psycopg://u:p@h:55432/t\n"
 )
 
 
@@ -115,12 +115,12 @@ def test_variavel_desconhecida_so_no_ambiente_do_processo_e_ignorada(
     a ser erro, ele falha e o limite se reavalia.
     """
     for chave in list(os.environ):
-        if chave.startswith("FOCUSQUEST_"):
+        if chave.startswith("KAIRYAQUEST_"):
             monkeypatch.delenv(chave, raising=False)
     monkeypatch.chdir(tmp_path)
     arquivo = tmp_path / "teste.env"
     arquivo.write_text(_BANCOS)
-    monkeypatch.setenv("FOCUSQUEST_ALGO_ERRADO", "qualquer-coisa")
+    monkeypatch.setenv("KAIRYAQUEST_ALGO_ERRADO", "qualquer-coisa")
     configuracao = Settings(_env_file=arquivo)
     assert configuracao.database_url.endswith("/d")
 
@@ -130,13 +130,13 @@ def _settings_do_arquivo(
 ) -> Settings:
     """Um `Settings` lido SO de um .env escrito pelo teste.
 
-    Tira do ambiente TODA variavel `FOCUSQUEST_*` presente no processo, nao
+    Tira do ambiente TODA variavel `KAIRYAQUEST_*` presente no processo, nao
     so as de banco e a chave do Groq: no pydantic-settings a variavel de
-    AMBIENTE vence o arquivo, entao qualquer `FOCUSQUEST_*` que sobrevivesse
+    AMBIENTE vence o arquivo, entao qualquer `KAIRYAQUEST_*` que sobrevivesse
     aqui leria o valor do processo, nao o do .env que este teste acabou de
     escrever. O `pre-push` (scripts/check-push.sh + scripts/push-env.sh)
-    exporta para o ambiente do gate toda `FOCUSQUEST_*` do .env do clone -- e
-    o `.env` copiado do `.env.example` tem `FOCUSQUEST_TUTOR_MAX_TOKENS=2048`
+    exporta para o ambiente do gate toda `KAIRYAQUEST_*` do .env do clone -- e
+    o `.env` copiado do `.env.example` tem `KAIRYAQUEST_TUTOR_MAX_TOKENS=2048`
     etc., nao zero. Sem este delenv, `test_limites_da_tutoria_recusam_zero`
     passava em `make check` isolado e reprovava so sob o `pre-push`: o .env
     de teste escrevia "=0", mas a variavel de ambiente exportada (nao-zero)
@@ -147,7 +147,7 @@ def _settings_do_arquivo(
     delenv tira o ambiente.
     """
     for chave in list(os.environ):
-        if chave.startswith("FOCUSQUEST_"):
+        if chave.startswith("KAIRYAQUEST_"):
             monkeypatch.delenv(chave, raising=False)
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text(_BANCOS + conteudo)
@@ -165,12 +165,14 @@ def test_a_chave_do_groq_e_opcional(
 def test_chave_vazia_no_env_conta_como_ausente(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A linha do .env.example e `FOCUSQUEST_GROQ_API_KEY=`, vazia.
+    """A linha do .env.example e `KAIRYAQUEST_GROQ_API_KEY=`, vazia.
 
     Sem `env_ignore_empty`, ela viraria `SecretStr("")`, e a tela diria que a
     Kairya esta disponivel ate a primeira mensagem receber 401.
     """
-    settings = _settings_do_arquivo(monkeypatch, tmp_path, "FOCUSQUEST_GROQ_API_KEY=\n")
+    settings = _settings_do_arquivo(
+        monkeypatch, tmp_path, "KAIRYAQUEST_GROQ_API_KEY=\n"
+    )
     assert settings.groq_api_key is None
 
 
@@ -178,7 +180,7 @@ def test_a_chave_nao_aparece_na_representacao(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     settings = _settings_do_arquivo(
-        monkeypatch, tmp_path, "FOCUSQUEST_GROQ_API_KEY=gsk_segredo_teste\n"
+        monkeypatch, tmp_path, "KAIRYAQUEST_GROQ_API_KEY=gsk_segredo_teste\n"
     )
     assert settings.groq_api_key == SecretStr("gsk_segredo_teste")
     assert "gsk_segredo_teste" not in repr(settings)
@@ -188,11 +190,11 @@ def test_a_chave_nao_aparece_na_representacao(
 def test_o_nivel_de_log_e_campo_declarado_do_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """`FOCUSQUEST_LOG_LEVEL` no .env nao pode derrubar o `Settings` com
+    """`KAIRYAQUEST_LOG_LEVEL` no .env nao pode derrubar o `Settings` com
     `extra_forbidden`: o campo vem de `ConfiguracaoDeLog`, que o `Settings`
     herda -- um lugar so onde o nivel e declarado e validado."""
     settings = _settings_do_arquivo(
-        monkeypatch, tmp_path, "FOCUSQUEST_LOG_LEVEL=warning\n"
+        monkeypatch, tmp_path, "KAIRYAQUEST_LOG_LEVEL=warning\n"
     )
     assert settings.log_level == "WARNING"
 
@@ -215,10 +217,10 @@ def test_padroes_da_tutoria(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 @pytest.mark.parametrize(
     "linha",
     [
-        "FOCUSQUEST_ANTHROPIC_API_KEY=qualquer",
-        "FOCUSQUEST_TUTOR_MODEL=qualquer",
-        "FOCUSQUEST_TUTOR_FALLBACK=false",
-        "FOCUSQUEST_GROQ_ENDPOINT=http://127.0.0.1:9",
+        "KAIRYAQUEST_ANTHROPIC_API_KEY=qualquer",
+        "KAIRYAQUEST_TUTOR_MODEL=qualquer",
+        "KAIRYAQUEST_TUTOR_FALLBACK=false",
+        "KAIRYAQUEST_GROQ_ENDPOINT=http://127.0.0.1:9",
     ],
 )
 def test_variavel_do_provedor_antigo_impede_a_partida(
@@ -238,18 +240,18 @@ def test_o_env_example_traz_os_padroes_da_tutoria() -> None:
     linhas = dict(
         linha.split("=", 1)
         for linha in (RAIZ / ".env.example").read_text().splitlines()
-        if linha.startswith("FOCUSQUEST_TUTOR_")
+        if linha.startswith("KAIRYAQUEST_TUTOR_")
     )
     campos = Settings.model_fields
     assert linhas == {
-        "FOCUSQUEST_TUTOR_MAX_TOKENS": str(campos["tutor_max_tokens"].default),
-        "FOCUSQUEST_TUTOR_TIMEOUT_SECONDS": str(
+        "KAIRYAQUEST_TUTOR_MAX_TOKENS": str(campos["tutor_max_tokens"].default),
+        "KAIRYAQUEST_TUTOR_TIMEOUT_SECONDS": str(
             int(campos["tutor_timeout_seconds"].default)
         ),
-        "FOCUSQUEST_TUTOR_HISTORY_MESSAGES": str(
+        "KAIRYAQUEST_TUTOR_HISTORY_MESSAGES": str(
             campos["tutor_history_messages"].default
         ),
-        "FOCUSQUEST_TUTOR_DAILY_TURN_LIMIT": str(
+        "KAIRYAQUEST_TUTOR_DAILY_TURN_LIMIT": str(
             campos["tutor_daily_turn_limit"].default
         ),
     }
@@ -258,10 +260,10 @@ def test_o_env_example_traz_os_padroes_da_tutoria() -> None:
 @pytest.mark.parametrize(
     "linha",
     [
-        "FOCUSQUEST_TUTOR_MAX_TOKENS=0",
-        "FOCUSQUEST_TUTOR_TIMEOUT_SECONDS=0",
-        "FOCUSQUEST_TUTOR_HISTORY_MESSAGES=0",
-        "FOCUSQUEST_TUTOR_DAILY_TURN_LIMIT=0",
+        "KAIRYAQUEST_TUTOR_MAX_TOKENS=0",
+        "KAIRYAQUEST_TUTOR_TIMEOUT_SECONDS=0",
+        "KAIRYAQUEST_TUTOR_HISTORY_MESSAGES=0",
+        "KAIRYAQUEST_TUTOR_DAILY_TURN_LIMIT=0",
     ],
 )
 def test_limites_da_tutoria_recusam_zero(
@@ -277,7 +279,7 @@ def test_a_suite_nunca_alcanca_o_endpoint_real_do_groq(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A guarda de `tests/conftest.py` vale para todo teste."""
-    from focusquest.modules.tutoring import groq_provider
+    from kairyaquest.modules.tutoring import groq_provider
 
     _ambiente_minimo(monkeypatch, tmp_path)
     assert groq_provider.ENDPOINT_GROQ == "http://127.0.0.1:9"
@@ -288,9 +290,9 @@ def test_a_guarda_vale_com_a_chave_exportada_no_ambiente(
 ) -> None:
     """Um `make check` rodado num shell que exportou a chave herda a
     variavel: o provedor da suite tem de continuar numa porta fechada."""
-    from focusquest.modules.tutoring import groq_provider
+    from kairyaquest.modules.tutoring import groq_provider
 
-    monkeypatch.setenv("FOCUSQUEST_GROQ_API_KEY", "gsk_fake_parece_de_verdade")
+    monkeypatch.setenv("KAIRYAQUEST_GROQ_API_KEY", "gsk_fake_parece_de_verdade")
     _ambiente_minimo(monkeypatch, tmp_path)
     settings = Settings(_env_file=None)
     assert settings.groq_api_key is not None
@@ -318,9 +320,9 @@ def test_o_deslocamento_das_portas_do_e2e_e_zero_por_padrao(
 def test_o_deslocamento_das_portas_do_e2e_vem_do_env(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _settings_do_arquivo(monkeypatch, tmp_path, "FOCUSQUEST_E2E_PORT_OFFSET=7\n")
+    _settings_do_arquivo(monkeypatch, tmp_path, "KAIRYAQUEST_E2E_PORT_OFFSET=7\n")
     assert ConfiguracaoDeTeste().e2e_port_offset == 7
-    monkeypatch.setenv("FOCUSQUEST_E2E_PORT_OFFSET", "11")
+    monkeypatch.setenv("KAIRYAQUEST_E2E_PORT_OFFSET", "11")
     assert ConfiguracaoDeTeste().e2e_port_offset == 11
 
 
@@ -335,7 +337,9 @@ def test_o_deslocamento_das_portas_do_e2e_recusa_fora_da_faixa(
     declarado, a mesma linha tambem reprova -- por `extra_forbidden`, que cita
     o mesmo nome. Afirmar so o nome deixaria este teste verde sem a validacao.
     """
-    _settings_do_arquivo(monkeypatch, tmp_path, f"FOCUSQUEST_E2E_PORT_OFFSET={valor}\n")
+    _settings_do_arquivo(
+        monkeypatch, tmp_path, f"KAIRYAQUEST_E2E_PORT_OFFSET={valor}\n"
+    )
     with pytest.raises(ValidationError) as erro:
         ConfiguracaoDeTeste()
     assert [(e["loc"], e["type"]) for e in erro.value.errors()] == [
@@ -384,9 +388,9 @@ def test_a_reserva_do_push_divide_a_faixa_ao_meio() -> None:
 
 
 def _ambiente_minimo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/d")
+    monkeypatch.setenv("KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/d")
     monkeypatch.setenv(
-        "FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/t"
+        "KAIRYAQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/t"
     )
     monkeypatch.chdir(tmp_path)
 
@@ -400,7 +404,7 @@ def test_o_erro_de_variavel_desconhecida_nao_imprime_o_valor(
     # O pydantic-settings so trata chave extra vinda de um arquivo dotenv; o
     # `os.environ` nao a produz. Por isso o canario vai num .env temporario.
     arquivo = tmp_path / "canario.env"
-    arquivo.write_text(f"FOCUSQUEST_VARIAVEL_INEXISTENTE={canario}\n")
+    arquivo.write_text(f"KAIRYAQUEST_VARIAVEL_INEXISTENTE={canario}\n")
     with pytest.raises(ValidationError) as erro:
         Settings(_env_file=arquivo)
     assert "extra_forbidden" in str(erro.value)
@@ -412,7 +416,7 @@ def test_o_erro_de_valor_invalido_nao_imprime_o_valor(
 ) -> None:
     canario = f"CANARY-{uuid.uuid4()}"
     _ambiente_minimo(monkeypatch, tmp_path)
-    monkeypatch.setenv("FOCUSQUEST_DB_PORT", canario)
+    monkeypatch.setenv("KAIRYAQUEST_DB_PORT", canario)
     with pytest.raises(ValidationError) as erro:
         Settings(_env_file=None)
     assert "db_port" in str(erro.value)
@@ -434,10 +438,10 @@ def test_padroes_dos_tetos_do_banco(
 @pytest.mark.parametrize(
     ("variavel", "campo"),
     [
-        ("FOCUSQUEST_DB_LOCK_TIMEOUT_MS", "db_lock_timeout_ms"),
-        ("FOCUSQUEST_DB_STATEMENT_TIMEOUT_MS", "db_statement_timeout_ms"),
+        ("KAIRYAQUEST_DB_LOCK_TIMEOUT_MS", "db_lock_timeout_ms"),
+        ("KAIRYAQUEST_DB_STATEMENT_TIMEOUT_MS", "db_statement_timeout_ms"),
         (
-            "FOCUSQUEST_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS",
+            "KAIRYAQUEST_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS",
             "db_idle_in_transaction_timeout_ms",
         ),
     ],

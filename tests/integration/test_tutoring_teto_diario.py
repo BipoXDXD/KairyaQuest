@@ -16,15 +16,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine
-from focusquest.main import app
-from focusquest.modules.tutoring.dependencies import get_tutoria
-from focusquest.modules.tutoring.domain import Papel, StatusDaMensagem
-from focusquest.modules.tutoring.models import TutorMessage
-from focusquest.modules.tutoring.service import Tutoria, turnos_de_hoje
 from integration.conftest import Conversa
 from integration.provedor_falso import Roteiro, ServidorGroqFalso, Texto
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine
+from kairyaquest.main import app
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.domain import Papel, StatusDaMensagem
+from kairyaquest.modules.tutoring.models import TutorMessage
+from kairyaquest.modules.tutoring.service import Tutoria, turnos_de_hoje
 
 ESTUDANTE = 1
 SAO_PAULO = ZoneInfo("America/Sao_Paulo")

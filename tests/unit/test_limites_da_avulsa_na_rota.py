@@ -13,9 +13,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_session
-from focusquest.main import app
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_session
+from kairyaquest.main import app
 
 AGORA = datetime(2026, 11, 10, 15, 0, tzinfo=UTC)
 

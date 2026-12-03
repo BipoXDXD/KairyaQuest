@@ -9,19 +9,19 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_session
-from focusquest.core.errors import PlanoNaoReplanejavelError
-from focusquest.main import CodigoDeErro, app
-from focusquest.modules.missions import cycle_router
-from focusquest.modules.missions.cycle_schemas import TAMANHO_MAXIMO_DO_TEXTO_DO_PLANO
-from focusquest.modules.missions.domain import (
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_session
+from kairyaquest.core.errors import PlanoNaoReplanejavelError
+from kairyaquest.main import CodigoDeErro, app
+from kairyaquest.modules.missions import cycle_router
+from kairyaquest.modules.missions.cycle_schemas import TAMANHO_MAXIMO_DO_TEXTO_DO_PLANO
+from kairyaquest.modules.missions.domain import (
     EstadoDaAvaliacao,
     FalhaDaAvaliacao,
     MissionType,
 )
-from focusquest.modules.missions.models import Mission, MissionEvaluation, WeeklyPlan
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.missions.models import Mission, MissionEvaluation, WeeklyPlan
+from kairyaquest.modules.tutoring.domain import (
     PLANO_NAO_REPLANEJAVEL,
     SEMANA_DISTANTE,
     SEMANA_ENCERRADA,

@@ -14,16 +14,16 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_session
-from focusquest.main import app
-from focusquest.modules.missions.domain import (
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_session
+from kairyaquest.main import app
+from kairyaquest.modules.missions.domain import (
     EstadoDaAvaliacao,
     FalhaDaAvaliacao,
 )
-from focusquest.modules.missions.models import MissionEvaluation, MissionEvidence
-from focusquest.modules.missions.service import NovaEvidencia, concluir_missao
-from focusquest.modules.progression.models import FONTE_BONUS, XpEntry
+from kairyaquest.modules.missions.models import MissionEvaluation, MissionEvidence
+from kairyaquest.modules.missions.service import NovaEvidencia, concluir_missao
+from kairyaquest.modules.progression.models import FONTE_BONUS, XpEntry
 
 AGORA = datetime(2026, 9, 18, 15, 0, tzinfo=UTC)
 

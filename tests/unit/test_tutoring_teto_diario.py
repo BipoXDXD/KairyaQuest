@@ -13,9 +13,9 @@ from zoneinfo import ZoneInfo
 import pytest
 from starlette.requests import Request
 
-from focusquest.core.errors import LimiteDiarioDaTutoriaError
-from focusquest.main import _limite_diario
-from focusquest.modules.tutoring.service import segundos_ate_meia_noite
+from kairyaquest.core.errors import LimiteDiarioDaTutoriaError
+from kairyaquest.main import _limite_diario
+from kairyaquest.modules.tutoring.service import segundos_ate_meia_noite
 
 SAO_PAULO = ZoneInfo("America/Sao_Paulo")
 

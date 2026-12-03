@@ -10,23 +10,25 @@ from typing import Any
 import httpx2
 import pytest
 
-import focusquest.modules.tutoring.dependencies as dependencias
-from focusquest.core.config import Settings
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from focusquest.modules.tutoring.provider import MensagemDoTurno, Turno
+import kairyaquest.modules.tutoring.dependencies as dependencias
+from kairyaquest.core.config import Settings
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
+from kairyaquest.modules.tutoring.provider import MensagemDoTurno, Turno
 
 
 @pytest.fixture
 def ambiente_limpo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
-    """Sem o .env do repositorio e sem `FOCUSQUEST_*` do shell: so o que o
+    """Sem o .env do repositorio e sem `KAIRYAQUEST_*` do shell: so o que o
     teste define. O cache do modulo comeca vazio e volta vazio."""
     monkeypatch.setattr(dependencias, "_tutoria", None)
     for chave in list(os.environ):
-        if chave.startswith("FOCUSQUEST_"):
+        if chave.startswith("KAIRYAQUEST_"):
             monkeypatch.delenv(chave)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t")
+    monkeypatch.setenv("KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
+    monkeypatch.setenv(
+        "KAIRYAQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t"
+    )
     yield
 
 
@@ -36,7 +38,7 @@ def test_get_tutoria_sem_chave_devolve_none(
     monkeypatch: pytest.MonkeyPatch, chave: str | None
 ) -> None:
     if chave is not None:
-        monkeypatch.setenv("FOCUSQUEST_GROQ_API_KEY", chave)
+        monkeypatch.setenv("KAIRYAQUEST_GROQ_API_KEY", chave)
     assert dependencias.get_tutoria() is None
 
 
@@ -44,7 +46,7 @@ def test_get_tutoria_sem_chave_devolve_none(
 def test_get_tutoria_com_chave_usa_provedor_groq(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("FOCUSQUEST_GROQ_API_KEY", "gsk-ficticia")
+    monkeypatch.setenv("KAIRYAQUEST_GROQ_API_KEY", "gsk-ficticia")
     tutoria = dependencias.get_tutoria()
     assert tutoria is not None
     assert isinstance(tutoria.provedor, ProvedorGroq)
@@ -58,11 +60,11 @@ def test_get_tutoria_com_chave_usa_provedor_groq(
 def test_get_tutoria_leva_a_configuracao_do_ambiente(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("FOCUSQUEST_GROQ_API_KEY", "gsk-ficticia")
-    monkeypatch.setenv("FOCUSQUEST_TUTOR_MAX_TOKENS", "512")
-    monkeypatch.setenv("FOCUSQUEST_TUTOR_HISTORY_MESSAGES", "7")
-    monkeypatch.setenv("FOCUSQUEST_TUTOR_TIMEOUT_SECONDS", "12")
-    monkeypatch.setenv("FOCUSQUEST_TUTOR_DAILY_TURN_LIMIT", "5")
+    monkeypatch.setenv("KAIRYAQUEST_GROQ_API_KEY", "gsk-ficticia")
+    monkeypatch.setenv("KAIRYAQUEST_TUTOR_MAX_TOKENS", "512")
+    monkeypatch.setenv("KAIRYAQUEST_TUTOR_HISTORY_MESSAGES", "7")
+    monkeypatch.setenv("KAIRYAQUEST_TUTOR_TIMEOUT_SECONDS", "12")
+    monkeypatch.setenv("KAIRYAQUEST_TUTOR_DAILY_TURN_LIMIT", "5")
     tutoria = dependencias.get_tutoria()
     assert tutoria is not None
     assert isinstance(tutoria.provedor, ProvedorGroq)
@@ -99,14 +101,14 @@ def test_o_teto_de_parede_do_stream_vem_de_tutor_timeout_seconds(
     entre ele e `Settings.tutor_timeout_seconds` (54 s de padrao, o que o
     `test_prazos_coerentes` confere contra o proxy) nao pode ser uma constante
     solta na fiacao."""
-    monkeypatch.setenv("FOCUSQUEST_GROQ_API_KEY", "gsk-ficticia")
+    monkeypatch.setenv("KAIRYAQUEST_GROQ_API_KEY", "gsk-ficticia")
     padrao = dependencias.get_tutoria()
     assert padrao is not None
     assert padrao.limite == timedelta(seconds=Settings().tutor_timeout_seconds)
     assert padrao.limite == timedelta(seconds=54)
 
     monkeypatch.setattr(dependencias, "_tutoria", None)
-    monkeypatch.setenv("FOCUSQUEST_TUTOR_TIMEOUT_SECONDS", "31.5")
+    monkeypatch.setenv("KAIRYAQUEST_TUTOR_TIMEOUT_SECONDS", "31.5")
     outra = dependencias.get_tutoria()
     assert outra is not None
     assert outra.limite == timedelta(seconds=31.5)

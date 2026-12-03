@@ -3,7 +3,7 @@ import type { Availability, Mission } from '../../shared/types/mission'
 /**
  * O contrato da trilha como `GET /api/plans/current` o publica (`PlanRead`,
  * `DayRead`, `SpecialRead` e `CurrentPlanRead`, em
- * src/focusquest/modules/missions/cycle_schemas.py). Chaves em ingles porque
+ * src/kairyaquest/modules/missions/cycle_schemas.py). Chaves em ingles porque
  * sao payload.
  *
  * `mission` e `null` exatamente no que ainda nao foi revelado (B3 e C11 da

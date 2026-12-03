@@ -14,17 +14,17 @@ from datetime import timedelta
 from functools import cache
 from urllib.parse import urlsplit
 
-from focusquest.core.config import Settings
-from focusquest.main import app as app_de_producao
-from focusquest.modules.tutoring.dependencies import get_tutoria
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from focusquest.modules.tutoring.service import Tutoria
 from integration.relogio_do_e2e import RelogioDoE2E, montar_app_do_e2e
+from kairyaquest.core.config import Settings
+from kairyaquest.main import app as app_de_producao
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
+from kairyaquest.modules.tutoring.service import Tutoria
 
 
 def _url_do_falso() -> str:
     """O endereco do provedor, que so pode ser o falso em loopback."""
-    url = os.environ.get("FOCUSQUEST_E2E_GROQ_URL", "")
+    url = os.environ.get("KAIRYAQUEST_E2E_GROQ_URL", "")
     if urlsplit(url).hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise RuntimeError("o E2E so aceita o provedor falso em loopback")
     return url

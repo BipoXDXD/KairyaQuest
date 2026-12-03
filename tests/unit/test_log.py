@@ -2,9 +2,9 @@
 
 Tres promessas, cada uma com o seu teste:
 
-1. o nivel vem do `.env`/ambiente (`FOCUSQUEST_LOG_LEVEL`, padrao INFO) e NAO
+1. o nivel vem do `.env`/ambiente (`KAIRYAQUEST_LOG_LEVEL`, padrao INFO) e NAO
    exige configuracao de banco para ser lido;
-2. o nivel vale so para o logger `focusquest`: pedir DEBUG nao liga o DEBUG
+2. o nivel vale so para o logger `kairyaquest`: pedir DEBUG nao liga o DEBUG
    do `httpx`, do `httpx2` nem do SQLAlchemy -- que e por onde
    cabecalho com chave e URL de banco vazariam;
 3. convive com o uvicorn: nenhuma linha sai duas vezes, e chamar a
@@ -24,9 +24,9 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from focusquest.core.config import ConfiguracaoDeLog
-from focusquest.core.log import configurar_logging
-from focusquest.main import app
+from kairyaquest.core.config import ConfiguracaoDeLog
+from kairyaquest.core.log import configurar_logging
+from kairyaquest.main import app
 
 
 @contextmanager
@@ -42,7 +42,7 @@ def _raiz_limpa() -> Iterator[logging.Logger]:
     e global do processo: o `finally` o devolve inclusive se o teste falhar.
     """
     raiz = logging.getLogger()
-    app_logger = logging.getLogger("focusquest")
+    app_logger = logging.getLogger("kairyaquest")
     handlers, nivel_da_raiz = raiz.handlers[:], raiz.level
     nivel_do_app = app_logger.level
     raiz.handlers = []
@@ -64,9 +64,9 @@ def _configuracao_do_arquivo(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, conteudo: str
 ) -> ConfiguracaoDeLog:
     """Le a configuracao de log SO de um .env escrito pelo teste (sem nenhuma
-    `FOCUSQUEST_*` do processo, que venceria o arquivo)."""
+    `KAIRYAQUEST_*` do processo, que venceria o arquivo)."""
     for chave in list(os.environ):
-        if chave.startswith("FOCUSQUEST_"):
+        if chave.startswith("KAIRYAQUEST_"):
             monkeypatch.delenv(chave, raising=False)
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text(conteudo)
@@ -84,7 +84,7 @@ def test_o_nivel_vem_do_env_sem_diferenciar_caixa(
     """`debug` e `DEBUG` sao o mesmo pedido; o valor sai sempre em caixa alta,
     que e o nome que o `logging` conhece."""
     configuracao = _configuracao_do_arquivo(
-        monkeypatch, tmp_path, f"FOCUSQUEST_LOG_LEVEL={valor}\n"
+        monkeypatch, tmp_path, f"KAIRYAQUEST_LOG_LEVEL={valor}\n"
     )
     assert configuracao.log_level == valor.upper()
 
@@ -99,7 +99,7 @@ def test_nivel_desconhecido_reprova_na_leitura(
     ou acima), e nao um nivel que alguem escolheria."""
     with pytest.raises(ValidationError) as erro:
         _configuracao_do_arquivo(
-            monkeypatch, tmp_path, f"FOCUSQUEST_LOG_LEVEL={valor}\n"
+            monkeypatch, tmp_path, f"KAIRYAQUEST_LOG_LEVEL={valor}\n"
         )
     assert [e["loc"] for e in erro.value.errors()] == [("log_level",)]
 
@@ -109,14 +109,14 @@ def test_o_nivel_e_lido_sem_configuracao_de_banco(
 ) -> None:
     """A partida configura o log ANTES de qualquer coisa tocar no banco, e o
     `/health` responde sem configuracao de banco (test_health). Se ler o nivel
-    exigisse `FOCUSQUEST_DATABASE_URL`, o app sem banco nem subiria.
+    exigisse `KAIRYAQUEST_DATABASE_URL`, o app sem banco nem subiria.
 
     O .env traz as outras chaves do projeto, e elas sao ignoradas aqui: quem
     as recusa, se forem desconhecidas, e o `Settings`."""
     configuracao = _configuracao_do_arquivo(
         monkeypatch,
         tmp_path,
-        "FOCUSQUEST_TUTOR_MAX_TOKENS=2048\nFOCUSQUEST_LOG_LEVEL=ERROR\n",
+        "KAIRYAQUEST_TUTOR_MAX_TOKENS=2048\nKAIRYAQUEST_LOG_LEVEL=ERROR\n",
     )
     assert configuracao.log_level == "ERROR"
 
@@ -130,12 +130,12 @@ def test_configurar_instala_um_handler_so_na_raiz() -> None:
         configurar_logging("DEBUG")
         assert len(raiz.handlers) == 1
         formatador = raiz.handlers[0].formatter
-        nivel_do_app = logging.getLogger("focusquest").level
+        nivel_do_app = logging.getLogger("kairyaquest").level
     assert formatador is not None
     registro = logging.LogRecord(
-        "focusquest.x", logging.INFO, __file__, 1, "mensagem", None, None
+        "kairyaquest.x", logging.INFO, __file__, 1, "mensagem", None, None
     )
-    assert formatador.format(registro).endswith(" INFO focusquest.x: mensagem")
+    assert formatador.format(registro).endswith(" INFO kairyaquest.x: mensagem")
     assert nivel_do_app == logging.DEBUG
 
 
@@ -151,7 +151,7 @@ def test_configurar_respeita_um_handler_que_ja_esta_na_raiz() -> None:
 
 
 def test_debug_do_app_nao_liga_debug_de_terceiros() -> None:
-    """O nivel pedido vale para `focusquest` e so para ele.
+    """O nivel pedido vale para `kairyaquest` e so para ele.
 
     E esta a guarda contra vazar segredo: em DEBUG, `httpx` e `httpx2`
     registram as requisicoes, e o `sqlalchemy.engine` em INFO
@@ -161,7 +161,7 @@ def test_debug_do_app_nao_liga_debug_de_terceiros() -> None:
     terceiros = ("httpx", "httpx2", "httpcore", "sqlalchemy.engine")
     with _raiz_limpa() as raiz:
         configurar_logging("DEBUG")
-        app_em_debug = logging.getLogger("focusquest.x").isEnabledFor(logging.DEBUG)
+        app_em_debug = logging.getLogger("kairyaquest.x").isEnabledFor(logging.DEBUG)
         nivel_da_raiz = raiz.level
         ligados = [
             t for t in terceiros if logging.getLogger(t).isEnabledFor(logging.INFO)
@@ -177,10 +177,10 @@ def test_a_partida_do_app_aplica_o_nivel_configurado(
     """O `lifespan` do app e quem chama a configuracao: o uvicorn (e o
     `TestClient` como gerenciador de contexto) o executa na partida. O
     estado e lido DENTRO do `with`, enquanto o app esta de pe."""
-    monkeypatch.setenv("FOCUSQUEST_LOG_LEVEL", "DEBUG")
+    monkeypatch.setenv("KAIRYAQUEST_LOG_LEVEL", "DEBUG")
     with _raiz_limpa() as raiz, TestClient(app) as cliente:
         assert cliente.get("/health").status_code == 200
-        nivel_do_app = logging.getLogger("focusquest").level
+        nivel_do_app = logging.getLogger("kairyaquest").level
         quantos_handlers = len(raiz.handlers)
     assert nivel_do_app == logging.DEBUG
     assert quantos_handlers == 1
@@ -189,15 +189,15 @@ def test_a_partida_do_app_aplica_o_nivel_configurado(
 def test_o_desligamento_do_app_devolve_o_logging_como_estava(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Sair do `lifespan` desfaz o que a partida fez: o nivel do `focusquest`
+    """Sair do `lifespan` desfaz o que a partida fez: o nivel do `kairyaquest`
     volta ao de antes e o handler que ela pos na raiz sai.
 
-    Sem isso, cada `with TestClient(app)` da suite deixava o `focusquest` no
+    Sem isso, cada `with TestClient(app)` da suite deixava o `kairyaquest` no
     nivel da partida pelo resto do processo -- e um `caplog.set_level(DEBUG)`
     na raiz passaria a perder, em silencio, o DEBUG do app.
     """
-    monkeypatch.setenv("FOCUSQUEST_LOG_LEVEL", "ERROR")
-    app_logger = logging.getLogger("focusquest")
+    monkeypatch.setenv("KAIRYAQUEST_LOG_LEVEL", "ERROR")
+    app_logger = logging.getLogger("kairyaquest")
     with _raiz_limpa() as raiz:
         app_logger.setLevel(logging.NOTSET)
         with TestClient(app) as cliente:
@@ -227,12 +227,12 @@ _SOB_O_UVICORN = textwrap.dedent(
     """
     import logging, logging.config
     from uvicorn.config import LOGGING_CONFIG
-    from focusquest.core.log import configurar_logging
+    from kairyaquest.core.log import configurar_logging
 
     logging.config.dictConfig(LOGGING_CONFIG)
     configurar_logging("INFO")
     configurar_logging("INFO")
-    logging.getLogger("focusquest.main").info("marca-do-app")
+    logging.getLogger("kairyaquest.main").info("marca-do-app")
     logging.getLogger("uvicorn.error").info("marca-do-uvicorn")
     logging.getLogger("httpx").debug("marca-de-terceiro")
     """
@@ -242,14 +242,14 @@ _SOB_O_UVICORN = textwrap.dedent(
 def _rodar(
     script: str, ambiente: dict[str, str] | None = None, cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Roda `script` num Python novo, sem nenhuma `FOCUSQUEST_*` herdada.
+    """Roda `script` num Python novo, sem nenhuma `KAIRYAQUEST_*` herdada.
 
     Sem `check=True` de proposito: a falha do subprocesso vira um `assert`
     com o stderr dele na mensagem, e nao um `CalledProcessError` mudo.
     Precisa do pacote instalado (editavel, como o `uv sync` deixa): o
-    `focusquest` e importado pelo `sys.executable`, e com `cwd` fora da raiz.
+    `kairyaquest` e importado pelo `sys.executable`, e com `cwd` fora da raiz.
     """
-    env = {k: v for k, v in os.environ.items() if not k.startswith("FOCUSQUEST_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("KAIRYAQUEST_")}
     env.update(ambiente or {})
     resultado = subprocess.run(
         [sys.executable, "-c", script],
@@ -273,7 +273,7 @@ def test_sob_a_configuracao_do_uvicorn_cada_linha_sai_uma_vez() -> None:
     linhas = stderr.splitlines()
     do_app = [linha for linha in linhas if "marca-do-app" in linha]
     assert len(do_app) == 1
-    assert do_app[0].endswith(" INFO focusquest.main: marca-do-app")
+    assert do_app[0].endswith(" INFO kairyaquest.main: marca-do-app")
     assert sum("marca-do-uvicorn" in linha for linha in linhas) == 1
     assert "marca-de-terceiro" not in stderr
 
@@ -281,7 +281,7 @@ def test_sob_a_configuracao_do_uvicorn_cada_linha_sai_uma_vez() -> None:
 _PARTIDA_EM_DEBUG = textwrap.dedent(
     """
     from fastapi.testclient import TestClient
-    from focusquest.main import app
+    from kairyaquest.main import app
 
     with TestClient(app) as cliente:
         assert cliente.get("/health").status_code == 200
@@ -302,18 +302,18 @@ def test_em_debug_a_partida_e_o_ready_nao_logam_segredo(tmp_path: Path) -> None:
     verdade e responde 503. A linha da partida PRECISA aparecer: sem ela, um
     stderr vazio passaria este teste sem provar que o log estava ligado.
     """
-    url = f"postgresql+psycopg://focusquest:{SENHA}@127.0.0.1:1/qualquer_test"
+    url = f"postgresql+psycopg://kairyaquest:{SENHA}@127.0.0.1:1/qualquer_test"
     resultado = _rodar(
         _PARTIDA_EM_DEBUG,
         {
-            "FOCUSQUEST_LOG_LEVEL": "DEBUG",
-            "FOCUSQUEST_GROQ_API_KEY": CHAVE,
-            "FOCUSQUEST_DATABASE_URL": url,
-            "FOCUSQUEST_TEST_DATABASE_URL": url,
+            "KAIRYAQUEST_LOG_LEVEL": "DEBUG",
+            "KAIRYAQUEST_GROQ_API_KEY": CHAVE,
+            "KAIRYAQUEST_DATABASE_URL": url,
+            "KAIRYAQUEST_TEST_DATABASE_URL": url,
         },
         cwd=tmp_path,
     )
     saida = resultado.stdout + resultado.stderr
-    assert "focusquest.main: log configurado no nivel DEBUG" in saida
+    assert "kairyaquest.main: log configurado no nivel DEBUG" in saida
     assert CHAVE not in saida
     assert SENHA not in saida

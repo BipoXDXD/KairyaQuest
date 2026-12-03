@@ -11,24 +11,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine, get_session
-from focusquest.main import CodigoDeErro, app
-from focusquest.modules.missions.models import Mission
-from focusquest.modules.missions.schemas import TAMANHO_MAXIMO_DO_IDENTIFICADOR
-from focusquest.modules.tutoring.dependencies import get_tutoria
-from focusquest.modules.tutoring.domain import (
-    PRAZO_EXPIRADO,
-    EstadoDaAcao,
-    Papel,
-    StatusDaMensagem,
-    TipoDeAcao,
-)
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.schemas import TAMANHO_MAXIMO_DA_PERGUNTA
-from focusquest.modules.tutoring.service import Tutoria
-from focusquest.modules.users.models import User
 from integration.conftest import Conversa
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
@@ -37,6 +19,24 @@ from integration.provedor_falso import (
     ServidorGroqFalso,
     Texto,
 )
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine, get_session
+from kairyaquest.main import CodigoDeErro, app
+from kairyaquest.modules.missions.models import Mission
+from kairyaquest.modules.missions.schemas import TAMANHO_MAXIMO_DO_IDENTIFICADOR
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.domain import (
+    PRAZO_EXPIRADO,
+    EstadoDaAcao,
+    Papel,
+    StatusDaMensagem,
+    TipoDeAcao,
+)
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.schemas import TAMANHO_MAXIMO_DA_PERGUNTA
+from kairyaquest.modules.tutoring.service import Tutoria
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 OUTRO = 2
@@ -282,7 +282,7 @@ def test_pergunta_com_resposta_gerando_responde_409(
     tutoria: Tutoria,
     conversa: Conversa,
 ) -> None:
-    from focusquest.modules.tutoring.service import preparar_turno
+    from kairyaquest.modules.tutoring.service import preparar_turno
 
     with fabrica() as sessao:
         preparar_turno(
@@ -551,7 +551,7 @@ def _missoes(session: Session) -> int:
 def test_acao_inexistente_responde_404(
     cliente_na_sessao: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="focusquest")
+    caplog.set_level(logging.INFO, logger="kairyaquest")
     for sufixo, corpo in (("confirm", {"operation_id": "op"}), ("reject", {})):
         url = f"/api/tutoring/actions/999999/{sufixo}"
         resposta = cliente_na_sessao.post(url, json=corpo)
@@ -614,28 +614,32 @@ def test_a_chave_nao_aparece_na_resposta_nem_no_log(
 def test_get_tutoria_sem_chave_devolve_none(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    import focusquest.modules.tutoring.dependencies as dependencias
+    import kairyaquest.modules.tutoring.dependencies as dependencias
 
     monkeypatch.setattr(dependencias, "_tutoria", None)
-    monkeypatch.delenv("FOCUSQUEST_GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_GROQ_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t")
+    monkeypatch.setenv("KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
+    monkeypatch.setenv(
+        "KAIRYAQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t"
+    )
     assert dependencias.get_tutoria() is None
 
 
 def test_get_tutoria_com_chave_monta_e_reaproveita(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    import focusquest.modules.tutoring.dependencies as dependencias
+    import kairyaquest.modules.tutoring.dependencies as dependencias
 
     monkeypatch.setattr(dependencias, "_tutoria", None)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
-    monkeypatch.setenv("FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t")
-    monkeypatch.setenv("FOCUSQUEST_GROQ_API_KEY", "gsk-teste")
-    monkeypatch.setenv("FOCUSQUEST_TUTOR_HISTORY_MESSAGES", "7")
-    monkeypatch.setenv("FOCUSQUEST_TUTOR_TIMEOUT_SECONDS", "12")
+    monkeypatch.setenv("KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/d")
+    monkeypatch.setenv(
+        "KAIRYAQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:1/t"
+    )
+    monkeypatch.setenv("KAIRYAQUEST_GROQ_API_KEY", "gsk-teste")
+    monkeypatch.setenv("KAIRYAQUEST_TUTOR_HISTORY_MESSAGES", "7")
+    monkeypatch.setenv("KAIRYAQUEST_TUTOR_TIMEOUT_SECONDS", "12")
     primeira = dependencias.get_tutoria()
     assert primeira is not None
     assert isinstance(primeira.provedor, ProvedorGroq)

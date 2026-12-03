@@ -32,41 +32,41 @@ from sqlalchemy import Engine, delete, event, func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.errors import AvaliacaoEmAndamentoError
-from focusquest.modules.evaluation.service import ResultadoDaAvaliacao, avaliar_missao
-from focusquest.modules.missions.domain import (
+from integration.provedor_falso import (
+    ChamadaDeFerramenta,
+    Roteiro,
+    ServidorGroqFalso,
+)
+from kairyaquest.core.errors import AvaliacaoEmAndamentoError
+from kairyaquest.modules.evaluation.service import ResultadoDaAvaliacao, avaliar_missao
+from kairyaquest.modules.missions.domain import (
     EstadoDaAvaliacao,
     FalhaDaAvaliacao,
     MissionState,
     Veredito,
 )
-from focusquest.modules.missions.evaluation_records import (
+from kairyaquest.modules.missions.evaluation_records import (
     ResultadoGravado,
     Tentativa,
     abrir_tentativa,
     registrar_falha,
     registrar_resultado,
 )
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionEvaluation,
     MissionOperation,
 )
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.service import (
     NovaEvidencia,
     concluir_missao,
     criar_missao,
 )
-from focusquest.modules.progression.models import FONTE_BONUS, FONTE_CONCLUSAO, XpEntry
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from focusquest.modules.tutoring.provider import EventoDoProvedor, Ferramenta, Turno
-from focusquest.modules.tutoring.service import Tutoria
-from focusquest.modules.users.models import User
-from integration.provedor_falso import (
-    ChamadaDeFerramenta,
-    Roteiro,
-    ServidorGroqFalso,
-)
+from kairyaquest.modules.progression.models import FONTE_BONUS, FONTE_CONCLUSAO, XpEntry
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
+from kairyaquest.modules.tutoring.provider import EventoDoProvedor, Ferramenta, Turno
+from kairyaquest.modules.tutoring.service import Tutoria
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 AGORA = datetime(2026, 9, 25, 15, tzinfo=UTC)

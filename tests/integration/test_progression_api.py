@@ -14,10 +14,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_session
-from focusquest.main import app
-from focusquest.modules.progression.domain import PAINEL
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_session
+from kairyaquest.main import app
+from kairyaquest.modules.progression.domain import PAINEL
 
 # O instante que o relogio injetado devolve nos testes que o substituem --
 # igual ao de `test_missions_api.py`, mas redeclarado aqui: os dois arquivos

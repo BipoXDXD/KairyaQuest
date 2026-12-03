@@ -19,33 +19,33 @@ from httpx2 import Response
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine
-from focusquest.main import CodigoDeErro, app
-from focusquest.modules.missions.cycle_service import (
-    NovaDiaria,
-    NovaEspecial,
-    criar_plano,
-)
-from focusquest.modules.missions.domain import (
-    EstadoDaAvaliacao,
-    FalhaDaAvaliacao,
-    MissionType,
-    xp_da_missao,
-)
-from focusquest.modules.missions.evaluation_records import abrir_tentativa
-from focusquest.modules.missions.models import Mission, MissionEvaluation, WeeklyPlan
-from focusquest.modules.progression.domain import nivel_do_saldo
-from focusquest.modules.tutoring.dependencies import get_tutoria
-from focusquest.modules.tutoring.domain import CodigoDoStream
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ
-from focusquest.modules.tutoring.service import Tutoria
 from integration.conftest import TIMEOUT_DA_DEMORA, TIMEOUT_FOLGADO
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
     ServidorGroqFalso,
 )
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine
+from kairyaquest.main import CodigoDeErro, app
+from kairyaquest.modules.missions.cycle_service import (
+    NovaDiaria,
+    NovaEspecial,
+    criar_plano,
+)
+from kairyaquest.modules.missions.domain import (
+    EstadoDaAvaliacao,
+    FalhaDaAvaliacao,
+    MissionType,
+    xp_da_missao,
+)
+from kairyaquest.modules.missions.evaluation_records import abrir_tentativa
+from kairyaquest.modules.missions.models import Mission, MissionEvaluation, WeeklyPlan
+from kairyaquest.modules.progression.domain import nivel_do_saldo
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.domain import CodigoDoStream
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ
+from kairyaquest.modules.tutoring.service import Tutoria
 
 ESTUDANTE = 1
 SEGUNDA = date(2030, 1, 7)

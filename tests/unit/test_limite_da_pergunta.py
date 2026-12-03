@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from focusquest.modules.tutoring import schemas
-from focusquest.modules.tutoring.schemas import TAMANHO_MAXIMO_DA_PERGUNTA
+from kairyaquest.modules.tutoring import schemas
+from kairyaquest.modules.tutoring.schemas import TAMANHO_MAXIMO_DA_PERGUNTA
 
 RAIZ = Path(__file__).resolve().parents[2]
 ARQUIVO_DO_FRONT = RAIZ / "frontend/src/features/tutoring/questionLimit.ts"

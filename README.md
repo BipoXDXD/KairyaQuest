@@ -34,7 +34,7 @@ Deixe a estrutura o mais organizada possível: responsabilidades explícitas, de
 
 ```text
 KairyaQuest/
-  src/focusquest/
+  src/kairyaquest/
     main.py
     core/                   # configuração, conexão e infraestrutura comum
     modules/
@@ -127,9 +127,9 @@ Prepare um provedor configurável, com SDK oficial ou HTTPX. Sem credenciais, pr
 
 O provedor de produção é o **Groq Free** (`openai/gpt-oss-20b` no endpoint fixo
 `https://api.groq.com/openai/v1/chat/completions`, detalhes operacionais em
-[docs/GROQ.md](docs/GROQ.md)), com a chave `FOCUSQUEST_GROQ_API_KEY` somente no
+[docs/GROQ.md](docs/GROQ.md)), com a chave `KAIRYAQUEST_GROQ_API_KEY` somente no
 backend e **zero fallback pago**. O raciocínio é fixado em `reasoning_effort="low"`,
-e o teto diário configurável (`FOCUSQUEST_TUTOR_DAILY_TURN_LIMIT`, padrão `60` por
+e o teto diário configurável (`KAIRYAQUEST_TUTOR_DAILY_TURN_LIMIT`, padrão `60` por
 dia civil em `America/Sao_Paulo`) limita as chamadas por usuário. Sem chave,
 mostrar indisponibilidade.
 
@@ -184,7 +184,7 @@ Avalie cobranças ao abrir o aplicativo ou consultar o chat. Não anuncie notifi
 
 O recorte inicial pode ser local e de usuário único, explicitamente. Não improvise autenticação. Antes de contas reais, implemente autenticação e autorização por recurso, incluindo conversas e recompensas.
 
-**A API não autentica sozinha.** Toda rota atende o usuário único (`src/focusquest/core/usuario_unico.py`), e o dono não vem de token nem de cabeçalho. Por isso, quem alcança a porta 8000 da API lê e altera esses dados sem credencial. A senha de acesso fica no proxy do frontend (`auth_basic` em `docker/nginx.conf`), que descarta o `Authorization` ao encaminhar as requisições de `/api/*` e deve ser o único caminho até a API. Enquanto a autenticação por recurso não existir, a API não publica porta no host, não entra em rede pública nem em rede compartilhada com serviços de terceiros, e só fala com o proxy por uma rede interna.
+**A API não autentica sozinha.** Toda rota atende o usuário único (`src/kairyaquest/core/usuario_unico.py`), e o dono não vem de token nem de cabeçalho. Por isso, quem alcança a porta 8000 da API lê e altera esses dados sem credencial. A senha de acesso fica no proxy do frontend (`auth_basic` em `docker/nginx.conf`), que descarta o `Authorization` ao encaminhar as requisições de `/api/*` e deve ser o único caminho até a API. Enquanto a autenticação por recurso não existir, a API não publica porta no host, não entra em rede pública nem em rede compartilhada com serviços de terceiros, e só fala com o proxy por uma rede interna.
 
 **Mutações exigem JSON, inclusive sem corpo.** POST, PUT, PATCH e DELETE
 exigem `Content-Type: application/json` ou um subtipo `application/*+json`,
@@ -277,7 +277,7 @@ Registre o handoff de cada PR num arquivo próprio em `docs/handoff/` (regras em
 
 ## 14. Entrega verificável
 
-Entregue uma fatia pequena: API com liveness e readiness real do banco, migração útil, persistência testada, dashboard e chat ligados a um caso de uso. Com `FOCUSQUEST_GROQ_API_KEY` configurada (ver [docs/GROQ.md](docs/GROQ.md)), Kairya propõe missões avulsas, reagendamentos e planos semanais (`propose_plan`) e os executa após confirmação. Sem ela, teste o contrato e mostre indisponibilidade; não simule tutoria real com dados fixos.
+Entregue uma fatia pequena: API com liveness e readiness real do banco, migração útil, persistência testada, dashboard e chat ligados a um caso de uso. Com `KAIRYAQUEST_GROQ_API_KEY` configurada (ver [docs/GROQ.md](docs/GROQ.md)), Kairya propõe missões avulsas, reagendamentos e planos semanais (`propose_plan`) e os executa após confirmação. Sem ela, teste o contrato e mostre indisponibilidade; não simule tutoria real com dados fixos.
 
 Entregue Dockerfile, Compose e comandos de setup, diagnóstico, execução, migração, formatação, testes e cobertura. Documente arquitetura, operação do Groq Free ([docs/GROQ.md](docs/GROQ.md)), sistema visual e PyCharm. Mostre a estrutura final, o que foi reaproveitado no frontend e a justificativa das reorganizações. Confirme que não criou configurações ou dependências duplicadas.
 

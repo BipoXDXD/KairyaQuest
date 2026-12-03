@@ -43,9 +43,9 @@
   - `frontend/src/features/tutoring/PlanProposalCard.tsx` e `frontend/src/features/tutoring/PlanProposalCard.test.tsx` — cartão semanal consolidado e testes unitários completos.
   - `frontend/tests/e2e/kairya-campaigns.spec.ts` — E2E Playwright + axe-core (`propose_plan`, replanejamento, 5 atalhos, navegação pós-confirmação, persistência entre abas em desktop e mobile `390x844`).
 - **Modificar (Backend):**
-  - `src/focusquest/core/errors.py`, `src/focusquest/main.py`
-  - `src/focusquest/modules/missions/cycle_service.py`, `src/focusquest/modules/missions/cycle_schemas.py`, `src/focusquest/modules/missions/cycle_router.py`
-  - `src/focusquest/modules/tutoring/domain.py`, `src/focusquest/modules/tutoring/models.py`, `src/focusquest/modules/tutoring/tool_definitions.py`, `src/focusquest/modules/tutoring/groq_provider.py`, `src/focusquest/modules/tutoring/context.py`, `src/focusquest/modules/tutoring/service.py`, `src/focusquest/modules/tutoring/schemas.py`, `src/focusquest/modules/tutoring/router.py`, `src/focusquest/modules/tutoring/prompts/persona.pt-BR.md`, `src/focusquest/modules/tutoring/prompts/persona.en.md`
+  - `src/kairyaquest/core/errors.py`, `src/kairyaquest/main.py`
+  - `src/kairyaquest/modules/missions/cycle_service.py`, `src/kairyaquest/modules/missions/cycle_schemas.py`, `src/kairyaquest/modules/missions/cycle_router.py`
+  - `src/kairyaquest/modules/tutoring/domain.py`, `src/kairyaquest/modules/tutoring/models.py`, `src/kairyaquest/modules/tutoring/tool_definitions.py`, `src/kairyaquest/modules/tutoring/groq_provider.py`, `src/kairyaquest/modules/tutoring/context.py`, `src/kairyaquest/modules/tutoring/service.py`, `src/kairyaquest/modules/tutoring/schemas.py`, `src/kairyaquest/modules/tutoring/router.py`, `src/kairyaquest/modules/tutoring/prompts/persona.pt-BR.md`, `src/kairyaquest/modules/tutoring/prompts/persona.en.md`
   - Testes backend impactados: `test_cycle_service.py`, `test_cycle_api.py`, `test_plans_leitura_consultas.py`, `test_tutoring_context.py`, `test_tutoring_persona.py`, `test_prompts_concordancia.py`, `test_groq_provider.py`, `test_tutoring_domain.py`, `test_tutoring_service.py`, `test_tutoring_api.py`, `test_ordem_global_das_travas.py`.
 - **Modificar (Frontend & E2E & Docs):**
   - `frontend/src/features/campaigns/{types.ts, useCurrentPlan.ts, LanternTrail.tsx, index.ts}` + testes (`useCurrentPlan.test.tsx`, `LanternTrail.test.tsx`, `LanternTrail.createPlan.test.tsx`, `App.test.tsx` fixtures)
@@ -61,7 +61,7 @@
 
 **Files:**
 - Create: `alembic/versions/0012_propor_plano.py`, `tests/integration/test_propor_plano_migration.py`
-- Modify: `src/focusquest/modules/tutoring/domain.py:47-107`, `src/focusquest/modules/tutoring/models.py:109-147`
+- Modify: `src/kairyaquest/modules/tutoring/domain.py:47-107`, `src/kairyaquest/modules/tutoring/models.py:109-147`
 - Test: `tests/integration/test_migrations.py`, `tests/integration/test_paridade_geral_do_esquema.py`, `tests/integration/test_migracoes_offline.py`
 
 **Interfaces:**
@@ -100,7 +100,7 @@ Expected: PASS.
 ### Task 2: Domínio/Serviço do Ciclo e `CurrentPlanRead` com Sequência
 
 **Files:**
-- Modify: `src/focusquest/core/errors.py:110-130`, `src/focusquest/main.py:175-200`, `src/focusquest/modules/missions/cycle_service.py:100-376`, `src/focusquest/modules/missions/cycle_schemas.py:135-167`, `src/focusquest/modules/missions/cycle_router.py:58-67`
+- Modify: `src/kairyaquest/core/errors.py:110-130`, `src/kairyaquest/main.py:175-200`, `src/kairyaquest/modules/missions/cycle_service.py:100-376`, `src/kairyaquest/modules/missions/cycle_schemas.py:135-167`, `src/kairyaquest/modules/missions/cycle_router.py:58-67`
 - Test: `tests/integration/test_cycle_service.py`, `tests/integration/test_cycle_api.py`, `tests/integration/test_plans_leitura_consultas.py`, `tests/unit/test_fronteira_dos_modulos.py`
 
 **Interfaces:**
@@ -152,7 +152,7 @@ Expected: PASS.
 ### Task 3: Contexto Completo (`context.py`), Ferramenta `propose_plan` e Personas Bilíngues
 
 **Files:**
-- Modify: `src/focusquest/modules/tutoring/context.py`, `src/focusquest/modules/tutoring/tool_definitions.py`, `src/focusquest/modules/tutoring/groq_provider.py`, `src/focusquest/modules/tutoring/prompts/persona.pt-BR.md`, `src/focusquest/modules/tutoring/prompts/persona.en.md`
+- Modify: `src/kairyaquest/modules/tutoring/context.py`, `src/kairyaquest/modules/tutoring/tool_definitions.py`, `src/kairyaquest/modules/tutoring/groq_provider.py`, `src/kairyaquest/modules/tutoring/prompts/persona.pt-BR.md`, `src/kairyaquest/modules/tutoring/prompts/persona.en.md`
 - Test: `tests/unit/test_tutoring_context.py`, `tests/unit/test_tutoring_persona.py`, `tests/unit/test_prompts_concordancia.py`, `tests/unit/test_groq_provider.py`
 
 **Interfaces:**
@@ -195,7 +195,7 @@ Expected: PASS.
 ### Task 4: Snapshot Fiel, Confirmação Segura (`service.py`) e `ConfirmRead` Aditivo (`schemas.py`, `router.py`)
 
 **Files:**
-- Modify: `src/focusquest/modules/tutoring/schemas.py:108-150`, `src/focusquest/modules/tutoring/service.py:166-289,580-687,950-1063`, `src/focusquest/modules/tutoring/router.py:13-60,144-185`
+- Modify: `src/kairyaquest/modules/tutoring/schemas.py:108-150`, `src/kairyaquest/modules/tutoring/service.py:166-289,580-687,950-1063`, `src/kairyaquest/modules/tutoring/router.py:13-60,144-185`
 - Create: `tests/integration/test_tutoring_plan_proposal.py`
 - Modify: `tests/integration/test_tutoring_service.py`, `tests/integration/test_tutoring_api.py`, `tests/integration/test_ordem_global_das_travas.py`
 

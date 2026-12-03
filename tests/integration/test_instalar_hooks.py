@@ -8,7 +8,7 @@ A correcao e um venv dedicado ao lado do repositorio comum
 um verificador que reprova hook apontando para dentro de um worktree.
 
 Os testes executam os scripts DE VERDADE, num repositorio git temporario (copias
-dos scripts em `<tmp>/FocusQuest/scripts/`): nunca encostam no `.git` real nem
+dos scripts em `<tmp>/KairyaQuest/scripts/`): nunca encostam no `.git` real nem
 nos hooks reais. Dois pontos de realismo:
 
 - o `uv` do PATH e falso (sem rede, sem `uv sync`): ele registra os argumentos e,
@@ -73,7 +73,7 @@ esac
 class Repositorio:
     """O principal temporario, o `uv` falso e o jeito de rodar os scripts."""
 
-    def __init__(self, tmp_path: Path, nome_do_principal: str = "FocusQuest") -> None:
+    def __init__(self, tmp_path: Path, nome_do_principal: str = "KairyaQuest") -> None:
         self.base = tmp_path
         self.principal = tmp_path / nome_do_principal
         self.registro_do_uv = tmp_path / "uv-chamado"
@@ -85,7 +85,7 @@ class Repositorio:
         self.ambiente = {
             chave: valor
             for chave, valor in os.environ.items()
-            if not chave.startswith(("FOCUSQUEST_", "GIT_", "FAKE_UV_", "VIRTUAL_ENV"))
+            if not chave.startswith(("KAIRYAQUEST_", "GIT_", "FAKE_UV_", "VIRTUAL_ENV"))
         } | {
             "PATH": f"{self.bin_falso}{os.pathsep}{os.environ['PATH']}",
             "FAKE_UV_REGISTRO": str(self.registro_do_uv),

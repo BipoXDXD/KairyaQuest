@@ -7,7 +7,7 @@ usa hoje. Sem banco: a expressao do CHECK e lida do proprio arquivo.
 import re
 from pathlib import Path
 
-from focusquest.core.idioma import Idioma
+from kairyaquest.core.idioma import Idioma
 
 RAIZ = Path(__file__).resolve().parents[2]
 MIGRACAO = RAIZ / "alembic" / "versions" / "0009_user_locale.py"
