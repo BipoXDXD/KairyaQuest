@@ -18,17 +18,17 @@ from sqlalchemy import event
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from focusquest.core.usuario_unico import USUARIO_UNICO
-from focusquest.modules.missions.domain import (
+from kairyaquest.core.usuario_unico import USUARIO_UNICO
+from kairyaquest.modules.missions.domain import (
     EstadoDaAvaliacao,
     FalhaDaAvaliacao,
     MotivoDoReagendamento,
     OrigemDoReagendamento,
 )
-from focusquest.modules.missions.models import MissionEvaluation
-from focusquest.modules.missions.router import listar
-from focusquest.modules.missions.schemas import MissionListQuery
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.models import MissionEvaluation
+from kairyaquest.modules.missions.router import listar
+from kairyaquest.modules.missions.schemas import MissionListQuery
+from kairyaquest.modules.missions.service import (
     NovaEvidencia,
     concluir_missao,
     criar_missao,

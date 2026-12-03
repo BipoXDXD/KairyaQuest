@@ -25,49 +25,7 @@ from sqlalchemy import Engine, delete, func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-import focusquest.modules.evaluation.service as servico_da_avaliacao
-from focusquest.core.errors import (
-    AvaliacaoEmAndamentoError,
-    MissaoNaoEncontradaError,
-    SemEvidenciaError,
-)
-from focusquest.modules.evaluation.errors import AvaliacaoFalhouError
-from focusquest.modules.evaluation.service import (
-    ResultadoDaAvaliacao,
-    _reconstruir,
-    avaliar_missao,
-)
-from focusquest.modules.missions.domain import (
-    EstadoDaAvaliacao,
-    FalhaDaAvaliacao,
-    MissionType,
-    Veredito,
-    xp_da_missao,
-)
-from focusquest.modules.missions.evaluation_records import abrir_tentativa
-from focusquest.modules.missions.models import Mission, MissionEvaluation
-from focusquest.modules.missions.service import (
-    NovaEvidencia,
-    concluir_missao,
-    criar_missao,
-)
-from focusquest.modules.progression.domain import nivel_do_saldo
-from focusquest.modules.progression.models import FONTE_BONUS, UserAchievement, XpEntry
-from focusquest.modules.progression.service import (
-    ler_progresso,
-    recompensa_do_bonus,
-    registrar_bonus,
-)
-from focusquest.modules.tutoring import leitura
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from focusquest.modules.tutoring.leitura import Espera, LeitoresVivos
-from focusquest.modules.tutoring.provider import (
-    EventoDoProvedor,
-    Ferramenta,
-    Provedor,
-    Turno,
-)
-from focusquest.modules.tutoring.service import FOLGA_DO_ORFAO, Tutoria
+import kairyaquest.modules.evaluation.service as servico_da_avaliacao
 from integration.conftest import TIMEOUT_DA_DEMORA, TIMEOUT_FOLGADO
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
@@ -75,6 +33,48 @@ from integration.provedor_falso import (
     ServidorGroqFalso,
     Texto,
 )
+from kairyaquest.core.errors import (
+    AvaliacaoEmAndamentoError,
+    MissaoNaoEncontradaError,
+    SemEvidenciaError,
+)
+from kairyaquest.modules.evaluation.errors import AvaliacaoFalhouError
+from kairyaquest.modules.evaluation.service import (
+    ResultadoDaAvaliacao,
+    _reconstruir,
+    avaliar_missao,
+)
+from kairyaquest.modules.missions.domain import (
+    EstadoDaAvaliacao,
+    FalhaDaAvaliacao,
+    MissionType,
+    Veredito,
+    xp_da_missao,
+)
+from kairyaquest.modules.missions.evaluation_records import abrir_tentativa
+from kairyaquest.modules.missions.models import Mission, MissionEvaluation
+from kairyaquest.modules.missions.service import (
+    NovaEvidencia,
+    concluir_missao,
+    criar_missao,
+)
+from kairyaquest.modules.progression.domain import nivel_do_saldo
+from kairyaquest.modules.progression.models import FONTE_BONUS, UserAchievement, XpEntry
+from kairyaquest.modules.progression.service import (
+    ler_progresso,
+    recompensa_do_bonus,
+    registrar_bonus,
+)
+from kairyaquest.modules.tutoring import leitura
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
+from kairyaquest.modules.tutoring.leitura import Espera, LeitoresVivos
+from kairyaquest.modules.tutoring.provider import (
+    EventoDoProvedor,
+    Ferramenta,
+    Provedor,
+    Turno,
+)
+from kairyaquest.modules.tutoring.service import FOLGA_DO_ORFAO, Tutoria
 
 ESTUDANTE = 1
 AGORA = datetime(2026, 9, 24, 15, tzinfo=UTC)

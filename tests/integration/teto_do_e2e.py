@@ -16,7 +16,7 @@ pergunta (`ck_tutor_messages_forma` exige `client_message_id` nulo na
 resposta); a resposta cai pelo `ON DELETE CASCADE` de `reply_to_id`.
 
 Mora em tests/, como o `falso_do_e2e`: nenhum caminho da aplicacao escreve
-mensagem sem passar pelo provedor. O banco vem de `FOCUSQUEST_DATABASE_URL`,
+mensagem sem passar pelo provedor. O banco vem de `KAIRYAQUEST_DATABASE_URL`,
 que so o `scripts/e2e-env.sh` aponta para o de teste; a guarda de
 `banco_de_teste` recusa qualquer outro alvo antes de escrever.
 """
@@ -27,14 +27,14 @@ from datetime import datetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import system_now
-from focusquest.core.config import Settings
-from focusquest.core.database import create_engine_from_url
-from focusquest.core.usuario_unico import USUARIO_UNICO
-from focusquest.modules.tutoring.domain import Papel, StatusDaMensagem
-from focusquest.modules.tutoring.models import TutorMessage
-from focusquest.modules.tutoring.service import turnos_de_hoje
 from integration.banco_de_teste import exigir_banco_de_teste
+from kairyaquest.core.clock import system_now
+from kairyaquest.core.config import Settings
+from kairyaquest.core.database import create_engine_from_url
+from kairyaquest.core.usuario_unico import USUARIO_UNICO
+from kairyaquest.modules.tutoring.domain import Papel, StatusDaMensagem
+from kairyaquest.modules.tutoring.models import TutorMessage
+from kairyaquest.modules.tutoring.service import turnos_de_hoje
 
 PREFIXO = "e2e-teto-"
 _DO_PREFIXO = TutorMessage.client_message_id.like(f"{PREFIXO}%")

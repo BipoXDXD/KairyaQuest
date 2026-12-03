@@ -10,10 +10,10 @@ contrato JSON. Sem banco: o `TypeDecorator` e chamado direto.
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from focusquest.modules.missions.domain import OrigemDoReagendamento
-from focusquest.modules.missions.models import OrigemDoReagendamentoText
-from focusquest.modules.progression.domain import Codigo
-from focusquest.modules.progression.models import CodigoText
+from kairyaquest.modules.missions.domain import OrigemDoReagendamento
+from kairyaquest.modules.missions.models import OrigemDoReagendamentoText
+from kairyaquest.modules.progression.domain import Codigo
+from kairyaquest.modules.progression.models import CodigoText
 
 # O `__init__` do dialeto nao tem anotacao de tipo no SQLAlchemy, e o mypy
 # estrito recusa a chamada; o `TypeDecorator` so exige o argumento.

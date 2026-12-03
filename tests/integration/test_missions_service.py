@@ -13,25 +13,25 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.core.errors import (
+from kairyaquest.core.errors import (
     MissaoNaoEncontradaError,
     NaoPertenceAoUsuarioError,
     OperacaoReutilizadaError,
 )
-from focusquest.modules.missions.domain import MissionState, TransicaoIlegalError
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.domain import MissionState, TransicaoIlegalError
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionEvidence,
     MissionOperation,
 )
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.service import (
     NovaEvidencia,
     concluir_missao,
     criar_missao,
     listar_missoes,
 )
-from focusquest.modules.progression.models import FONTE_CONCLUSAO, XpEntry
-from focusquest.modules.users.models import User
+from kairyaquest.modules.progression.models import FONTE_CONCLUSAO, XpEntry
+from kairyaquest.modules.users.models import User
 
 # O usuario unico semeado pela migracao (README s8).
 ESTUDANTE = 1

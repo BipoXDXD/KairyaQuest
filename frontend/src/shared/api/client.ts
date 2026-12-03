@@ -526,7 +526,7 @@ export interface StreamEvent {
 
 /**
  * O separador de quadros do SSE que o backend escreve
- * (`src/focusquest/modules/tutoring/sse.py`).
+ * (`src/kairyaquest/modules/tutoring/sse.py`).
  */
 const FRAME_SEPARATOR = '\n\n'
 

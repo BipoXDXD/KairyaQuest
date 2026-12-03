@@ -9,10 +9,10 @@ from typing import Any
 import httpx2
 import pytest
 
-from focusquest.core.idioma import Idioma
-from focusquest.modules.tutoring import groq_provider, leitura
-from focusquest.modules.tutoring.domain import TipoDeAcao
-from focusquest.modules.tutoring.groq_provider import (
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.tutoring import groq_provider, leitura
+from kairyaquest.modules.tutoring.domain import TipoDeAcao
+from kairyaquest.modules.tutoring.groq_provider import (
     CONEXAO_SEGUNDOS,
     ESCRITA_SEGUNDOS,
     FILA_DO_POOL_SEGUNDOS,
@@ -21,9 +21,9 @@ from focusquest.modules.tutoring.groq_provider import (
     TENTATIVAS,
     ProvedorGroq,
 )
-from focusquest.modules.tutoring.leitura import Espera, LeitoresVivos
-from focusquest.modules.tutoring.persona import persona_do_idioma
-from focusquest.modules.tutoring.provider import (
+from kairyaquest.modules.tutoring.leitura import Espera, LeitoresVivos
+from kairyaquest.modules.tutoring.persona import persona_do_idioma
+from kairyaquest.modules.tutoring.provider import (
     Delta,
     Ferramenta,
     Fim,

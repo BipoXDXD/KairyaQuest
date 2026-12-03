@@ -5,16 +5,6 @@ import json
 import httpx
 import pytest
 
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from focusquest.modules.tutoring.provider import (
-    Delta,
-    Fim,
-    MensagemDoTurno,
-    Parada,
-    Proposta,
-    ProvedorIndisponivelError,
-    Turno,
-)
 from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
     MODELO_DO_FALSO,
@@ -24,6 +14,16 @@ from integration.provedor_falso import (
     ServidorGroqFalso,
     Texto,
     eventos_do_roteiro,
+)
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
+from kairyaquest.modules.tutoring.provider import (
+    Delta,
+    Fim,
+    MensagemDoTurno,
+    Parada,
+    Proposta,
+    ProvedorIndisponivelError,
+    Turno,
 )
 
 ENTRADA = {"instructions": "Ler o capitulo 3", "difficulty": 2}

@@ -14,18 +14,18 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_session
-from focusquest.main import CodigoDeErro, app
-from focusquest.modules.tutoring import router as tutoring_router
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_session
+from kairyaquest.main import CodigoDeErro, app
+from kairyaquest.modules.tutoring import router as tutoring_router
+from kairyaquest.modules.tutoring.domain import (
     ESTIMATIVA_FORA_DO_LIMITE,
     PRAZO_FORA_DO_LIMITE,
     EstadoDaAcao,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction
-from focusquest.modules.tutoring.service import ForaDoLimite
+from kairyaquest.modules.tutoring.models import TutorAction
+from kairyaquest.modules.tutoring.service import ForaDoLimite
 
 AGORA = datetime(2026, 11, 10, 15, 0, tzinfo=UTC)
 

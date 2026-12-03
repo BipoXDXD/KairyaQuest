@@ -17,7 +17,7 @@
  * 8100/5273 (E2E) nem 55432 (PostgreSQL); e nao e 8101, o "proximo numero" que
  * alguem escolheria por reflexo para outro servidor.
  *
- * **Deslocamento por worktree (pendencia 19).** `FOCUSQUEST_E2E_PORT_OFFSET`
+ * **Deslocamento por worktree (pendencia 19).** `KAIRYAQUEST_E2E_PORT_OFFSET`
  * soma o mesmo inteiro a todas as portas, para dois gates rodarem ao mesmo tempo
  * em worktrees diferentes. Sem a variavel, ou com ela vazia, o deslocamento e
  * zero e as portas sao as de sempre.
@@ -68,7 +68,7 @@ export function lerDeslocamento(valor: string | undefined): number {
   }
   if (!/^\d+$/.test(valor) || Number(valor) > DESLOCAMENTO_MAXIMO) {
     throw new Error(
-      `FOCUSQUEST_E2E_PORT_OFFSET=${JSON.stringify(valor)} invalido: esperado um ` +
+      `KAIRYAQUEST_E2E_PORT_OFFSET=${JSON.stringify(valor)} invalido: esperado um ` +
         `inteiro de 0 a ${String(DESLOCAMENTO_MAXIMO)} (o deslocamento das portas do ` +
         'E2E; ver docs/QUALITY.md secao 4)',
     )
@@ -92,7 +92,7 @@ export function enderecos(deslocamento: number): {
   }
 }
 
-const ENDERECOS = enderecos(lerDeslocamento(process.env.FOCUSQUEST_E2E_PORT_OFFSET))
+const ENDERECOS = enderecos(lerDeslocamento(process.env.KAIRYAQUEST_E2E_PORT_OFFSET))
 
 /** A API dedicada do E2E, apontada para o banco de teste por scripts/e2e-env.sh. */
 export const API_URL = ENDERECOS.api

@@ -20,21 +20,21 @@ from sqlalchemy import CheckConstraint, Connection, Engine, Table, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.core.database import get_session
-from focusquest.main import app
-from focusquest.modules.missions.domain import OrigemDoReagendamento
-from focusquest.modules.missions.models import (
+from kairyaquest.core.database import get_session
+from kairyaquest.main import app
+from kairyaquest.modules.missions.domain import OrigemDoReagendamento
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionReschedule,
 )
-from focusquest.modules.missions.service import criar_missao
-from focusquest.modules.progression.domain import Codigo
-from focusquest.modules.progression.models import UserAchievement
-from focusquest.modules.progression.service import (
+from kairyaquest.modules.missions.service import criar_missao
+from kairyaquest.modules.progression.domain import Codigo
+from kairyaquest.modules.progression.models import UserAchievement
+from kairyaquest.modules.progression.service import (
     ler_progresso,
     recompensa_da_missao,
 )
-from focusquest.modules.users.models import User
+from kairyaquest.modules.users.models import User
 
 from .conftest import alembic_config
 

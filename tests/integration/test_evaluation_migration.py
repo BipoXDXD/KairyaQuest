@@ -15,8 +15,8 @@ from sqlalchemy import Connection, Engine, delete, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.modules.missions.models import Mission
-from focusquest.modules.missions.service import concluir_missao, criar_missao
+from kairyaquest.modules.missions.models import Mission
+from kairyaquest.modules.missions.service import concluir_missao, criar_missao
 
 from .conftest import alembic_config
 

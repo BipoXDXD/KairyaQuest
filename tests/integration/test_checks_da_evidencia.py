@@ -11,7 +11,7 @@ import re
 import pytest
 from sqlalchemy import Engine, text
 
-from focusquest.modules.missions.schemas import (
+from kairyaquest.modules.missions.schemas import (
     TAMANHO_MAXIMO_DA_EVIDENCIA,
     TAMANHO_MAXIMO_DO_LINK,
 )

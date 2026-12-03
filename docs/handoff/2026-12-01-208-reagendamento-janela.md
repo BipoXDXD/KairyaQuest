@@ -6,7 +6,7 @@ Fechar o item 314 da pendência #208: depois de horas com o formulário aberto,
 um prazo aceito pelo teto atual do servidor continua bloqueado pelo teto da
 abertura. Base: `7ac2e3417830914b099331cffe65c80912f2f3b9`.
 
-O contrato dono continua em `src/focusquest/modules/missions/service.py`,
+O contrato dono continua em `src/kairyaquest/modules/missions/service.py`,
 `validar_prazo_da_avulsa` e `reagendar_missao`: `(agora, agora + 365 dias]`;
 o passado mantém a recusa `prazo_expirado`. A pendência 26 em `docs/HANDOFF.md`
 registra a decisão de negócio já adotada.

@@ -157,7 +157,7 @@ abra a fonte de verdade, ela decide, e corrija os dois.
   tempo no mesmo worktree** — os dois usam o banco de teste dele, e a suíte
   pytest faz `DROP SCHEMA` nele. **Entre worktrees, podem**, desde que cada
   um tenha banco de teste (nome próprio terminado em `_test`) e
-  `FOCUSQUEST_E2E_PORT_OFFSET` próprios — `scripts/novo-worktree.sh <nome>`
+  `KAIRYAQUEST_E2E_PORT_OFFSET` próprios — `scripts/novo-worktree.sh <nome>`
   cria o worktree já assim; o pre-push isola o próprio gate sozinho
   (`docs/QUALITY.md` §4 e §6).
   **Fonte de verdade:** o `Makefile`. Até o alvo existir, a fonte era o

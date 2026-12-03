@@ -14,12 +14,12 @@ from sqlalchemy import Engine, delete, inspect, make_url, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.core import database
-from focusquest.core.config import Settings
-from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
-from focusquest.core.database import create_engine_from_url
-from focusquest.modules.missions.domain import MissionState, MissionType
-from focusquest.modules.missions.models import Mission, WeeklyPlan
+from kairyaquest.core import database
+from kairyaquest.core.config import Settings
+from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+from kairyaquest.core.database import create_engine_from_url
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import Mission, WeeklyPlan
 
 from .banco_de_teste import exigir_banco_de_teste
 from .conftest import ALEMBIC_INI, alembic_config
@@ -36,12 +36,12 @@ def test_alembic_le_so_a_url_do_modo_escolhido(
     modo: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("FOCUSQUEST_DATABASE_URL", raising=False)
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     sufixo = "TEST_DATABASE_URL" if modo == "true" else "DATABASE_URL"
-    nome = "focusquest_test" if modo == "true" else "focusquest"
+    nome = "kairyaquest_test" if modo == "true" else "kairyaquest"
     monkeypatch.setenv(
-        f"FOCUSQUEST_{sufixo}", f"postgresql+psycopg://127.0.0.1:9/{nome}"
+        f"KAIRYAQUEST_{sufixo}", f"postgresql+psycopg://127.0.0.1:9/{nome}"
     )
 
     saida = StringIO()
@@ -59,7 +59,7 @@ def test_alembic_recusa_seletor_de_modo_desconhecido_antes_da_engine(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(
-        "FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://127.0.0.1:9/fixture"
+        "KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://127.0.0.1:9/fixture"
     )
     config = Config(ALEMBIC_INI, cmd_opts=Namespace(x=["test=desconhecido"]))
 
@@ -75,7 +75,7 @@ def test_alembic_recusa_seletor_de_modo_desconhecido_antes_da_engine(
     ("nome", "erro", "mensagem"),
     [
         (None, ValidationError, "test_database_url"),
-        ("focusquest", RuntimeError, "termine em '_test'"),
+        ("kairyaquest", RuntimeError, "termine em '_test'"),
         ("x" * 60 + "_test", RuntimeError, "63 bytes"),
     ],
 )
@@ -88,12 +88,12 @@ def test_alembic_em_modo_teste_recusa_alvo_incompleto_ou_inseguro(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(
-        "FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://127.0.0.1:9/dev"
+        "KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://127.0.0.1:9/dev"
     )
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     if nome is not None:
         monkeypatch.setenv(
-            "FOCUSQUEST_TEST_DATABASE_URL", f"postgresql+psycopg://127.0.0.1:9/{nome}"
+            "KAIRYAQUEST_TEST_DATABASE_URL", f"postgresql+psycopg://127.0.0.1:9/{nome}"
         )
 
     with pytest.raises(erro, match=mensagem):
@@ -129,10 +129,10 @@ def test_alembic_cria_a_engine_pela_fabrica_da_aplicacao(
 
     O Alembic reexecuta `env.py` do zero a cada comando (`load_module_py`
     da o modulo do `env.py` a `exec_module` num objeto novo, nunca por
-    `sys.modules`), entao o `from focusquest.core.database import
+    `sys.modules`), entao o `from kairyaquest.core.database import
     create_engine_from_url` do `env.py` busca, a cada execucao, o atributo
-    ATUAL de `focusquest.core.database` -- e e por isso que o monkeypatch no
-    MODULO `focusquest.core.database`, e nao numa copia importada aqui, e
+    ATUAL de `kairyaquest.core.database` -- e e por isso que o monkeypatch no
+    MODULO `kairyaquest.core.database`, e nao numa copia importada aqui, e
     suficiente para o espiao ser visto pelo `env.py`.
 
     `command.current` basta: ele passa pelo `run_migrations_online` do
@@ -146,7 +146,7 @@ def test_alembic_cria_a_engine_pela_fabrica_da_aplicacao(
         chamadas.append(url)
         return original(url, poolclass=poolclass)  # type: ignore[arg-type]
 
-    monkeypatch.setattr("focusquest.core.database.create_engine_from_url", espiao)
+    monkeypatch.setattr("kairyaquest.core.database.create_engine_from_url", espiao)
 
     command.current(alembic_config())
 
@@ -228,7 +228,7 @@ def test_guarda_recusa_servidor_diferente_do_configurado(
     # A recusa precisa dizer QUAL alvo foi recusado -- inclusive a porta, que
     # e o que difere aqui -- e nao pode vazar a senha no traceback.
     assert ":5432/qualquer_test" in mensagem
-    assert "focusquest_local" not in mensagem
+    assert "kairyaquest_local" not in mensagem
 
 
 def test_guarda_recusa_o_banco_de_desenvolvimento(
@@ -256,14 +256,14 @@ def test_guarda_recusa_configuracao_de_teste_apontada_para_o_banco_errado(
 ) -> None:
     """Condicao 2: a camada que sobrevive a uma configuracao errada.
 
-    Aqui a propria FOCUSQUEST_TEST_DATABASE_URL aponta para o banco de
+    Aqui a propria KAIRYAQUEST_TEST_DATABASE_URL aponta para o banco de
     desenvolvimento. A condicao 1 APROVA -- a URL bate com a configuracao,
     porque quem esta errado e a configuracao. E a convencao de nome, conferida
     sem consultar Settings, que pega o caso. Este teste e a razao de as duas
     condicoes serem independentes em vez de uma so.
     """
     monkeypatch.setenv(
-        "FOCUSQUEST_TEST_DATABASE_URL",
+        "KAIRYAQUEST_TEST_DATABASE_URL",
         engine_de_desenvolvimento.url.render_as_string(hide_password=False),
     )
 
@@ -272,7 +272,7 @@ def test_guarda_recusa_configuracao_de_teste_apontada_para_o_banco_errado(
 
     mensagem = str(excecao.value)
     assert "termine em '_test'" in mensagem
-    assert "FOCUSQUEST_TEST_DATABASE_URL" in mensagem
+    assert "KAIRYAQUEST_TEST_DATABASE_URL" in mensagem
 
 
 def test_guarda_permite_o_banco_de_teste_configurado(engine: Engine) -> None:

@@ -26,11 +26,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, delete, text
 from sqlalchemy.orm import Session
 
-from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
-from focusquest.core.database import create_engine_from_url, get_engine
-from focusquest.main import app
-from focusquest.modules.missions.domain import MissionState, MissionType
-from focusquest.modules.missions.models import Mission
+from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+from kairyaquest.core.database import create_engine_from_url, get_engine
+from kairyaquest.main import app
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import Mission
 
 LESTE = "Asia/Tokyo"
 OESTE = "America/Sao_Paulo"

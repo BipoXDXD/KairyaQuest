@@ -6,7 +6,7 @@ comparacao, sem duplicar testes de INSERT/DELETE ou criar tabela espelho.
 
 from sqlalchemy import Engine, UniqueConstraint, inspect
 
-from focusquest.modules.progression.models import XpEntry
+from kairyaquest.modules.progression.models import XpEntry
 
 TABELA = "xp_entries"
 INDICE = "ix_xp_entries_user_id_id"

@@ -10,9 +10,9 @@ from sqlalchemy import Engine, delete, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.modules.missions.models import WeeklyPlan
-from focusquest.modules.tutoring.domain import EstadoDaAcao, TipoDeAcao
-from focusquest.modules.tutoring.models import TutorAction
+from kairyaquest.modules.missions.models import WeeklyPlan
+from kairyaquest.modules.tutoring.domain import EstadoDaAcao, TipoDeAcao
+from kairyaquest.modules.tutoring.models import TutorAction
 
 from .conftest import alembic_config
 

@@ -1,7 +1,7 @@
 """O helper que gasta o teto diario da tutoria para o E2E
 (`integration.teto_do_e2e`).
 
-O modulo fica fora do denominador de cobertura (`source = ["src/focusquest"]`);
+O modulo fica fora do denominador de cobertura (`source = ["src/kairyaquest"]`);
 estes testes sao o que o prova. Um dia proprio, longe do `AGORA` dos outros
 modulos, para a contagem nao somar mensagens que outro teste deixou.
 """
@@ -13,12 +13,12 @@ import pytest
 from sqlalchemy import func, make_url, select
 from sqlalchemy.orm import Session
 
-from focusquest.core.config import Settings
-from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
-from focusquest.modules.tutoring.domain import Papel, StatusDaMensagem
-from focusquest.modules.tutoring.models import TutorMessage
-from focusquest.modules.tutoring.service import turnos_de_hoje
 from integration.teto_do_e2e import apagar, main, semear
+from kairyaquest.core.config import Settings
+from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+from kairyaquest.modules.tutoring.domain import Papel, StatusDaMensagem
+from kairyaquest.modules.tutoring.models import TutorMessage
+from kairyaquest.modules.tutoring.service import turnos_de_hoje
 
 ESTUDANTE = 1
 AGORA = datetime(2026, 5, 18, 15, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
@@ -161,10 +161,10 @@ def test_o_comando_recusa_um_banco_que_nao_e_o_de_teste(
     # `database_url`, para nao depender do que o ambiente aponta como dev.
     fora_do_teste = (
         make_url(configuracao_de_teste.test_database_url)
-        .set(database="focusquest_nao_e_teste")
+        .set(database="kairyaquest_nao_e_teste")
         .render_as_string(hide_password=False)
     )
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", fora_do_teste)
+    monkeypatch.setenv("KAIRYAQUEST_DATABASE_URL", fora_do_teste)
 
     with pytest.raises(SystemExit, match="banco de teste"):
         main(["apagar"])

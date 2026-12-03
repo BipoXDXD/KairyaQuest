@@ -36,22 +36,22 @@ from sqlalchemy import Engine, delete, func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import system_now
-from focusquest.core.errors import OperacaoReutilizadaError
-from focusquest.modules.missions.cycle_service import ler_missao
-from focusquest.modules.missions.domain import (
+from kairyaquest.core.clock import system_now
+from kairyaquest.core.errors import OperacaoReutilizadaError
+from kairyaquest.modules.missions.cycle_service import ler_missao
+from kairyaquest.modules.missions.domain import (
     MissionState,
     MotivoDoReagendamento,
     OrigemDoReagendamento,
     TransicaoIlegalError,
 )
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionOperation,
     MissionReschedule,
 )
-from focusquest.modules.missions.schemas import MissionRead
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.schemas import MissionRead
+from kairyaquest.modules.missions.service import (
     concluir_missao,
     criar_missao,
     iniciar_missao,

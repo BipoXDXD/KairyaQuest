@@ -16,31 +16,31 @@ from sqlalchemy import Connection, Engine, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
 )
-from focusquest.modules.missions.domain import MissionState, MissionType
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import (
     Mission,
     WeeklyPlan,
 )
-from focusquest.modules.missions.service import concluir_missao, criar_missao
-from focusquest.modules.progression.domain import Codigo
-from focusquest.modules.progression.models import (
+from kairyaquest.modules.missions.service import concluir_missao, criar_missao
+from kairyaquest.modules.progression.domain import Codigo
+from kairyaquest.modules.progression.models import (
     FONTE_CONCLUSAO,
     UserAchievement,
     XpEntry,
 )
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.tutoring.domain import (
     EstadoDaAcao,
     Papel,
     StatusDaMensagem,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.users.models import User
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.users.models import User
 
 from .conftest import alembic_config
 

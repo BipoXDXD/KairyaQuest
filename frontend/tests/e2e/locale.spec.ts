@@ -29,7 +29,7 @@ const EXECUCAO = randomUUID().slice(0, 8)
 
 /** A linha inteira do `## 1.` da persona: as duas tem `## 1.`, so a linha distingue o idioma. */
 function cabecalhoDaPersona(idioma: 'pt-BR' | 'en'): string {
-  const caminho = join(REPO_ROOT, `src/focusquest/modules/tutoring/prompts/persona.${idioma}.md`)
+  const caminho = join(REPO_ROOT, `src/kairyaquest/modules/tutoring/prompts/persona.${idioma}.md`)
   const linha = readFileSync(caminho, 'utf8')
     .split('\n')
     .find((l) => l.startsWith('## 1.'))

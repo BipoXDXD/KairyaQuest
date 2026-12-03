@@ -18,8 +18,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from focusquest.modules.missions.models import MissionEvidence
-from focusquest.modules.missions.service import NovaEvidencia, _mesma_evidencia
+from kairyaquest.modules.missions.models import MissionEvidence
+from kairyaquest.modules.missions.service import NovaEvidencia, _mesma_evidencia
 
 # O instante da gravacao nao participa da comparacao: o reenvio chega depois.
 GRAVADA_EM = datetime(2026, 9, 18, 15, 0, tzinfo=UTC)

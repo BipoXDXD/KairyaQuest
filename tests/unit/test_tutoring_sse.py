@@ -13,7 +13,7 @@ from collections.abc import Generator
 
 import anyio
 
-from focusquest.modules.tutoring.sse import evento_sse, fechando_ao_cancelar
+from kairyaquest.modules.tutoring.sse import evento_sse, fechando_ao_cancelar
 
 
 def _gerador(registro: list[str]) -> Generator[str]:

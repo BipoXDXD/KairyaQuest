@@ -12,9 +12,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from focusquest.core.idioma import Idioma
-from focusquest.core.prompts import PromptInvalidoError, carregar_prompts
-from focusquest.main import app
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.core.prompts import PromptInvalidoError, carregar_prompts
+from kairyaquest.main import app
 
 
 def _escrever_todos(diretorio: Path, prefixo: str) -> None:
@@ -56,7 +56,7 @@ def test_prompt_invalido_derruba_a_partida_do_app(
     def _invalido() -> None:
         raise PromptInvalidoError("prompt vazio: x.md")
 
-    monkeypatch.setattr(f"focusquest.main.{carregador}", _invalido)
+    monkeypatch.setattr(f"kairyaquest.main.{carregador}", _invalido)
 
     cliente = TestClient(app)
 

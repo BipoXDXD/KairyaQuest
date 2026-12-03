@@ -30,14 +30,14 @@ import anyio
 import anyio.to_thread
 import pytest
 
-from focusquest.modules.tutoring import leitura
-from focusquest.modules.tutoring.leitura import (
+from kairyaquest.modules.tutoring import leitura
+from kairyaquest.modules.tutoring.leitura import (
     TETO_DE_LEITORES_VIVOS,
     Espera,
     LeitoresVivos,
     ler_com_prazo,
 )
-from focusquest.modules.tutoring.provider import (
+from kairyaquest.modules.tutoring.provider import (
     ProvedorIndisponivelError,
     TempoEsgotadoError,
 )

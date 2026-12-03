@@ -6,12 +6,20 @@ from typing import Any
 
 import pytest
 
-from focusquest.modules.tutoring.groq_provider import (
+from integration.provedor_falso import (
+    APOS_O_PRIMEIRO_PEDACO,
+    ChamadaDeFerramenta,
+    MotivoDeParada,
+    Roteiro,
+    ServidorGroqFalso,
+    Texto,
+)
+from kairyaquest.modules.tutoring.groq_provider import (
     MODELO_GROQ,
     TENTATIVAS,
     ProvedorGroq,
 )
-from focusquest.modules.tutoring.provider import (
+from kairyaquest.modules.tutoring.provider import (
     Delta,
     EventoDoProvedor,
     Ferramenta,
@@ -22,14 +30,6 @@ from focusquest.modules.tutoring.provider import (
     ProvedorIndisponivelError,
     TempoEsgotadoError,
     Turno,
-)
-from integration.provedor_falso import (
-    APOS_O_PRIMEIRO_PEDACO,
-    ChamadaDeFerramenta,
-    MotivoDeParada,
-    Roteiro,
-    ServidorGroqFalso,
-    Texto,
 )
 
 TURNO = Turno(
@@ -230,7 +230,7 @@ def test_limite_de_taxa_com_retry_after_nao_repete_e_nao_vaza_chave(
     chave_secreta = "gsk-canario-super-secreto-429"
     falso.roteiro = Roteiro(status_http=429, retry_after=1.5)
     caplog.set_level(
-        logging.WARNING, logger="focusquest.modules.tutoring.groq_provider"
+        logging.WARNING, logger="kairyaquest.modules.tutoring.groq_provider"
     )
     inicio = time.monotonic()
     with pytest.raises(ProvedorIndisponivelError):

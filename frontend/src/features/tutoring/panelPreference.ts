@@ -1,5 +1,5 @@
 /** A chave do `localStorage` onde mora o aberto/fechado do painel. */
-export const PANEL_OPEN_KEY = 'focusquest.tutor-panel.open'
+export const PANEL_OPEN_KEY = 'kairyaquest.tutor-panel.open'
 
 /**
  * Se o painel do desktop comeca aberto.

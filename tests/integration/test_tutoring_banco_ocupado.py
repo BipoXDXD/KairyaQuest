@@ -24,21 +24,26 @@ from sqlalchemy.exc import InternalError
 from sqlalchemy.exc import TimeoutError as PoolEsgotadoError
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.clock import get_clock
-from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
-from focusquest.core.database import LimitesDaSessao, create_engine_from_url, get_engine
-from focusquest.main import CodigoDeErro, app
-from focusquest.modules.tutoring.dependencies import get_tutoria
-from focusquest.modules.tutoring.domain import CodigoDoStream, StatusDaMensagem
-from focusquest.modules.tutoring.models import TutorMessage
-from focusquest.modules.tutoring.provider import (
+from integration.conftest import Conversa
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+from kairyaquest.core.database import (
+    LimitesDaSessao,
+    create_engine_from_url,
+    get_engine,
+)
+from kairyaquest.main import CodigoDeErro, app
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.domain import CodigoDoStream, StatusDaMensagem
+from kairyaquest.modules.tutoring.models import TutorMessage
+from kairyaquest.modules.tutoring.provider import (
     Delta,
     EventoDoProvedor,
     Ferramenta,
     Fim,
     Turno,
 )
-from focusquest.modules.tutoring.service import (
+from kairyaquest.modules.tutoring.service import (
     EventoDoTurno,
     ParaGerar,
     RespostaConcluida,
@@ -47,7 +52,6 @@ from focusquest.modules.tutoring.service import (
     preparar_turno,
     transmitir,
 )
-from integration.conftest import Conversa
 
 ESTUDANTE = 1
 AGORA = datetime(2026, 9, 23, 15, tzinfo=UTC)
@@ -218,7 +222,7 @@ def test_trava_na_gravacao_final_fecha_o_stream_com_banco_ocupado(
     avisos = [
         r
         for r in caplog.records
-        if r.name.startswith("focusquest") and r.levelno >= logging.WARNING
+        if r.name.startswith("kairyaquest") and r.levelno >= logging.WARNING
     ]
     assert [r.levelno for r in avisos] == [logging.WARNING, logging.WARNING]
     assert all("55P03" in r.getMessage() for r in avisos)

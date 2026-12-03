@@ -14,18 +14,19 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.modules.tutoring import leitura
-from focusquest.modules.tutoring.domain import CodigoDoStream, StatusDaMensagem
-from focusquest.modules.tutoring.leitura import LeitoresVivos
-from focusquest.modules.tutoring.models import TutorMessage
-from focusquest.modules.tutoring.provider import (
+from integration.conftest import Conversa
+from kairyaquest.modules.tutoring import leitura
+from kairyaquest.modules.tutoring.domain import CodigoDoStream, StatusDaMensagem
+from kairyaquest.modules.tutoring.leitura import LeitoresVivos
+from kairyaquest.modules.tutoring.models import TutorMessage
+from kairyaquest.modules.tutoring.provider import (
     Delta,
     EventoDoProvedor,
     Ferramenta,
     Fim,
     Turno,
 )
-from focusquest.modules.tutoring.service import (
+from kairyaquest.modules.tutoring.service import (
     ParaGerar,
     PerguntaGravada,
     RespostaConcluida,
@@ -35,7 +36,6 @@ from focusquest.modules.tutoring.service import (
     preparar_turno,
     transmitir,
 )
-from integration.conftest import Conversa
 
 ESTUDANTE = 1
 AGORA = datetime(2026, 9, 19, 12, 0, tzinfo=UTC)

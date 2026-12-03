@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx2
 
-from focusquest.modules.tutoring.groq_provider import ProvedorGroq
+from kairyaquest.modules.tutoring.groq_provider import ProvedorGroq
 
 
 class _Copia(httpx2.SyncByteStream):

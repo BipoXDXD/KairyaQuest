@@ -26,8 +26,8 @@ make migrate-test                                 # esquema no banco de teste
 make check                                        # confirma que o gate passa
 ```
 
-O gate exige `FOCUSQUEST_DATABASE_URL` para os testes que exercitam a
-configuração da aplicação e `FOCUSQUEST_TEST_DATABASE_URL` para as ferramentas
+O gate exige `KAIRYAQUEST_DATABASE_URL` para os testes que exercitam a
+configuração da aplicação e `KAIRYAQUEST_TEST_DATABASE_URL` para as ferramentas
 de teste. Forneça os dois valores pelo ambiente ou pelo `.env`. A API e o
 Alembic no modo padrão exigem apenas a URL da aplicação. Com `-x test=true`,
 o Alembic exige a URL de teste e valida o destino antes de conectar. O modo
@@ -150,16 +150,16 @@ make check
 O script cria `<principal>/.claude/worktrees/<nome>` na branch nova `wt/<nome>` (a partir da
 `origin/main`, que ele mesmo busca), gera o `.env` **só a partir do `.env.example` da
 `origin/main`**, com duas linhas calculadas: um banco de teste próprio
-(`focusquest_<nome>_test`; servidor, credencial e opções da URL são os do próprio
-`FOCUSQUEST_TEST_DATABASE_URL` do exemplo) e um `FOCUSQUEST_E2E_PORT_OFFSET` livre
+(`kairyaquest_<nome>_test`; servidor, credencial e opções da URL são os do próprio
+`KAIRYAQUEST_TEST_DATABASE_URL` do exemplo) e um `KAIRYAQUEST_E2E_PORT_OFFSET` livre
 (o primeiro, de 1 ao teto, que passa nos dois testes descritos abaixo), e roda
 `make bootstrap`. **Nada do `.env` do principal é copiado nem usado para montar o novo**
 (lote 21): ele pode ter chave que o exemplo não conhece (as `Settings` recusam chave
-extra: o `FOCUSQUEST_CHAVE_REMOVIDA` já quebrou um worktree assim) e segredo real. As
-chaves de segredo (`FOCUSQUEST_ANTHROPIC_API_KEY` e afins) nascem em branco no worktree e,
+extra: o `KAIRYAQUEST_CHAVE_REMOVIDA` já quebrou um worktree assim) e segredo real. As
+chaves de segredo (`KAIRYAQUEST_ANTHROPIC_API_KEY` e afins) nascem em branco no worktree e,
 se necessárias lá, são preenchidas à mão. O script também não exige `.env` no principal;
 ele só lê o dele, se existir, para saber que bancos e deslocamentos já estão ocupados.
-Se o exemplo não tiver `FOCUSQUEST_TEST_DATABASE_URL`, ou o banco dele não terminar em
+Se o exemplo não tiver `KAIRYAQUEST_TEST_DATABASE_URL`, ou o banco dele não terminar em
 `_test`, o script recusa. O banco nasce sozinho no primeiro uso. Os hooks já
 valem (moram no `.git` comum, com o Python do `.hooks-venv`): **não rode
 `pre-commit install` no worktree novo**, nem `scripts/instalar-hooks.sh` — ele
@@ -172,7 +172,7 @@ worktrees e falhas de descoberta Git com erro útil; não usa o nome da branch
 nem exige `.git` como diretório. Um checkout principal com `--separate-git-dir`
 continua permitido. Ela só verifica identidade: não inicia nem encerra banco.
 O nome `push` é **reservado** (o banco dele seria o
-`focusquest_push_test`, o do gate do push do principal), e o script recusa um
+`kairyaquest_push_test`, o do gate do push do principal), e o script recusa um
 nome cujo banco, ou banco do push, já seja usado por um worktree registrado
 (`docs/HANDOFF.md`, decisão F12).
 
@@ -320,7 +320,7 @@ exclusão própria, com justificativa nesta tabela.
 |---|---|
 | `frontend/src/**/*.test.{ts,tsx}` | São os próprios testes; cobrança de cobertura sobre o teste que mede a cobertura é circular. |
 | `frontend/src/test/**` | Infraestrutura de teste, não código de aplicação: nenhum destes arquivos implementa comportamento do produto, só monta o ambiente ou fabrica dados falsos para outros testes consumirem. `setup.ts` liga o modo de teste do React (`IS_REACT_ACT_ENVIRONMENT`) e limpa o DOM entre testes. `sse.ts` monta quadros e corpos SSE falsos, usados pelo cliente HTTP e pelos hooks da tutoria (mais de um arquivo de teste). `fetchRoutes.ts` (`routeFetch`) é um `fetch` falso roteado por método e URL, que devolve um `Response` **novo** a cada chamada — existe porque o painel da Kairya busca três recursos na montagem e um `Response` só serve uma leitura (o corpo é consumido na primeira). `viewport.ts` (`stubViewport`) fabrica um `matchMedia` falso, porque o jsdom não implementa `window.matchMedia` e o painel decide entre lateral e folha por media query. `readSource.ts` (`readSource`, `sourceExists`, `sourceSize`, `listSources`) lê arquivos-fonte de verdade com `node:fs`, relativos a `frontend/`, e trata arquivo vazio como erro (o `sourceSize`, coberto por `readSource.test.ts`, mede binários como a arte de `public/art/`); existe porque o `?raw` de CSS não serve no Vitest 5.0.1: ele passa pelo plugin `vitest:css-empty-post` e devolve `""`, o que deixaria vácuo todo teste que inspeciona CSS (o `vite.config.ts` não define `test.css`, e mudá-lo mexeria na fonte de verdade da config). A raiz sai de `fileURLToPath(import.meta.url)` + `node:path`, porque o Vite reescreve a forma literal `new URL('../../', import.meta.url)` como URL `http://localhost:3000/@fs/...` e o `fileURLToPath` a recusa. Todo teste que lê CSS tem a sentinela `o CSS lido não está vazio`. `dialog.ts` preenche `HTMLDialogElement.prototype.showModal` e `close`, que o jsdom 30 não implementa (medido: os dois são `undefined`), e só quando ausentes; não simula o `inert` nem o Esc do navegador, que o projeto `ui-states` do Playwright verifica. `audioDoubles.ts` (`fakeAudio`, `memoryStorage`) fabrica dublês de `HTMLAudioElement` e de `Storage` usados por vários arquivos de teste do áudio: o jsdom não implementa mídia (`play` lança "not implemented") e o `localStorage` do jsdom é global, então cada teste de som precisa de um storage isolado; o `renderWithI18n` (`i18n.ts`) o usa para montar o `AudioProvider` com o convite de som já dispensado. `gallery/` (`caseIds.ts`, `cases.tsx`, `caseComponents.tsx`, `main.tsx`) é a galeria de estados servida por `frontend/ui-gallery.html` só ao projeto `ui-states`: monta um caso de `shared/ui/` por página para o axe; o `ui-gallery.html` fica fora do build de produção (o `vite build` só lê o `index.html`). |
-| `frontend/tests/e2e/**` | Cenários do Playwright; nunca estiveram no denominador, que é `src/**`. Inclui o `ui-states.spec.ts` (Tarefa 4.3): axe e alvo de 44px por estado de cada componente de `shared/ui/`, no projeto `ui-states`, com servidor `vite` próprio na porta da galeria (`GALERIA_URL` em `servers.ts`, deslocada pelo `FOCUSQUEST_E2E_PORT_OFFSET` como as demais); o projeto `chromium` o ignora. |
+| `frontend/tests/e2e/**` | Cenários do Playwright; nunca estiveram no denominador, que é `src/**`. Inclui o `ui-states.spec.ts` (Tarefa 4.3): axe e alvo de 44px por estado de cada componente de `shared/ui/`, no projeto `ui-states`, com servidor `vite` próprio na porta da galeria (`GALERIA_URL` em `servers.ts`, deslocada pelo `KAIRYAQUEST_E2E_PORT_OFFSET` como as demais); o projeto `chromium` o ignora. |
 | Dependências (`node_modules/`, `.venv/`, `uv.lock`, `package-lock.json`) | Código de terceiros; o projeto não pode garantir cobertura sobre o que não escreveu. |
 | Artefatos gerados (`frontend/dist/`, `frontend/coverage/`, `.tools/`) | Saída de build/instalação, recriada a cada execução; não é código-fonte. |
 | CSS e configuração de ferramentas (`vite.config.ts`, `playwright.config.ts`, `eslint.config.js`, `.prettierrc.json`, `tsconfig*.json`) | Configuração declarativa, não lógica de aplicação testável por unidade. |
@@ -359,7 +359,7 @@ contagens) e o código de saída.
 > **Fonte de verdade:** `pyproject.toml`, seções `[tool.coverage.run]` e
 > `[tool.coverage.report]`.
 
-- **Dentro:** `src/focusquest` (`source = ["src/focusquest"]`), com
+- **Dentro:** `src/kairyaquest` (`source = ["src/kairyaquest"]`), com
   cobertura de ramificação ligada (`branch = true`).
 - **Limiar:** `fail_under = 100`. O `coverage.py` calcula um único
   percentual total, que combina instruções e ramificações; 100% no total
@@ -409,13 +409,13 @@ Cinco receitas, nesta ordem:
    com o limiar da seção 3.
 
 O pytest trata `sqlalchemy.exc.SADeprecationWarning` originada nos módulos
-`focusquest.*` como erro (`pyproject.toml`, `tool.pytest.ini_options`).
+`kairyaquest.*` como erro (`pyproject.toml`, `tool.pytest.ini_options`).
 Assim, voltar a usar uma API obsoleta do SQLAlchemy no código da aplicação
 reprova os testes que a exercitam. A regra não suprime avisos de terceiros.
 
 **O `check-api` precisa de banco.** Os testes de integração usam PostgreSQL
 real, nunca SQLite (README §10), no banco apontado por
-`FOCUSQUEST_TEST_DATABASE_URL` — `focusquest_test` por padrão, e um banco
+`KAIRYAQUEST_TEST_DATABASE_URL` — `kairyaquest_test` por padrão, e um banco
 próprio por worktree desde a Frente 0 (abaixo). **O banco nasce sob
 demanda:** a fixture `engine` chama `criar_banco_se_ausente`
 (`tests/integration/banco_de_teste.py`), que conecta ao banco de manutenção
@@ -473,7 +473,7 @@ mesmos criaram.
   (`PYTHONPATH=tests uv run python -m integration.falso_do_e2e --porta 8150`,
   `frontend/tests/e2e/servers.ts`); a API sobe na porta **8100**
   (`scripts/e2e-env.sh uv run uvicorn ...`, esperada pelo `/ready`, que
-  consulta o banco) com `FOCUSQUEST_ANTHROPIC_BASE_URL` apontada para o
+  consulta o banco) com `KAIRYAQUEST_ANTHROPIC_BASE_URL` apontada para o
   falso; o frontend na **5273** (`vite preview` do build); e a galeria de
   estados da UI na **5373** (`vite` de **desenvolvimento**, porque o
   `ui-gallery.html` fica fora do build de produção; recebe
@@ -494,7 +494,7 @@ mesmos criaram.
   Janela que sobra, por desenho: pedido ainda no navegador ou no proxy do
   `vite preview`, que nao chegou a API.
 - **Deslocamento das portas por worktree (Frente 0).**
-  `FOCUSQUEST_E2E_PORT_OFFSET` (inteiro, padrão 0) soma o mesmo valor às
+  `KAIRYAQUEST_E2E_PORT_OFFSET` (inteiro, padrão 0) soma o mesmo valor às
   quatro portas. `frontend/tests/e2e/servers.ts` é a fonte única: lê e valida a
   variável (só dígitos, de 0 a 49 — o vão entre a API e o falso, menos um,
   derivado das portas-base; com 0 a 49 as faixas ficam disjuntas: API
@@ -509,7 +509,7 @@ mesmos criaram.
   que usa o deslocamento de quem empurra + 25 (seção 6). Dois testes conferem
   que os limites do Python, do TypeScript e do `push-env.sh` batem
   (`tests/unit/test_config.py`).
-- **`scripts/e2e-env.sh`** aponta `FOCUSQUEST_DATABASE_URL` da API do E2E
+- **`scripts/e2e-env.sh`** aponta `KAIRYAQUEST_DATABASE_URL` da API do E2E
   para o banco de **teste** (lido de `ConfiguracaoDeTeste().test_database_url`, sem
   repetir a URL) e recusa subir se o nome do banco não terminar em `_test`.
   Desde o 1b-2, o script ganhou duas guardas a mais (Task 6): recusa subir a
@@ -519,9 +519,9 @@ mesmos criaram.
   `make check-e2e` sair **antes de qualquer cenário**, com o texto exato
   `[WebServer] recusando subir a API do E2E com o provedor em
   'api.anthropic.com'; o E2E so fala com o servidor falso em loopback --
-  confira FOCUSQUEST_ANTHROPIC_BASE_URL (o playwright.config.ts a define)`
+  confira KAIRYAQUEST_ANTHROPIC_BASE_URL (o playwright.config.ts a define)`
   seguido de `Error: Process from config.webServer was not able to start.
-  Exit code: 1` — e **impõe** `FOCUSQUEST_ANTHROPIC_API_KEY=e2e-chave-ficticia`
+  Exit code: 1` — e **impõe** `KAIRYAQUEST_ANTHROPIC_API_KEY=e2e-chave-ficticia`
   por cima de qualquer chave do ambiente ou do `.env` (a chave real mora no
   Keychain, D-a; ver `docs/HANDOFF.md`).
 - **O proxy do `vite preview` recebe `API_PROXY_TARGET`** apontando para a
@@ -616,7 +616,7 @@ teste de unidade, que não depende de ordem nenhuma; a pendência 87 foi
 riscada.
 
 **O E2E divide o banco de teste do worktree com a suíte pytest** (o
-`focusquest_test`, por padrão). É uma decisão deliberada, e duas exigências estruturais a tornam segura: o cenário semeia
+`kairyaquest_test`, por padrão). É uma decisão deliberada, e duas exigências estruturais a tornam segura: o cenário semeia
 **pela API, por HTTP** (nunca por SQL), e afirma **só sobre as linhas que ele
 mesmo criou** — cada missão carrega um sufixo único da execução e é
 localizada pelo `id` que a API devolveu; desde o 1b-2, todo texto que um
@@ -633,9 +633,9 @@ consequências operacionais:
   resultado é falha alta (500, tabela inexistente, porta ocupada), não
   aprovação silenciosa. **Entre worktrees**, cada um aponta o seu `.env` para
   um banco de nome próprio terminado em `_test` e fixa um
-  `FOCUSQUEST_E2E_PORT_OFFSET` distinto (`scripts/novo-worktree.sh` faz as
+  `KAIRYAQUEST_E2E_PORT_OFFSET` distinto (`scripts/novo-worktree.sh` faz as
   duas coisas), e aí os gates rodam juntos. Quem não configura nada fica com
-  `focusquest_test` e deslocamento 0 — exatamente o comportamento anterior, e
+  `kairyaquest_test` e deslocamento 0 — exatamente o comportamento anterior, e
   portanto sem paralelismo com outro worktree **também** sem configuração.
   **Medido na Frente 0:** dois `make check` simultâneos, um com o padrão e
   outro num worktree criado pelo script (deslocamento 1), aprovaram os dois;
@@ -700,9 +700,9 @@ verificação executa **um** alvo, e nada além dele:
 |---|---|---|---|
 | `check-supply-chain-npm` | `make check-supply-chain-npm` | checkout, `setup-node`, `npm ci`, pasta de relatórios e Docker do runner | 20 |
 | `check-web` | `make check-web` | checkout, `setup-node` (Node 24, cache de npm), `npm ci` | 10 |
-| `check-api` | `make check-api` | checkout, `setup-node` para o teste do resolvedor, `setup-uv`, `uv sync --locked`, serviço PostgreSQL, criação do `focusquest_test` | 15 |
+| `check-api` | `make check-api` | checkout, `setup-node` para o teste do resolvedor, `setup-uv`, `uv sync --locked`, serviço PostgreSQL, criação do `kairyaquest_test` | 15 |
 | `check-proxy` | `make check-proxy` | checkout, Docker Compose do runner | 5 |
-| `check-e2e` | `make check-e2e` | checkout, `setup-node`, `setup-uv`, `npm ci`, `uv sync --locked`, serviço PostgreSQL, criação do `focusquest_test`, `npx playwright install --with-deps chromium`; **só em falha:** varredura dos traces e upload (parágrafo abaixo) | 25 |
+| `check-e2e` | `make check-e2e` | checkout, `setup-node`, `setup-uv`, `npm ci`, `uv sync --locked`, serviço PostgreSQL, criação do `kairyaquest_test`, `npx playwright install --with-deps chromium`; **só em falha:** varredura dos traces e upload (parágrafo abaixo) | 25 |
 | `check-secrets` | `make check-secrets` | checkout, `actions/cache` do `.tools/` (binário do Gitleaks) | 10 |
 | `check-handoff` | `make check-handoff` | checkout com `fetch-depth: 0` (traz a `origin/main`) | 5 |
 | `check-wheel` | `make check-wheel` | checkout, `setup-uv`, `uv sync --locked` | 10 |
@@ -760,14 +760,14 @@ são óbvios:
 - **Cada job com banco tem o próprio serviço PostgreSQL**, na mesma imagem
   fixada do `compose.yaml` (`postgres:18.6-alpine`), com healthcheck
   `pg_isready -h 127.0.0.1`. É isso que elimina, no CI, a corrida pelo
-  `focusquest_test` descrita na seção 4.
-- **O `focusquest_test` é criado pelo mesmo `scripts/init-test-db.sql`** que
+  `kairyaquest_test` descrita na seção 4.
+- **O `kairyaquest_test` é criado pelo mesmo `scripts/init-test-db.sql`** que
   o `compose.yaml` monta em `/docker-entrypoint-initdb.d/`: o `services:` do
   Actions não monta esse volume, então o job executa o arquivo com `psql`.
   A DDL do banco de teste padrão tem um lugar só. Os bancos por worktree da
   Frente 0 nascem de `criar_banco_se_ausente` (seção 4); no CI ela encontra o
-  `focusquest_test` já criado e não faz nada — o `env:` dos jobs não mudou.
-- **As variáveis `FOCUSQUEST_DATABASE_URL` e `FOCUSQUEST_TEST_DATABASE_URL`
+  `kairyaquest_test` já criado e não faz nada — o `env:` dos jobs não mudou.
+- **As variáveis `KAIRYAQUEST_DATABASE_URL` e `KAIRYAQUEST_TEST_DATABASE_URL`
   vêm do `env:` do job**, com a credencial local do container de serviço —
   não há segredo do repositório envolvido.
 
@@ -923,11 +923,11 @@ Sem eufemismo:
   `ValidationError` e **todo push seria recusado**. Por isso o
   `scripts/check-push.sh` lê o `.env` do repositório principal e exporta
   para o worktree **somente** as linhas que casam
-  `^FOCUSQUEST_[A-Z0-9_]*=` — lista de permissão por regex, nunca `source`,
+  `^KAIRYAQUEST_[A-Z0-9_]*=` — lista de permissão por regex, nunca `source`,
   porque `source` executaria o arquivo. A divisão é no primeiro `=` (uma URL
   com senha contém `=`), aspas envolventes são removidas, e uma variável já
   exportada no shell vence a linha do `.env`. Se
-  `FOCUSQUEST_DATABASE_URL` ou `FOCUSQUEST_TEST_DATABASE_URL` continuar sem
+  `KAIRYAQUEST_DATABASE_URL` ou `KAIRYAQUEST_TEST_DATABASE_URL` continuar sem
   valor, o push é **recusado** com a lista do que falta e as duas formas de
   consertar — nunca degradado para "pular o `check-api`". Três
   consequências: o gate do worktree depende de um arquivo fora dele; um push
@@ -955,9 +955,9 @@ Sem eufemismo:
 - **O gate do `pre-push` roda em banco e portas próprios** (Frente 0,
   pendência 19). Depois de exportar a configuração, o `check-push.sh` chama
   `isolar_gate_do_push` (`scripts/push-env.sh`): o banco de teste de quem
-  empurra ganha `_push` antes do `_test` (`focusquest_test` →
-  `focusquest_push_test`; `focusquest_<nome>_test` →
-  `focusquest_<nome>_push_test`), continuando sob a guarda do `DROP SCHEMA`
+  empurra ganha `_push` antes do `_test` (`kairyaquest_test` →
+  `kairyaquest_push_test`; `kairyaquest_<nome>_test` →
+  `kairyaquest_<nome>_push_test`), continuando sob a guarda do `DROP SCHEMA`
   e nascendo sozinho no gate; e o deslocamento das portas do E2E soma a
   reserva de **25** ao do worktree (0 → 25, 7 → 32). **Faixa:** 0 a 24 para
   worktrees, 25 a 49 para o push; o push de um worktree nunca cai no
@@ -1086,7 +1086,7 @@ Sem eufemismo:
   caminho relativo; chamado de outro worktree, o bind aponta para outro
   caminho, e o compose trata isso como mudança de configuração. Medido na
   Frente 0 com `docker compose up -d --wait --dry-run postgres` a partir de
-  um worktree: `Container focusquest-postgres-1 Recreate`. Recriar o
+  um worktree: `Container kairyaquest-postgres-1 Recreate`. Recriar o
   container derruba as conexões de todo gate em andamento, em qualquer
   worktree. Por isso o `scripts/novo-worktree.sh` não roda `make db-up`, e o
   PostgreSQL se sobe pelo principal. Os alvos `make db-up` e `make db-down`
@@ -1346,9 +1346,9 @@ O falso é um servidor HTTP de verdade (`ServidorAnthropicFalso`, em
 Mensagens da Anthropic. Ele mora em `tests/`, nunca em `src/`: a decisão D8
 da spec do 1b (`docs/superpowers/specs/2026-09-18-incremento-1b-design.md`)
 aponta o `anthropic_base_url` do SDK **real** para ele nos testes
-(`FOCUSQUEST_ANTHROPIC_BASE_URL`, via `dependency_overrides` de
+(`KAIRYAQUEST_ANTHROPIC_BASE_URL`, via `dependency_overrides` de
 `get_tutoria`) — em vez de existir um `if modo_de_teste:` em
-`src/focusquest/modules/tutoring/anthropic_provider.py` que decidisse, em
+`src/kairyaquest/modules/tutoring/anthropic_provider.py` que decidisse, em
 produção, se fala com a Anthropic de verdade ou com um dublê. Um `if` desses
 seria uma chave que alguém poderia deixar ligada em produção; sem ele, o
 código de produção não tem ideia de que o falso existe, e o adaptador
@@ -1690,9 +1690,9 @@ roteiro, liberar uma resposta presa, reiniciar, listar requisições recebidas)
 — um contrato HTTP entre o cenário TypeScript (`frontend/tests/e2e/falso.ts`)
 e o falso Python, com chaves de payload em inglês. Isso **não** é um "modo
 falso" novo: o controle mora inteiramente em `tests/`, nunca em
-`src/focusquest/`, e a API do E2E continua sendo a de produção
-(`focusquest.main:app`), só apontada para o falso por
-`FOCUSQUEST_ANTHROPIC_BASE_URL` — a mesma peça (`dependency_overrides` de
+`src/kairyaquest/`, e a API do E2E continua sendo a de produção
+(`kairyaquest.main:app`), só apontada para o falso por
+`KAIRYAQUEST_ANTHROPIC_BASE_URL` — a mesma peça (`dependency_overrides` de
 `get_tutoria`) que já existia desde o 1b-1 para o pytest. O contrato do
 controle é provado do lado Python por `tests/integration/test_falso_do_e2e.py`
 (18 testes, dois deles subindo o processo de verdade).
@@ -1727,13 +1727,13 @@ que o modelo chama a ferramenta foi medido fora do E2E, numa chamada real
 ### A guarda de `tests/conftest.py`: nenhum teste alcança a Anthropic
 
 `tests/conftest.py` declara uma fixture de sessão, `autouse=True`, que
-aponta `FOCUSQUEST_ANTHROPIC_BASE_URL` para `http://127.0.0.1:9` — a porta
+aponta `KAIRYAQUEST_ANTHROPIC_BASE_URL` para `http://127.0.0.1:9` — a porta
 do serviço `discard`, fechada em qualquer máquina de desenvolvimento e no
 runner do CI — **antes** do primeiro teste da suíte inteira. A chave de
 verdade mora no Keychain do macOS (decisão D-a, 1b-2), nunca no `.env`; a
 guarda protege contra o erro — uma chave posta por engano no ambiente ou no
 `.env` local do dono, e contra o `pre-push`, que exporta toda variável
-`FOCUSQUEST_*` do `.env` para o worktree do gate (`docs/QUALITY.md` §6).
+`KAIRYAQUEST_*` do `.env` para o worktree do gate (`docs/QUALITY.md` §6).
 Sem esta guarda, um teste que esquecesse de trocar o provedor pelo servidor
 falso faria uma chamada **paga** — e passaria, o que é pior que reprovar.
 Com a guarda, o esquecimento vira erro de conexão imediato. A variável de
@@ -1741,7 +1741,7 @@ ambiente vence o `.env` na ordem de fontes do pydantic-settings, e o escopo
 de sessão a instala antes de qualquer teste, inclusive os que nunca tocam a
 tutoria. **Provado com a chave exportada no ambiente** (Task 8 Step 1 do
 1b-2, regressão): `tests/unit/test_config.py::test_a_guarda_vale_com_a_chave_exportada_no_ambiente`
-põe `FOCUSQUEST_ANTHROPIC_API_KEY` no ambiente do processo e confere que o
+põe `KAIRYAQUEST_ANTHROPIC_API_KEY` no ambiente do processo e confere que o
 `anthropic_base_url` continua `http://127.0.0.1:9` — a guarda não depende de
 a chave estar ausente, só do endereço.
 

@@ -60,7 +60,7 @@ class RepositorioCanario:
             chave: valor
             for chave, valor in os.environ.items()
             if not chave.startswith(
-                ("GIT_", "FOCUSQUEST_", "COMPOSE_", "DOCKER_", "FAKE_DB_")
+                ("GIT_", "KAIRYAQUEST_", "COMPOSE_", "DOCKER_", "FAKE_DB_")
             )
         } | {
             "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",

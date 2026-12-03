@@ -118,11 +118,11 @@ entregando o cartão semanal consolidado (`PlanProposalCard`), elevando
   - Criados: `alembic/versions/0012_propor_plano.py`,
     `tests/integration/test_propor_plano_migration.py`,
     `tests/integration/test_tutoring_plan_proposal.py`.
-  - Alterados em `src/`: `src/focusquest/core/errors.py`,
-    `src/focusquest/main.py`,
-    `src/focusquest/modules/missions/{cycle_router,cycle_schemas,cycle_service}.py`,
-    `src/focusquest/modules/tutoring/{context,domain,groq_provider,models,router,schemas,service,tool_definitions}.py`,
-    `src/focusquest/modules/tutoring/prompts/persona.{en,pt-BR}.md`.
+  - Alterados em `src/`: `src/kairyaquest/core/errors.py`,
+    `src/kairyaquest/main.py`,
+    `src/kairyaquest/modules/missions/{cycle_router,cycle_schemas,cycle_service}.py`,
+    `src/kairyaquest/modules/tutoring/{context,domain,groq_provider,models,router,schemas,service,tool_definitions}.py`,
+    `src/kairyaquest/modules/tutoring/prompts/persona.{en,pt-BR}.md`.
   - Alterados em `tests/`:
     `tests/integration/test_camada3_{da_conclusao_tardia,do_reagendamento}.py`,
     `tests/integration/test_{cycle_api,cycle_service,groq_provider,ordem_global_das_travas,plans_leitura_consultas,progression_migration,tutoring_api,tutoring_models}.py`,
@@ -152,7 +152,7 @@ entregando o cartão semanal consolidado (`PlanProposalCard`), elevando
   - `check-proxy` → PASS (`./scripts/check-proxy.sh`, `exit 0`).
   - `check-e2e` → PASS (`reset-test-db` + `alembic upgrade head` `0001 -> 0012` + `vite build` + Playwright + axe-core: `290 passed (6.5m)`, incluindo `tracking.spec.ts` e `kairya-campaigns.spec.ts`).
   - `check-secrets` → PASS (`.tools/gitleaks`: `~30.24 MB` varridos em `438ms`, `no leaks found`).
-  - `check-wheel` → PASS (`focusquest-0.1.0-py3-none-any.whl`, `4 prompts presentes no wheel`).
+  - `check-wheel` → PASS (`kairyaquest-0.1.0-py3-none-any.whl`, `4 prompts presentes no wheel`).
 - **Auditoria independente somente leitura:** aprovada (migration `0012`, `_payload_do_plano`, travas `tutor_actions -> weekly_plans -> missions`, `<main>`/`<KairyaBubble />`/`<TutorPanel />` únicos, `CurrentPlanRead` sem consulta extra).
 - *Nota:* após este registro final de resultados em `docs/handoff/2026-12-02-kairya-ciclo-campanhas.md`, `make check-handoff`, `make check-secrets`, o hook `pre-commit` (`make check` completo) e o hook `pre-push` validam novamente o conteúdo final antes da integração na `main`.
 
@@ -164,6 +164,6 @@ entregando o cartão semanal consolidado (`PlanProposalCard`), elevando
 - **Escopo futuro mantido fora deste PR:** `submit_activity` e
   `request_reward_evaluation` seguem no roadmap (`README.md` §6); nenhuma imagem
   ou voz nova foi gerada neste incremento.
-- **Observação não bloqueante de revisão:** `src/focusquest/modules/tutoring/service.py`
+- **Observação não bloqueante de revisão:** `src/kairyaquest/modules/tutoring/service.py`
   repete o mapeamento `PlanCreate` → `NovaDiaria`/`NovaEspecial` já existente em
-  `src/focusquest/modules/missions/cycle_router.py`.
+  `src/kairyaquest/modules/missions/cycle_router.py`.

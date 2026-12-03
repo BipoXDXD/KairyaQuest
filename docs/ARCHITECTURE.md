@@ -24,7 +24,7 @@ instruções para repetir fases concluídas.
 ## Tutoria de produção: Groq Free (2026-12-02)
 
 Cada falha HTTP traduzida pelo adaptador (`httpx2.HTTPStatusError`) deixa uma
-linha `WARNING` no log local (`focusquest.modules.tutoring.groq_provider`):
+linha `WARNING` no log local (`kairyaquest.modules.tutoring.groq_provider`):
 status HTTP, tipo da exceção e cabeçalhos `retry-after` e `x-ratelimit-*`
 da allowlist saneados (até 64 caracteres, `[^A-Za-z0-9._:,+-]` convertido para
 `?`); nunca corpo, chave, `Authorization` nem texto do turno
@@ -32,7 +32,7 @@ da allowlist saneados (até 64 caracteres, `[^A-Za-z0-9._:,+-]` convertido para
 `TempoEsgotadoError` e `ProvedorIndisponivelError` sem poluir o log.
 
 `dependencies.get_tutoria` monta `ProvedorGroq` (`groq_provider.py`) com a
-chave `FOCUSQUEST_GROQ_API_KEY` (`Settings.groq_api_key`); sem chave (ou só
+chave `KAIRYAQUEST_GROQ_API_KEY` (`Settings.groq_api_key`); sem chave (ou só
 espaços), retorna `None` sem gravar no cache `_tutoria` e a tela mostra
 indisponibilidade. O modelo (`MODELO_GROQ = "openai/gpt-oss-20b"`) e o endpoint
 (`ENDPOINT_GROQ = "https://api.groq.com/openai/v1/chat/completions"`) são fixos
@@ -51,7 +51,7 @@ vazar `id` de diária/especial nem `evidence.text` completo, pendências 184 e
 via `"\n\n".join(filter(None, (turno.sistema, turno.contexto)))` na primeira
 mensagem `system` de `messages`. As regras de autorização, confirmação,
 avaliação e XP continuam nos serviços. O navegador de testes usa
-`tests/integration/e2e_app.py`, `FOCUSQUEST_E2E_GROQ_URL` validada em loopback,
+`tests/integration/e2e_app.py`, `KAIRYAQUEST_E2E_GROQ_URL` validada em loopback,
 chave fictícia e `ServidorGroqFalso`; essa entrada não é incluída no pacote da
 aplicação (detalhes operacionais em [GROQ.md](GROQ.md)).
 
@@ -63,7 +63,7 @@ a documentação descreve responsabilidades sem duplicar esse inventário.
 
 ```text
 KairyaQuest/
-├── src/focusquest/
+├── src/kairyaquest/
 │   ├── core/                  # configuração, banco e infraestrutura comum
 │   └── modules/
 │       ├── missions/          # ciclo, planos, missões, entregas e prazos
@@ -145,7 +145,7 @@ está no §1; o restante continua contrato.
 
 ```text
 KairyaQuest/
-  src/focusquest/
+  src/kairyaquest/
     main.py
     core/                   # configuração, conexão e infraestrutura comum
     modules/
@@ -213,7 +213,7 @@ leia `frontend/`.
 
 Pela mesma razão: a árvore-alvo do README §3 chama o módulo de recompensa de
 `progress/`; a spec do Incremento D (decisão D1) escolheu `progression/`,
-nos dois lados (`src/focusquest/modules/progression/` e
+nos dois lados (`src/kairyaquest/modules/progression/` e
 `frontend/src/features/progression/`), porque o módulo é dono de mais do que
 uma leitura de progresso — grava o livro-razão de XP e as conquistas. O
 módulo **existe** hoje, com esse nome, nos dois lados (ver §1 e §3, abaixo);
@@ -328,7 +328,7 @@ só `evaluation` o levanta. Na revisão da Task 5 ele foi para
 em `core/errors.py`, porque `missions` e `evaluation` os levantam. A regra é
 verificada por `tests/unit/test_core_sem_modulos.py`, que percorre também
 as subpastas de `core/` e examina com `ast` cada `*.py`. A prova cobre imports
-estáticos diretos, `from focusquest import modules`, aliases e imports
+estáticos diretos, `from kairyaquest import modules`, aliases e imports
 relativos resolvidos contra o pacote do arquivo. Nos imports `from`, a base
 e os candidatos `base.nome` contam: o nome pode ser um submódulo. Os testes
 exigem o conjunto exato, incluindo casos mistos e prefixos semelhantes,
@@ -401,7 +401,7 @@ aguardar o executor. O módulo complementa os cenários e sondas antigos de
 Mínimo de propósito, sem dependência nova: `core/log.py` e o `lifespan` de
 `main.py`. O que ele faz, e por quê:
 
-- **Nível por `FOCUSQUEST_LOG_LEVEL`**, padrão `INFO`, aceito em qualquer
+- **Nível por `KAIRYAQUEST_LOG_LEVEL`**, padrão `INFO`, aceito em qualquer
   caixa (`debug` = `DEBUG`); `DEBUG`, `INFO`, `WARNING`, `ERROR` ou
   `CRITICAL`. Um valor desconhecido derruba a **partida** com
   `ValidationError` (medido sob o uvicorn: `Application startup failed`).
@@ -411,8 +411,8 @@ Mínimo de propósito, sem dependência nova: `core/log.py` e o `lifespan` de
   chave desconhecida do `.env`.
 - **Configurado na partida (`lifespan`), não na importação.** O uvicorn
   aplica a configuração de log dele antes de importar o app; importar
-  `focusquest.main` num teste não mexe no logging do processo. A saída do
-  `lifespan` desfaz o que a partida fez (o nível do `focusquest` volta ao de
+  `kairyaquest.main` num teste não mexe no logging do processo. A saída do
+  `lifespan` desfaz o que a partida fez (o nível do `kairyaquest` volta ao de
   antes, e sai o handler que ela pôs na raiz — só esse): um
   `with TestClient(app)` na suíte não deixa estado para o teste seguinte.
 - **O handler vai na raiz, e só se a raiz não tiver nenhum**
@@ -421,7 +421,7 @@ Mínimo de propósito, sem dependência nova: `core/log.py` e o `lifespan` de
   dele não passam pelo handler do app, e as do app saem uma vez. Um
   `--log-config` que configure a raiz, ou os handlers de captura do pytest,
   são respeitados: nada é empilhado por cima.
-- **O nível vale só para o logger `focusquest`.** A raiz fica em `WARNING`.
+- **O nível vale só para o logger `kairyaquest`.** A raiz fica em `WARNING`.
   Pedir `DEBUG` não liga o DEBUG do `httpx`, do `httpx2` nem do `httpcore`
   (que registram as requisições) nem o INFO do
   `sqlalchemy.engine` (que registra cada SQL) — é por essas torneiras que a
@@ -431,8 +431,8 @@ Mínimo de propósito, sem dependência nova: `core/log.py` e o `lifespan` de
   simples no stderr. Log estruturado (JSON) entra quando houver quem o
   consuma.
 
-Medido sob o uvicorn real (`uv run uvicorn focusquest.main:app`), nos níveis
-padrão, `DEBUG` e `WARNING`: a linha `INFO focusquest.main: log configurado
+Medido sob o uvicorn real (`uv run uvicorn kairyaquest.main:app`), nos níveis
+padrão, `DEBUG` e `WARNING`: a linha `INFO kairyaquest.main: log configurado
 no nivel …` aparece uma vez na partida (e some em `WARNING`); o `INFO` de
 "missão não encontrada" de um `POST /api/missions/999999/complete` aparece
 uma vez; as linhas do uvicorn continuam no formato dele, uma vez cada; a
@@ -444,7 +444,7 @@ num subprocesso (a configuração padrão do uvicorn aplicada por
 
 **Retrato de `idempotency_keys`.** Cada `POST /api/missions` com
 `Idempotency-Key` deixa, no stderr do processo, uma linha
-`INFO focusquest.modules.missions.idempotency: reservas de idempotencia:
+`INFO kairyaquest.modules.missions.idempotency: reservas de idempotencia:
 total=N mais_antiga_s=S`. Os mesmos dois números vão nos campos
 `idempotency_keys_total` e `idempotency_keys_oldest_age_s` do registro. O
 retrato é tirado depois de apagadas as reservas vencidas do próprio usuário
@@ -474,8 +474,8 @@ medição em `docs/HANDOFF.md`, pendência 29.
 
 ### O contrato HTTP que existe
 
-> **Fonte de verdade:** `src/focusquest/modules/missions/router.py`,
-> `src/focusquest/modules/missions/schemas.py` e `src/focusquest/main.py`.
+> **Fonte de verdade:** `src/kairyaquest/modules/missions/router.py`,
+> `src/kairyaquest/modules/missions/schemas.py` e `src/kairyaquest/main.py`.
 
 | Método e caminho | Sucesso | O que faz |
 |---|---|---|
@@ -485,7 +485,7 @@ medição em `docs/HANDOFF.md`, pendência 29.
 | `POST /api/missions/{mission_id}/start` | `200` com a missão | **Desde o F.** Inicia a missão (`pendente → em_andamento`, `started_at` = o relógio lido depois da trava), de forma idempotente pelo `operation_id`. Contrato completo em "O contrato HTTP do acompanhamento", abaixo. |
 | `POST /api/missions/{mission_id}/reschedule` | `200` com a missão | **Desde o F.** Reagenda o prazo de uma avulsa não concluída, com motivo, gravando o histórico de prazos; idempotente pelo `operation_id`. Contrato completo na mesma seção. |
 | `GET /health` | `200 {"status": "ok"}` | Liveness. Não toca no banco. |
-| `GET /ready` | `200` ou `503` | Readiness. Executa `SELECT 1`. Três casos: `200` quando o banco responde; `503` com `{"status": "unavailable", "database": "unavailable"}` quando o banco está configurado mas não responde; `503` com `{"status": "unavailable", "database": "not_configured"}` quando **falta a `database_url`** (sem `FOCUSQUEST_DATABASE_URL` no ambiente nem no `.env` do diretório corrente). Qualquer outro erro do `Settings` — um campo inválido como `FOCUSQUEST_TUTOR_MAX_TOKENS=0`, uma chave desconhecida — continua respondendo `500`, com o traceback que nomeia o campo: não é "banco não configurado". Até a pendência 28 este terceiro caso era `500`: a rota dependia de `get_engine`, e o `ValidationError` do `Settings` estourava na resolução da dependência; agora ela depende de `get_engine_se_configurada` (`core/database.py`), que devolve `None` só quando os `errors()` do `ValidationError` trazem a `database_url` como `missing`. As rotas de negócio continuam em `get_engine` e respondem `500` sem configuração. |
+| `GET /ready` | `200` ou `503` | Readiness. Executa `SELECT 1`. Três casos: `200` quando o banco responde; `503` com `{"status": "unavailable", "database": "unavailable"}` quando o banco está configurado mas não responde; `503` com `{"status": "unavailable", "database": "not_configured"}` quando **falta a `database_url`** (sem `KAIRYAQUEST_DATABASE_URL` no ambiente nem no `.env` do diretório corrente). Qualquer outro erro do `Settings` — um campo inválido como `KAIRYAQUEST_TUTOR_MAX_TOKENS=0`, uma chave desconhecida — continua respondendo `500`, com o traceback que nomeia o campo: não é "banco não configurado". Até a pendência 28 este terceiro caso era `500`: a rota dependia de `get_engine`, e o `ValidationError` do `Settings` estourava na resolução da dependência; agora ela depende de `get_engine_se_configurada` (`core/database.py`), que devolve `None` só quando os `errors()` do `ValidationError` trazem a `database_url` como `missing`. As rotas de negócio continuam em `get_engine` e respondem `500` sem configuração. |
 
 Qualquer rota que toca o banco pode responder `503` com `{"code": "banco_ocupado"}` e `Retry-After: 2` quando o PostgreSQL corta a espera por um teto da sessão (trava, comando, deadlock ou transação ociosa) ou o pool está esgotado; nada é gravado. Decisão e tetos em `docs/adr/0001-tetos-de-sessao-do-banco.md`.
 
@@ -590,9 +590,9 @@ na transição ilegal não há o que repetir; no identificador gasto, gera-se um
 
 ### O modelo de dados e o contrato HTTP da tutoria que existem
 
-> **Fonte de verdade:** `src/focusquest/modules/tutoring/models.py`,
-> `alembic/versions/0002_tutoria.py`, `src/focusquest/modules/tutoring/router.py`,
-> `schemas.py`, `service.py` e `src/focusquest/main.py`.
+> **Fonte de verdade:** `src/kairyaquest/modules/tutoring/models.py`,
+> `alembic/versions/0002_tutoria.py`, `src/kairyaquest/modules/tutoring/router.py`,
+> `schemas.py`, `service.py` e `src/kairyaquest/main.py`.
 
 **As duas tabelas da migração `0002`** (nomes de coluna são contrato, em
 inglês). Dos três valores de enum, só `role` (`user`/`tutor`) é inglês —
@@ -701,9 +701,9 @@ loaders ORM: sua consistência continua em `test_cycle_consistency.py`.
 
 ### O contrato HTTP do ciclo diário que existe (Incremento B)
 
-> **Fonte de verdade:** `src/focusquest/modules/missions/cycle_router.py`,
+> **Fonte de verdade:** `src/kairyaquest/modules/missions/cycle_router.py`,
 > `cycle_schemas.py`, `cycle_service.py`, `models.py` (`WeeklyPlan`,
-> colunas novas de `Mission`) e `src/focusquest/main.py`. Backend comitado
+> colunas novas de `Mission`) e `src/kairyaquest/main.py`. Backend comitado
 > (Tasks 0–5); ver `docs/HANDOFF.md` "Alterações do Incremento B" para o
 > estado de cada Task.
 
@@ -835,10 +835,10 @@ quem ainda não concluiu).
 
 ### O contrato HTTP da progressão que existe (Incremento D)
 
-> **Fonte de verdade:** `src/focusquest/modules/progression/router.py`,
-> `src/focusquest/modules/progression/schemas.py`,
-> `src/focusquest/modules/missions/schemas.py` (`MissionCompletionRead`) e
-> `src/focusquest/modules/missions/router.py`.
+> **Fonte de verdade:** `src/kairyaquest/modules/progression/router.py`,
+> `src/kairyaquest/modules/progression/schemas.py`,
+> `src/kairyaquest/modules/missions/schemas.py` (`MissionCompletionRead`) e
+> `src/kairyaquest/modules/missions/router.py`.
 
 | Método e caminho | Sucesso | O que faz |
 |---|---|---|
@@ -872,10 +872,10 @@ tipos que eles devolvem (`MissionRead`, `CycleRead`) são outros, nunca
 
 ### O contrato HTTP da entrega com evidência que existe (Incremento E)
 
-> **Fonte de verdade:** `src/focusquest/modules/missions/router.py`,
-> `src/focusquest/modules/missions/schemas.py`,
-> `src/focusquest/modules/missions/service.py` (`concluir_missao`) e
-> `src/focusquest/modules/missions/domain.py` (`verificacao_da_missao`).
+> **Fonte de verdade:** `src/kairyaquest/modules/missions/router.py`,
+> `src/kairyaquest/modules/missions/schemas.py`,
+> `src/kairyaquest/modules/missions/service.py` (`concluir_missao`) e
+> `src/kairyaquest/modules/missions/domain.py` (`verificacao_da_missao`).
 
 Esta seção descreve **o `POST /api/missions/{id}/complete` estendido**, os
 campos novos do `MissionRead` e, ao fim, o **`POST
@@ -1075,10 +1075,10 @@ não cobre a matriz de conflitos cruzados nem a ordem global de todos os fluxos.
 
 ### O contrato HTTP do acompanhamento que existe (Incremento F)
 
-> **Fonte de verdade:** `src/focusquest/modules/missions/router.py`,
+> **Fonte de verdade:** `src/kairyaquest/modules/missions/router.py`,
 > `schemas.py` e `service.py`, `alembic/versions/0006_acompanhamento.py`,
-> `src/focusquest/modules/tutoring/service.py` e `schemas.py`, e o enum
-> `CodigoDeErro` de `src/focusquest/main.py`. A spec é
+> `src/kairyaquest/modules/tutoring/service.py` e `schemas.py`, e o enum
+> `CodigoDeErro` de `src/kairyaquest/main.py`. A spec é
 > `docs/superpowers/specs/2026-09-29-incremento-f-acompanhamento-design.md`
 > (decisões F1–F25); o texto abaixo só descreve o que o código faz.
 
@@ -1541,7 +1541,7 @@ ciclo (`late_daily`) está em "O contrato HTTP do ciclo diário", acima.
   **Desde a Frente 0**, `servers.ts` é a fonte única das portas (três até a
   F4; desde a 4.3, quatro, com a da galeria de estados da UI; o
   `playwright.config.ts` deriva todas dele) e as desloca por
-  `FOCUSQUEST_E2E_PORT_OFFSET`; a validação da variável tem teste Vitest em
+  `KAIRYAQUEST_E2E_PORT_OFFSET`; a validação da variável tem teste Vitest em
   `tests/unit/servers.test.ts`, fora de `tests/e2e/` para o Playwright não o
   coletar como cenário.
   **Desde o C** (Task 6), `cycle.spec.ts` ganhou três cenários em série
@@ -1611,22 +1611,22 @@ legitimamente pertence a ele — nunca antes.
 
 | Vou criar… | Vai em | Estado |
 |---|---|---|
-| Rota HTTP | `src/focusquest/modules/<módulo>/router.py`, registrada em `src/focusquest/main.py` com `include_router` | existe (`missions`, `progression`) |
-| Tradução de erro de domínio em status HTTP | `src/focusquest/main.py`, com `exception_handler` — em um lugar só, não por rota | existe |
-| Código de erro (`code`) do contrato HTTP | `src/focusquest/main.py`, enum `CodigoDeErro`, junto dos handlers — nunca nas exceções do domínio | existe |
-| Contrato de entrada/saída da API | `src/focusquest/modules/<módulo>/schemas.py` | existe (`missions`, `progression`) |
-| Caso de uso | `src/focusquest/modules/<módulo>/service.py` | existe (`missions`, `progression`) |
-| Regra de domínio | `src/focusquest/modules/<módulo>/domain.py` | existe (`missions`, `progression`) |
-| Erro de domínio comum a mais de um módulo | `src/focusquest/core/errors.py` | existe |
-| Modelo (tabela SQLAlchemy) | `src/focusquest/modules/<módulo>/models.py` | existe (`missions`, `progression`) |
-| Consulta ou gravação no banco | `src/focusquest/modules/<módulo>/repository.py` | contrato |
+| Rota HTTP | `src/kairyaquest/modules/<módulo>/router.py`, registrada em `src/kairyaquest/main.py` com `include_router` | existe (`missions`, `progression`) |
+| Tradução de erro de domínio em status HTTP | `src/kairyaquest/main.py`, com `exception_handler` — em um lugar só, não por rota | existe |
+| Código de erro (`code`) do contrato HTTP | `src/kairyaquest/main.py`, enum `CodigoDeErro`, junto dos handlers — nunca nas exceções do domínio | existe |
+| Contrato de entrada/saída da API | `src/kairyaquest/modules/<módulo>/schemas.py` | existe (`missions`, `progression`) |
+| Caso de uso | `src/kairyaquest/modules/<módulo>/service.py` | existe (`missions`, `progression`) |
+| Regra de domínio | `src/kairyaquest/modules/<módulo>/domain.py` | existe (`missions`, `progression`) |
+| Erro de domínio comum a mais de um módulo | `src/kairyaquest/core/errors.py` | existe |
+| Modelo (tabela SQLAlchemy) | `src/kairyaquest/modules/<módulo>/models.py` | existe (`missions`, `progression`) |
+| Consulta ou gravação no banco | `src/kairyaquest/modules/<módulo>/repository.py` | contrato |
 | Migração | `alembic/versions/` | existe |
-| Configuração, conexão, infraestrutura comum | `src/focusquest/core/` | existe |
+| Configuração, conexão, infraestrutura comum | `src/kairyaquest/core/` | existe |
 | Teste unitário (sem banco) / de integração (PostgreSQL real) | `tests/unit/` / `tests/integration/` | existe |
-| Adaptador de um provedor externo (ex.: Groq Chat Completions via `httpx2`) | `src/focusquest/modules/<módulo>/<provedor>_provider.py`, atrás de um `Protocol` que o serviço consome | existe (`tutoring/groq_provider.py`) |
-| Módulo do README §8 ainda não iniciado | `src/focusquest/modules/<módulo>/` | contrato |
+| Adaptador de um provedor externo (ex.: Groq Chat Completions via `httpx2`) | `src/kairyaquest/modules/<módulo>/<provedor>_provider.py`, atrás de um `Protocol` que o serviço consome | existe (`tutoring/groq_provider.py`) |
+| Módulo do README §8 ainda não iniciado | `src/kairyaquest/modules/<módulo>/` | contrato |
 | Processo que chama o provedor **fora da conversa** (avaliar uma entrega, e o que vier parecido) | um módulo **próprio** (`modules/evaluation/`), que consome o `Protocol` de `tutoring/provider.py` — nunca um método a mais no `tutoring/service.py`, nem uma chamada ao SDK. As tabelas ficam com o módulo dono dos dados (`missions`), e o módulo novo escreve por funções de serviço, para a direção ficar única (E11) | existe (`evaluation`) |
-| Erro de domínio de **um** módulo só | `src/focusquest/modules/<módulo>/errors.py` (ou o `domain.py` do módulo) — **não** `core/errors.py`, que não pode importar módulo (`tests/unit/test_core_sem_modulos.py`) | existe (`evaluation/errors.py`) |
+| Erro de domínio de **um** módulo só | `src/kairyaquest/modules/<módulo>/errors.py` (ou o `domain.py` do módulo) — **não** `core/errors.py`, que não pode importar módulo (`tests/unit/test_core_sem_modulos.py`) | existe (`evaluation/errors.py`) |
 
 ### Fora da aplicação
 
@@ -1635,7 +1635,7 @@ legitimamente pertence a ele — nunca antes.
 | Lógica de shell com mais de duas linhas usada pelo gate | `scripts/` (decisão D6: o Make do macOS roda cada linha em sua própria shell) |
 | Job do CI | `.github/workflows/quality.yml`, **só depois** de existir o alvo do Makefile que ele executa |
 | Serviço de infraestrutura local (banco) | `compose.yaml` |
-| Variável de configuração do backend | um campo em `src/focusquest/core/config.py` **e** uma linha no `.env.example`. O `Settings` recusa chaves desconhecidas no `.env` da raiz. A URL do banco de teste e o deslocamento de portas do E2E são lidos por `ConfiguracaoDeTeste` em `src/focusquest/core/configuracao_de_teste.py`. |
+| Variável de configuração do backend | um campo em `src/kairyaquest/core/config.py` **e** uma linha no `.env.example`. O `Settings` recusa chaves desconhecidas no `.env` da raiz. A URL do banco de teste e o deslocamento de portas do E2E são lidos por `ConfiguracaoDeTeste` em `src/kairyaquest/core/configuracao_de_teste.py`. |
 | Documentação de arquitetura | este arquivo |
 | Configuração de execução compartilhada do PyCharm | `.run/*.run.xml` (existe; versionado de propósito — ver abaixo) |
 
@@ -1646,7 +1646,7 @@ um por coisa que a pessoa executa ou depura pela IDE:
 
 | Configuração | O que executa | Tipo no PyCharm |
 |---|---|---|
-| **API** | `python -m uvicorn focusquest.main:app --host 127.0.0.1 --port 8000`, o mesmo comando do roteiro de desenvolvimento do `docs/HANDOFF.md`; sem `--reload`, que atrapalha a depuração | Python (modo módulo) |
+| **API** | `python -m uvicorn kairyaquest.main:app --host 127.0.0.1 --port 8000`, o mesmo comando do roteiro de desenvolvimento do `docs/HANDOFF.md`; sem `--reload`, que atrapalha a depuração | Python (modo módulo) |
 | **Frontend** | `npm run dev` em `frontend/` (o proxy `/api` do Vite aponta para a porta 8000) | npm |
 | **Testes backend** | `pytest` sobre `tests/` | pytest |
 | **Testes frontend** | `npm run test` em `frontend/` (Vitest, sem cobertura) | npm |
@@ -1661,7 +1661,7 @@ Decisões, com o motivo de cada uma:
   qualquer worktree, sem caminho absoluto de usuário.
 - **Nada de `sys.path` remendado** (README §4): `ADD_SOURCE_ROOTS` e
   `ADD_CONTENT_ROOTS` ficam desligados nas duas configurações Python. O pacote
-  `focusquest` é importável porque o `uv sync` o instala em modo editável no
+  `kairyaquest` é importável porque o `uv sync` o instala em modo editável no
   `.venv`.
 - **O diretório de trabalho é a raiz** (`$PROJECT_DIR$`): o `Settings` lê o
   `.env` relativo ao diretório atual (`env_file=".env"`), então a API e os
@@ -1790,7 +1790,7 @@ quebram dentro dos cartões, inclusive a proposta de reagendamento do F.
 Arquivos adicionais da estabilização, além da árvore histórica da seção 1:
 
 ```text
-src/focusquest/core/validation.py
+src/kairyaquest/core/validation.py
 tests/unit/test_textos_persistiveis.py
 tests/integration/test_cycle_consistency.py
 tests/integration/test_migracoes_offline.py

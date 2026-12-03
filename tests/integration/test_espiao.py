@@ -5,10 +5,10 @@ import gzip
 import httpx2
 import pytest
 
-from focusquest.modules.tutoring.provider import ProvedorIndisponivelError, Turno
 from integration.conftest import TIMEOUT_FOLGADO
 from integration.espiao import Espiao, provedor_espionado
 from integration.provedor_falso import Roteiro, ServidorGroqFalso
+from kairyaquest.modules.tutoring.provider import ProvedorIndisponivelError, Turno
 
 
 def _responder_com(corpo: bytes, cabecalhos: dict[str, str]) -> httpx2.MockTransport:

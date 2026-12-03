@@ -9,8 +9,8 @@ import httpx2
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from focusquest.modules.tutoring.groq_provider import _traduzir_erros
-from focusquest.modules.tutoring.provider import (
+from kairyaquest.modules.tutoring.groq_provider import _traduzir_erros
+from kairyaquest.modules.tutoring.provider import (
     ProvedorIndisponivelError,
     TempoEsgotadoError,
 )

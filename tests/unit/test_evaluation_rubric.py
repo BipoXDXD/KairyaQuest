@@ -4,14 +4,14 @@ import json
 
 import pytest
 
-from focusquest.core.idioma import Idioma
-from focusquest.modules.evaluation.rubric import (
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.evaluation.rubric import (
     FERRAMENTA_DA_AVALIACAO,
     montar_turno_da_avaliacao,
     rubrica_do_idioma,
 )
-from focusquest.modules.evaluation.schemas import EvaluationOutput
-from focusquest.modules.missions.evaluation_records import Tentativa
+from kairyaquest.modules.evaluation.schemas import EvaluationOutput
+from kairyaquest.modules.missions.evaluation_records import Tentativa
 
 # A evidencia tenta, de tres jeitos, virar instrucao: pedido em prosa, fechar
 # um delimitador e imitar a saida da ferramenta. Nenhum deles pode sair do

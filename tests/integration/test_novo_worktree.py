@@ -4,7 +4,7 @@ O script cria um worktree interno ao principal, com banco de teste e portas do
 E2E proprios, para dois gates rodarem ao mesmo tempo. Os testes o executam DE
 VERDADE, mas num repositorio git temporario: uma copia do script (e da
 biblioteca `push-env.sh`, de onde ele tira a reserva de portas do push) fica
-em `<tmp>/FocusQuest/scripts/`, e o script resolve o principal a partir do
+em `<tmp>/KairyaQuest/scripts/`, e o script resolve o principal a partir do
 proprio caminho -- nunca encosta no repositorio real.
 
 O principal tem um remoto `origin` (um repositorio bare temporario): o worktree
@@ -49,12 +49,12 @@ NOMES_DAS_PORTAS = ("API", "frontend", "falso", "galeria")
 TETO_DOS_WORKTREES = 24
 PORTA_MAXIMA = 65535
 
-PREFIXO = "postgresql+psycopg://focusquest:focusquest_local@127.0.0.1:55432/"
+PREFIXO = "postgresql+psycopg://kairyaquest:kairyaquest_local@127.0.0.1:55432/"
 ENV_PRINCIPAL = (
     "# comentario que atravessa\n"
-    f"FOCUSQUEST_DATABASE_URL={PREFIXO}focusquest_do_principal\n"
-    f"FOCUSQUEST_TEST_DATABASE_URL={PREFIXO}focusquest_test?options=-c%20x\n"
-    "FOCUSQUEST_TUTOR_MAX_TOKENS=9999\n"
+    f"KAIRYAQUEST_DATABASE_URL={PREFIXO}kairyaquest_do_principal\n"
+    f"KAIRYAQUEST_TEST_DATABASE_URL={PREFIXO}kairyaquest_test?options=-c%20x\n"
+    "KAIRYAQUEST_TUTOR_MAX_TOKENS=9999\n"
 )
 
 
@@ -126,7 +126,7 @@ class Repositorio:
 
     def _montar(self, tmp_path: Path) -> None:
         self.base = tmp_path
-        self.principal = tmp_path / "FocusQuest"
+        self.principal = tmp_path / "KairyaQuest"
         self.registro_do_make = tmp_path / "make-chamado"
         bin_falso = tmp_path / "bin"
         bin_falso.mkdir()
@@ -138,7 +138,7 @@ class Repositorio:
         self.ambiente = {
             chave: valor
             for chave, valor in os.environ.items()
-            if not chave.startswith(("FOCUSQUEST_", "GIT_"))
+            if not chave.startswith(("KAIRYAQUEST_", "GIT_"))
         } | {
             "PATH": f"{bin_falso}{os.pathsep}{os.environ['PATH']}",
             "FQ_PORTAS_BASE_E2E": " ".join(map(str, self.bases)),
@@ -255,19 +255,19 @@ def test_cria_o_worktree_com_banco_e_portas_proprios(repo: Repositorio) -> None:
 
     env = (destino / ".env").read_text()
     # So o NOME do banco de teste muda; servidor, credencial e query ficam.
-    assert _valor(env, "FOCUSQUEST_TEST_DATABASE_URL") == (
-        f"{PREFIXO}focusquest_medida_test"
+    assert _valor(env, "KAIRYAQUEST_TEST_DATABASE_URL") == (
+        f"{PREFIXO}kairyaquest_medida_test"
     )
     # O resto vem do .env.example, nao do .env do principal.
-    assert _valor(env, "FOCUSQUEST_DATABASE_URL") == f"{PREFIXO}focusquest"
-    assert _valor(env, "FOCUSQUEST_TUTOR_MAX_TOKENS") == "2048"
+    assert _valor(env, "KAIRYAQUEST_DATABASE_URL") == f"{PREFIXO}kairyaquest"
+    assert _valor(env, "KAIRYAQUEST_TUTOR_MAX_TOKENS") == "2048"
     assert "9999" not in env
     assert "# comentario que atravessa" not in env
     # O principal nao declara deslocamento (0); o primeiro livre e 1.
-    assert _valor(env, "FOCUSQUEST_E2E_PORT_OFFSET") == "1"
+    assert _valor(env, "KAIRYAQUEST_E2E_PORT_OFFSET") == "1"
 
     assert repo.make_chamado() == [f"-C {destino} bootstrap"]
-    assert "focusquest_medida_test" in resultado.stdout
+    assert "kairyaquest_medida_test" in resultado.stdout
     # As portas impressas saem das mesmas bases que o script sondou.
     assert str(repo.bases[0] + 1) in resultado.stdout
     assert "make check" in resultado.stdout
@@ -306,10 +306,10 @@ def test_o_env_do_worktree_nao_herda_segredo_do_principal(
     carrega-las. Cada chave em branco no `.env.example`, e uma que o exemplo
     nem conhece, recebe um canario no principal: nenhum aparece no worktree."""
     chaves = _chaves_em_branco_do_exemplo()
-    assert "FOCUSQUEST_GROQ_API_KEY" in chaves
+    assert "KAIRYAQUEST_GROQ_API_KEY" in chaves
     canarios = {
         chave: f"CANARY-{uuid.uuid4()}"
-        for chave in [*chaves, "FOCUSQUEST_SEGREDO_FORA_DO_EXEMPLO"]
+        for chave in [*chaves, "KAIRYAQUEST_SEGREDO_FORA_DO_EXEMPLO"]
     }
     (repo.principal / ".env").write_text(
         ENV_PRINCIPAL
@@ -330,21 +330,21 @@ def test_o_env_do_worktree_nasce_so_do_exemplo_e_passa_no_settings(
     repo: Repositorio, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Nada do `.env` do principal vai para o do worktree: nem a chave que o
-    exemplo nao conhece (`FOCUSQUEST_CHAVE_REMOVIDA` ja foi uma), nem uma variavel
+    exemplo nao conhece (`KAIRYAQUEST_CHAVE_REMOVIDA` ja foi uma), nem uma variavel
     qualquer, nem o servidor, a credencial e a query da URL do banco dele. O
     resultado e carregado pela configuracao da API e pela de teste."""
-    from focusquest.core.config import Settings
-    from focusquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+    from kairyaquest.core.config import Settings
+    from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 
     canario_removida = f"CANARY-{uuid.uuid4()}"
     canario_outra = f"CANARY-{uuid.uuid4()}"
     canario_banco = f"CANARY-{uuid.uuid4()}"
     (repo.principal / ".env").write_text(
-        f"FOCUSQUEST_CHAVE_REMOVIDA={canario_removida}\n"
-        f"FOCUSQUEST_OUTRA_VARIAVEL={canario_outra}\n"
-        "FOCUSQUEST_TEST_DATABASE_URL=postgresql+psycopg://"
+        f"KAIRYAQUEST_CHAVE_REMOVIDA={canario_removida}\n"
+        f"KAIRYAQUEST_OUTRA_VARIAVEL={canario_outra}\n"
+        "KAIRYAQUEST_TEST_DATABASE_URL=postgresql+psycopg://"
         f"{canario_banco}:{canario_banco}@{canario_banco}.invalid:5999/"
-        f"focusquest_test?options={canario_banco}\n"
+        f"kairyaquest_test?options={canario_banco}\n"
     )
 
     resultado = repo.rodar("so-exemplo")
@@ -354,17 +354,17 @@ def test_o_env_do_worktree_nasce_so_do_exemplo_e_passa_no_settings(
     for canario in (canario_removida, canario_outra, canario_banco):
         assert canario not in env
         assert canario not in resultado.stdout + resultado.stderr
-    assert "FOCUSQUEST_CHAVE_REMOVIDA" not in env
-    assert "FOCUSQUEST_OUTRA_VARIAVEL" not in env
-    assert _valor(env, "FOCUSQUEST_TEST_DATABASE_URL") == (
-        f"{PREFIXO}focusquest_so-exemplo_test"
+    assert "KAIRYAQUEST_CHAVE_REMOVIDA" not in env
+    assert "KAIRYAQUEST_OUTRA_VARIAVEL" not in env
+    assert _valor(env, "KAIRYAQUEST_TEST_DATABASE_URL") == (
+        f"{PREFIXO}kairyaquest_so-exemplo_test"
     )
-    for chave in [c for c in os.environ if c.startswith("FOCUSQUEST_")]:
+    for chave in [c for c in os.environ if c.startswith("KAIRYAQUEST_")]:
         monkeypatch.delenv(chave)
     arquivo_env = repo.principal / ".claude/worktrees/so-exemplo/.env"
-    assert Settings(_env_file=arquivo_env).database_url == f"{PREFIXO}focusquest"
+    assert Settings(_env_file=arquivo_env).database_url == f"{PREFIXO}kairyaquest"
     assert ConfiguracaoDeTeste(_env_file=arquivo_env).test_database_url.endswith(
-        "/focusquest_so-exemplo_test"
+        "/kairyaquest_so-exemplo_test"
     )
 
 
@@ -384,7 +384,7 @@ def test_recusa_se_a_main_nao_tem_env_example(repo: Repositorio) -> None:
 def test_recusa_se_o_exemplo_nao_tem_banco_de_teste(repo: Repositorio) -> None:
     """Servidor e credencial do banco vem do exemplo; sem a linha nao ha de
     onde derivar a URL, e o worktree cairia no banco padrao -- o do principal."""
-    (repo.principal / ".env.example").write_text("FOCUSQUEST_GROQ_API_KEY=\n")
+    (repo.principal / ".env.example").write_text("KAIRYAQUEST_GROQ_API_KEY=\n")
     repo.git("commit", "-q", "-am", "exemplo curto")
     repo.publicar()
     antes = repo.worktrees()
@@ -392,14 +392,14 @@ def test_recusa_se_o_exemplo_nao_tem_banco_de_teste(repo: Repositorio) -> None:
     resultado = repo.rodar("curto")
 
     assert resultado.returncode != 0
-    assert "FOCUSQUEST_TEST_DATABASE_URL" in resultado.stderr
+    assert "KAIRYAQUEST_TEST_DATABASE_URL" in resultado.stderr
     assert ".env.example" in resultado.stderr
     _nada_foi_criado(repo, antes)
 
 
 def test_a_query_da_url_do_exemplo_e_preservada(repo: Repositorio) -> None:
     exemplo = repo.principal / ".env.example"
-    atual = _valor(exemplo.read_text(), "FOCUSQUEST_TEST_DATABASE_URL")
+    atual = _valor(exemplo.read_text(), "KAIRYAQUEST_TEST_DATABASE_URL")
     exemplo.write_text(exemplo.read_text().replace(atual, f"{atual}?options=-c%20x"))
     repo.git("commit", "-q", "-am", "exemplo com query")
     repo.publicar()
@@ -412,8 +412,8 @@ def test_a_query_da_url_do_exemplo_e_preservada(repo: Repositorio) -> None:
 
     assert resultado.returncode == 0, resultado.stderr
     env = (repo.principal / ".claude/worktrees/com-query/.env").read_text()
-    assert _valor(env, "FOCUSQUEST_TEST_DATABASE_URL") == (
-        f"{PREFIXO}focusquest_com-query_test?options=-c%20x"
+    assert _valor(env, "KAIRYAQUEST_TEST_DATABASE_URL") == (
+        f"{PREFIXO}kairyaquest_com-query_test?options=-c%20x"
     )
 
 
@@ -427,21 +427,21 @@ def test_o_deslocamento_automatico_e_o_menor_livre(repo: Repositorio) -> None:
 
     assert resultado.returncode == 0, resultado.stderr
     env = (repo.principal / ".claude" / "worktrees" / "tres" / ".env").read_text()
-    assert _valor(env, "FOCUSQUEST_E2E_PORT_OFFSET") == "2"
+    assert _valor(env, "KAIRYAQUEST_E2E_PORT_OFFSET") == "2"
 
 
 def test_um_deslocamento_do_principal_substitui_a_linha(repo: Repositorio) -> None:
     """Se o `.env` do principal ja tiver a linha, o novo nao a herda: fica uma
     so, com o valor do worktree novo."""
     (repo.principal / ".env").write_text(
-        ENV_PRINCIPAL + "FOCUSQUEST_E2E_PORT_OFFSET=5\n"
+        ENV_PRINCIPAL + "KAIRYAQUEST_E2E_PORT_OFFSET=5\n"
     )
 
     resultado = repo.rodar("outro", "7")
 
     assert resultado.returncode == 0, resultado.stderr
     env = (repo.principal / ".claude" / "worktrees" / "outro" / ".env").read_text()
-    assert _valor(env, "FOCUSQUEST_E2E_PORT_OFFSET") == "7"
+    assert _valor(env, "KAIRYAQUEST_E2E_PORT_OFFSET") == "7"
 
 
 def _nada_foi_criado(repo: Repositorio, antes: list[str]) -> None:
@@ -466,7 +466,7 @@ def _nada_foi_criado(repo: Repositorio, antes: list[str]) -> None:
 def test_recusa_nome_invalido(repo: Repositorio, nome: str) -> None:
     """So `[a-z0-9-]`, comecando por letra ou digito, ate 30 caracteres: o nome
     vira diretorio, branch e nome de banco -- e o banco do push
-    (`focusquest_<nome>_push_test`) precisa caber nos 63 bytes do PostgreSQL."""
+    (`kairyaquest_<nome>_push_test`) precisa caber nos 63 bytes do PostgreSQL."""
     antes = repo.worktrees()
 
     resultado = repo.rodar(nome)
@@ -526,8 +526,8 @@ def test_funciona_sem_env_no_principal(repo: Repositorio) -> None:
 
     assert resultado.returncode == 0, resultado.stderr
     env = (repo.principal / ".claude/worktrees/novo/.env").read_text()
-    assert _valor(env, "FOCUSQUEST_TEST_DATABASE_URL") == (
-        f"{PREFIXO}focusquest_novo_test"
+    assert _valor(env, "KAIRYAQUEST_TEST_DATABASE_URL") == (
+        f"{PREFIXO}kairyaquest_novo_test"
     )
 
 
@@ -535,7 +535,7 @@ def test_recusa_se_o_banco_de_teste_do_exemplo_nao_termina_em_test(
     repo: Repositorio,
 ) -> None:
     exemplo = repo.principal / ".env.example"
-    atual = _valor(exemplo.read_text(), "FOCUSQUEST_TEST_DATABASE_URL")
+    atual = _valor(exemplo.read_text(), "KAIRYAQUEST_TEST_DATABASE_URL")
     exemplo.write_text(exemplo.read_text().replace(atual, atual.removesuffix("_test")))
     repo.git("commit", "-q", "-am", "exemplo com banco sem _test")
     repo.publicar()
@@ -606,20 +606,20 @@ def test_sem_argumento_mostra_o_uso(repo: Repositorio) -> None:
 
 # --- Colisao com o banco do push -------------------------------------------
 #
-# O banco de um worktree criado pelo script e `focusquest_<nome>_test`; o push
-# de quem tem o banco `R_test` usa `R_push_test` (F9). `focusquest_<x>_test`
-# so e igual a um `R_push_test` se `focusquest_<x>` terminar em `_push`; como
-# `<x>` nao tem `_`, o unico `_` de `focusquest_<x>` e o do prefixo, e isso so
-# acontece com `<x> == "push"` (R = `focusquest`, o do principal padrao). Por
+# O banco de um worktree criado pelo script e `kairyaquest_<nome>_test`; o push
+# de quem tem o banco `R_test` usa `R_push_test` (F9). `kairyaquest_<x>_test`
+# so e igual a um `R_push_test` se `kairyaquest_<x>` terminar em `_push`; como
+# `<x>` nao tem `_`, o unico `_` de `kairyaquest_<x>` e o do prefixo, e isso so
+# acontece com `<x> == "push"` (R = `kairyaquest`, o do principal padrao). Por
 # isso `push` e reservado. No sentido contrario (o PUSH do worktree novo,
-# `focusquest_<x>_push_test`, igual ao banco de alguem), nenhum banco criado
+# `kairyaquest_<x>_push_test`, igual ao banco de alguem), nenhum banco criado
 # pelo script casa, pela mesma razao -- mas um `.env` editado a mao pode, e o
 # script confere os bancos (e os bancos de push) de todo worktree registrado.
 
 
 def _trocar_banco(destino: Path, banco: str) -> None:
     env = (destino / ".env").read_text()
-    atual = _valor(env, "FOCUSQUEST_TEST_DATABASE_URL")
+    atual = _valor(env, "KAIRYAQUEST_TEST_DATABASE_URL")
     (destino / ".env").write_text(
         env.replace(atual, f"{PREFIXO}{banco}?options=-c%20x")
     )
@@ -628,7 +628,7 @@ def _trocar_banco(destino: Path, banco: str) -> None:
 def test_recusa_o_nome_push_que_seria_o_banco_do_push_do_principal(
     repo: Repositorio,
 ) -> None:
-    """`focusquest_push_test` e o banco do gate do push do principal: um
+    """`kairyaquest_push_test` e o banco do gate do push do principal: um
     worktree com esse banco levaria `DROP SCHEMA` no meio da suite a cada push
     feito do principal."""
     antes = repo.worktrees()
@@ -636,7 +636,7 @@ def test_recusa_o_nome_push_que_seria_o_banco_do_push_do_principal(
     resultado = repo.rodar("push")
 
     assert resultado.returncode != 0
-    assert "focusquest_push_test" in resultado.stderr
+    assert "kairyaquest_push_test" in resultado.stderr
     assert "reservado" in resultado.stderr
     _nada_foi_criado(repo, antes)
 
@@ -647,7 +647,7 @@ def test_push_e_reservado_mesmo_se_o_principal_usar_outro_banco(
     """A reserva e estrutural, nao depende do `.env` de hoje: o principal pode
     voltar ao banco padrao depois que o worktree existir."""
     (repo.principal / ".env").write_text(
-        ENV_PRINCIPAL.replace("focusquest_test?", "outro_test?")
+        ENV_PRINCIPAL.replace("kairyaquest_test?", "outro_test?")
     )
     antes = repo.worktrees()
 
@@ -661,11 +661,11 @@ def test_push_e_reservado_mesmo_se_o_principal_usar_outro_banco(
 def test_recusa_nome_cujo_push_cairia_no_banco_de_outro_worktree(
     repo: Repositorio,
 ) -> None:
-    """Um worktree com `.env` editado a mao para `focusquest_b_push_test`: o
+    """Um worktree com `.env` editado a mao para `kairyaquest_b_push_test`: o
     push de um worktree `b` usaria esse banco."""
     assert repo.rodar("a").returncode == 0
     _trocar_banco(
-        repo.principal / ".claude" / "worktrees" / "a", "focusquest_b_push_test"
+        repo.principal / ".claude" / "worktrees" / "a", "kairyaquest_b_push_test"
     )
     antes = repo.worktrees()
     make_antes = repo.make_chamado()
@@ -673,7 +673,7 @@ def test_recusa_nome_cujo_push_cairia_no_banco_de_outro_worktree(
     resultado = repo.rodar("b")
 
     assert resultado.returncode != 0
-    assert "focusquest_b_push_test" in resultado.stderr
+    assert "kairyaquest_b_push_test" in resultado.stderr
     assert str(repo.principal / ".claude" / "worktrees" / "a") in resultado.stderr
     assert repo.worktrees() == antes
     assert repo.make_chamado() == make_antes
@@ -682,20 +682,20 @@ def test_recusa_nome_cujo_push_cairia_no_banco_de_outro_worktree(
 
 def test_recusa_nome_cujo_banco_ja_e_de_outro_worktree(repo: Repositorio) -> None:
     assert repo.rodar("a").returncode == 0
-    _trocar_banco(repo.principal / ".claude" / "worktrees" / "a", "focusquest_c_test")
+    _trocar_banco(repo.principal / ".claude" / "worktrees" / "a", "kairyaquest_c_test")
     antes = repo.worktrees()
 
     resultado = repo.rodar("c")
 
     assert resultado.returncode != 0
-    assert "focusquest_c_test" in resultado.stderr
+    assert "kairyaquest_c_test" in resultado.stderr
     assert repo.worktrees() == antes
     assert repo.git("branch", "--list", "wt/c") == ""
 
 
 def test_nomes_vizinhos_de_push_nao_colidem(repo: Repositorio) -> None:
     """`a-push`, `push-a` e `pushx` sao aceitos: o hifen nao vira sublinhado,
-    entao `focusquest_a-push_test` nao e o `focusquest_a_push_test` do push de
+    entao `kairyaquest_a-push_test` nao e o `kairyaquest_a_push_test` do push de
     `a`. Todos os bancos de teste e de push, principal incluido, sao
     distintos."""
     nomes = ["a", "a-push", "push-a", "pushx"]
@@ -703,15 +703,15 @@ def test_nomes_vizinhos_de_push_nao_colidem(repo: Repositorio) -> None:
         resultado = repo.rodar(nome)
         assert resultado.returncode == 0, resultado.stderr
 
-    bancos = ["focusquest"] + [f"focusquest_{nome}" for nome in nomes]
+    bancos = ["kairyaquest"] + [f"kairyaquest_{nome}" for nome in nomes]
     todos = [f"{raiz}_test" for raiz in bancos] + [
         f"{raiz}_push_test" for raiz in bancos
     ]
     assert len(set(todos)) == len(todos)
     for nome in nomes:
         env = (repo.principal / ".claude" / "worktrees" / nome / ".env").read_text()
-        assert _valor(env, "FOCUSQUEST_TEST_DATABASE_URL") == (
-            f"{PREFIXO}focusquest_{nome}_test"
+        assert _valor(env, "KAIRYAQUEST_TEST_DATABASE_URL") == (
+            f"{PREFIXO}kairyaquest_{nome}_test"
         )
 
 
@@ -861,10 +861,10 @@ def test_chamada_por_outro_worktree_usa_principal(repo: Repositorio) -> None:
     segundo = repo.principal / ".claude/worktrees/segundo"
     assert segundo.as_posix() in repo.worktrees()
     # O servidor do banco de teste e o do principal, nao o de quem chamou.
-    assert _valor((segundo / ".env").read_text(), "FOCUSQUEST_TEST_DATABASE_URL") == (
-        f"{PREFIXO}focusquest_segundo_test"
+    assert _valor((segundo / ".env").read_text(), "KAIRYAQUEST_TEST_DATABASE_URL") == (
+        f"{PREFIXO}kairyaquest_segundo_test"
     )
-    assert _valor((segundo / ".env").read_text(), "FOCUSQUEST_E2E_PORT_OFFSET") == "2"
+    assert _valor((segundo / ".env").read_text(), "KAIRYAQUEST_E2E_PORT_OFFSET") == "2"
     assert (
         segundo / ".superpowers/sdd"
     ).resolve() == repo.principal / ".superpowers/sdd/worktree-ledgers/segundo"
@@ -912,7 +912,7 @@ def test_recusa_scratch_trazido_pelo_checkout(repo: Repositorio, tipo: str) -> N
 # worktree criado da `main` local nascia de uma revisao velha e com um
 # `.env.example` velho -- o `.env` gerado era recusado pelas Settings.
 
-MARCADOR_DO_REMOTO = "FOCUSQUEST_CHAVE_SO_DO_REMOTO"
+MARCADOR_DO_REMOTO = "KAIRYAQUEST_CHAVE_SO_DO_REMOTO"
 # O inicio da mensagem de recusa do fetch (a do script, nao a do git, que sai
 # traduzida conforme o locale).
 RECUSA_DO_FETCH = "!! o fetch de origin/main falhou"
@@ -966,7 +966,7 @@ def test_o_worktree_nasce_da_origin_main_buscada_pelo_script(
 def test_o_env_example_do_worktree_vem_da_origin_main(repo: Repositorio) -> None:
     _avancar_o_remoto(repo)
     # A main local tem um exemplo DIFERENTE, so local, que nao pode vazar.
-    (repo.principal / ".env.example").write_text("FOCUSQUEST_SO_DA_MAIN_LOCAL=\n")
+    (repo.principal / ".env.example").write_text("KAIRYAQUEST_SO_DA_MAIN_LOCAL=\n")
     repo.git("commit", "-q", "-am", "exemplo so local")
 
     resultado = repo.rodar("fresco")
@@ -974,7 +974,7 @@ def test_o_env_example_do_worktree_vem_da_origin_main(repo: Repositorio) -> None
     assert resultado.returncode == 0, resultado.stderr
     env = (repo.principal / ".claude/worktrees/fresco/.env").read_text()
     assert f"{MARCADOR_DO_REMOTO}=" in env
-    assert "FOCUSQUEST_SO_DA_MAIN_LOCAL" not in env
+    assert "KAIRYAQUEST_SO_DA_MAIN_LOCAL" not in env
 
 
 def test_um_commit_so_local_na_main_nao_entra_no_worktree(repo: Repositorio) -> None:
@@ -1099,7 +1099,7 @@ def test_recusa_da_trava_vem_antes_do_fetch(repo: Repositorio) -> None:
 
 def test_recusa_de_banco_ocupado_vem_antes_do_fetch(repo: Repositorio) -> None:
     assert repo.rodar("a").returncode == 0
-    _trocar_banco(repo.principal / ".claude" / "worktrees" / "a", "focusquest_c_test")
+    _trocar_banco(repo.principal / ".claude" / "worktrees" / "a", "kairyaquest_c_test")
     repo.git("remote", "set-url", "origin", str(repo.base / "nao-existe.git"))
     antes = repo.worktrees()
 
@@ -1174,7 +1174,7 @@ def _portas_ocupadas(*portas: int) -> Iterator[None]:
 
 def _deslocamento_do(repo: Repositorio, nome: str) -> str:
     env = (repo.principal / ".claude" / "worktrees" / nome / ".env").read_text()
-    return _valor(env, "FOCUSQUEST_E2E_PORT_OFFSET")
+    return _valor(env, "KAIRYAQUEST_E2E_PORT_OFFSET")
 
 
 def _reivindicar_a_mao(repo: Repositorio, nome: str, deslocamento: int) -> Path:
@@ -1185,8 +1185,8 @@ def _reivindicar_a_mao(repo: Repositorio, nome: str, deslocamento: int) -> Path:
     destino.parent.mkdir(parents=True, exist_ok=True)
     repo.git("worktree", "add", "-q", "-b", f"parado/{nome}", str(destino), "main")
     (destino / ".env").write_text(
-        f"FOCUSQUEST_TEST_DATABASE_URL={PREFIXO}focusquest_{nome}_test\n"
-        f"FOCUSQUEST_E2E_PORT_OFFSET={deslocamento}\n"
+        f"KAIRYAQUEST_TEST_DATABASE_URL={PREFIXO}kairyaquest_{nome}_test\n"
+        f"KAIRYAQUEST_E2E_PORT_OFFSET={deslocamento}\n"
     )
     return destino
 

@@ -17,7 +17,7 @@ Prepare dependências, hooks e PostgreSQL pelo roteiro de primeiro uso em
 
 ```bash
 make migrate
-uv run uvicorn focusquest.main:app --host 127.0.0.1 --port 8000
+uv run uvicorn kairyaquest.main:app --host 127.0.0.1 --port 8000
 ```
 
 Neste diretório, em outro terminal:

@@ -5,14 +5,14 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from focusquest.modules.missions.cycle_schemas import BonusCreate, DailyCreate
-from focusquest.modules.missions.schemas import (
+from kairyaquest.modules.missions.cycle_schemas import BonusCreate, DailyCreate
+from kairyaquest.modules.missions.schemas import (
     MissionComplete,
     MissionCreate,
     MissionRescheduleIn,
     MissionStart,
 )
-from focusquest.modules.tutoring.schemas import ActionConfirm, MessageCreate
+from kairyaquest.modules.tutoring.schemas import ActionConfirm, MessageCreate
 
 MISSAO: dict[str, Any] = {
     "instructions": "Ler",

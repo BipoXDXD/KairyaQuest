@@ -41,40 +41,40 @@ from sqlalchemy import Connection, Engine, Select, delete, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.modules.evaluation.service import ResultadoDaAvaliacao, avaliar_missao
-from focusquest.modules.missions.cycle_service import (
+from kairyaquest.modules.evaluation.service import ResultadoDaAvaliacao, avaliar_missao
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
 )
-from focusquest.modules.missions.domain import EstadoDaAvaliacao, MissionType, Veredito
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.domain import EstadoDaAvaliacao, MissionType, Veredito
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionEvaluation,
     WeeklyPlan,
 )
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.service import (
     NovaEvidencia,
     concluir_missao,
     criar_missao,
 )
-from focusquest.modules.progression.models import FONTE_BONUS, FONTE_CONCLUSAO, XpEntry
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.progression.models import FONTE_BONUS, FONTE_CONCLUSAO, XpEntry
+from kairyaquest.modules.tutoring.domain import (
     REAGENDAMENTO_INVALIDO,
     EstadoDaAcao,
     Papel,
     StatusDaMensagem,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.provider import EventoDoProvedor, Ferramenta, Turno
-from focusquest.modules.tutoring.service import (
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.provider import EventoDoProvedor, Ferramenta, Turno
+from kairyaquest.modules.tutoring.service import (
     ReagendamentoInvalido,
     ResultadoDaConfirmacao,
     Tutoria,
     confirmar_acao,
 )
-from focusquest.modules.users.models import User
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 AGORA = datetime(2026, 9, 25, 15, tzinfo=UTC)

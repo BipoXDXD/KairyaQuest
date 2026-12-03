@@ -9,7 +9,7 @@ chamou direto.
 
 from datetime import UTC, datetime
 
-from focusquest.core.clock import get_clock, system_now
+from kairyaquest.core.clock import get_clock, system_now
 
 
 def test_system_now_devolve_o_instante_atual_em_utc() -> None:

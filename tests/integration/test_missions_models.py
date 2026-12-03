@@ -7,8 +7,8 @@ from sqlalchemy import MetaData, UniqueConstraint, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.modules.missions.domain import MissionState, MissionType
-from focusquest.modules.missions.models import Mission, MissionOperation
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import Mission, MissionOperation
 
 # Nome da copia da tabela que o teste de divergencia cria. Explicito no que e:
 # ninguem deve confundi-lo com uma tabela do esquema.

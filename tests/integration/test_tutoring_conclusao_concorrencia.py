@@ -17,23 +17,23 @@ import pytest
 from sqlalchemy import Engine, delete, select, text
 from sqlalchemy.orm import Session
 
-from focusquest.modules.missions.domain import MissionState, OrigemDoReagendamento
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.domain import MissionState, OrigemDoReagendamento
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionOperation,
     MissionReschedule,
 )
-from focusquest.modules.missions.service import concluir_missao, criar_missao
-from focusquest.modules.progression.models import XpEntry
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.missions.service import concluir_missao, criar_missao
+from kairyaquest.modules.progression.models import XpEntry
+from kairyaquest.modules.tutoring.domain import (
     REAGENDAMENTO_INVALIDO,
     EstadoDaAcao,
     Papel,
     StatusDaMensagem,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.service import (
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.service import (
     Executada,
     ReagendamentoInvalido,
     ResultadoDaConfirmacao,

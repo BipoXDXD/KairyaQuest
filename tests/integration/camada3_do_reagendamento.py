@@ -11,25 +11,25 @@ from urllib.parse import urlsplit
 import httpx2
 from pydantic import ValidationError
 
-from focusquest.core.config import Settings
-from focusquest.core.idioma import Idioma
-from focusquest.modules.missions.domain import MissionState, MissionType
-from focusquest.modules.missions.models import Mission
-from focusquest.modules.tutoring import groq_provider
-from focusquest.modules.tutoring.context import montar_turno
-from focusquest.modules.tutoring.domain import TipoDeAcao
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from focusquest.modules.tutoring.persona import persona_do_idioma
-from focusquest.modules.tutoring.provider import (
+from integration import camada3
+from integration.espiao import Espiao, provedor_espionado
+from kairyaquest.core.config import Settings
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import Mission
+from kairyaquest.modules.tutoring import groq_provider
+from kairyaquest.modules.tutoring.context import montar_turno
+from kairyaquest.modules.tutoring.domain import TipoDeAcao
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
+from kairyaquest.modules.tutoring.persona import persona_do_idioma
+from kairyaquest.modules.tutoring.provider import (
     MensagemDoTurno,
     Proposta,
     ProvedorIndisponivelError,
     TempoEsgotadoError,
     Turno,
 )
-from focusquest.modules.tutoring.schemas import RescheduleProposal
-from integration import camada3
-from integration.espiao import Espiao, provedor_espionado
+from kairyaquest.modules.tutoring.schemas import RescheduleProposal
 
 _API_REAL = "api.groq.com"
 
@@ -109,7 +109,7 @@ def main() -> None:
         )
     settings = Settings()
     if settings.groq_api_key is None:
-        raise SystemExit("sem FOCUSQUEST_GROQ_API_KEY no ambiente; nada foi gravado")
+        raise SystemExit("sem KAIRYAQUEST_GROQ_API_KEY no ambiente; nada foi gravado")
     provedor, espiao = provedor_espionado(
         chave=settings.groq_api_key.get_secret_value(),
         endpoint=endpoint,

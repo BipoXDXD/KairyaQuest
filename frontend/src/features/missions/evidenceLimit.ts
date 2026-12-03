@@ -5,7 +5,7 @@ import type { EvidenceDraft } from './types'
  * O tamanho maximo do texto da evidencia, em pontos de codigo.
  *
  * Espelha `TAMANHO_MAXIMO_DA_EVIDENCIA`, em
- * src/focusquest/modules/missions/schemas.py; os dois, e o CHECK do banco,
+ * src/kairyaquest/modules/missions/schemas.py; os dois, e o CHECK do banco,
  * estao presos por `tests/unit/test_paridade_dos_limites.py` e
  * `tests/integration/test_checks_da_evidencia.py`.
  */

@@ -3,7 +3,7 @@ import { COUNTER_VISIBLE_FROM, describeQuestionLength, MAX_QUESTION_LENGTH } fro
 
 describe('describeQuestionLength', () => {
   it('espelha o teto do backend', () => {
-    // TAMANHO_MAXIMO_DA_PERGUNTA, em src/focusquest/modules/tutoring/schemas.py.
+    // TAMANHO_MAXIMO_DA_PERGUNTA, em src/kairyaquest/modules/tutoring/schemas.py.
     expect(MAX_QUESTION_LENGTH).toBe(4000)
     expect(COUNTER_VISIBLE_FROM).toBe(3600)
   })

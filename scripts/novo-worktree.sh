@@ -11,13 +11,13 @@
 #     main" feito pelo proprio script (abaixo);
 #  2. escreve o .env dele SO a partir do .env.example da origin/main (a mesma
 #     revisao do worktree), com duas linhas calculadas: o banco de teste,
-#     focusquest_<nome>_test (servidor, credencial e opcoes da URL sao os do
-#     PROPRIO exemplo), e FOCUSQUEST_E2E_PORT_OFFSET -- o passado, ou o PRIMEIRO
+#     kairyaquest_<nome>_test (servidor, credencial e opcoes da URL sao os do
+#     PROPRIO exemplo), e KAIRYAQUEST_E2E_PORT_OFFSET -- o passado, ou o PRIMEIRO
 #     livre de 1 ao teto (24 por padrao; ver "O que e um deslocamento livre",
 #     abaixo). Nenhuma linha, nenhum valor do .env do principal e lido para
 #     montar o .env novo: ele pode ter chave que o exemplo nao conhece
 #     (as Settings recusam chave extra) e segredo real. As chaves de segredo
-#     (FOCUSQUEST_GROQ_API_KEY e afins) nascem em branco, como no exemplo, e
+#     (KAIRYAQUEST_GROQ_API_KEY e afins) nascem em branco, como no exemplo, e
 #     quem precisar delas no worktree as preenche a mao. O .env do principal so
 #     e lido para saber que bancos e deslocamentos os worktrees registrados
 #     (ele incluso) ja ocupam, sem copiar nada;
@@ -92,7 +92,7 @@
 #  - o fim do espaco de portas: 65535 menos a MAIOR base (hoje 8150 -> 57385,
 #    muito acima de 24; so aperta se alguem mover as bases para o topo).
 # As bases NAO colidem com outras portas do projeto: 8000 e 5173 sao as de
-# desenvolvimento, a do PostgreSQL (FOCUSQUEST_DB_PORT) fica fora de todas as
+# desenvolvimento, a do PostgreSQL (KAIRYAQUEST_DB_PORT) fica fora de todas as
 # faixas, e as quatro faixas (8100-8124, 8150-8174, 5273-5297, 5373-5397 para
 # 0 a 24) sao disjuntas entre si.
 #
@@ -106,24 +106,24 @@
 #
 # Recusa, sem criar nada: nome fora de [a-z0-9-] (ou comecando com hifen, ou
 # acima de 30 caracteres -- o nome vira diretorio, branch e banco, e o banco do
-# push, focusquest_<nome>_push_test, precisa caber nos 63 bytes do
+# push, kairyaquest_<nome>_push_test, precisa caber nos 63 bytes do
 # PostgreSQL); o nome reservado "push"; um nome cujo banco (ou banco do push)
 # ja seja o banco, ou o banco do push, de um worktree registrado; destino ou
 # branch que ja existam; deslocamento fora de 0 ao teto, reivindicado por outro
 # worktree ou com porta em uso; fetch da origin/main que falha; copia deste
 # script ou do push-env.sh diferente da origin/main; origin/main sem
-# .env.example, ou com um .env.example sem FOCUSQUEST_TEST_DATABASE_URL ou com um
+# .env.example, ou com um .env.example sem KAIRYAQUEST_TEST_DATABASE_URL ou com um
 # banco que nao termine em _test (o .env do principal nao e necessario); outra execucao em andamento (a trava). E
 # NUNCA escreve por cima de um .env que ja exista no destino.
 #
 # Por que "push" e o UNICO nome reservado (docs/HANDOFF.md): o banco de
-# um worktree e focusquest_<nome>_test, e o gate do push de quem tem o banco
+# um worktree e kairyaquest_<nome>_test, e o gate do push de quem tem o banco
 # R_test usa R_push_test (banco_do_push, em push-env.sh). Os dois so coincidem
-# se "focusquest_<nome>" terminar em "_push"; como <nome> nao tem "_", o unico
+# se "kairyaquest_<nome>" terminar em "_push"; como <nome> nao tem "_", o unico
 # "_" ali e o do prefixo, e isso so acontece com <nome> = "push" -- o banco
-# focusquest_push_test, o do push do principal padrao. "a-push" nao colide com
-# o push de "a" (focusquest_a-push_test contra focusquest_a_push_test). O
-# sentido contrario (o push do worktree novo, focusquest_<nome>_push_test,
+# kairyaquest_push_test, o do push do principal padrao. "a-push" nao colide com
+# o push de "a" (kairyaquest_a-push_test contra kairyaquest_a_push_test). O
+# sentido contrario (o push do worktree novo, kairyaquest_<nome>_push_test,
 # igual ao banco de alguem) nao casa com nenhum banco criado por este script
 # pela mesma razao; so um .env editado a mao casaria, e para ele existe a
 # conferencia contra os worktrees registrados.
@@ -181,7 +181,7 @@ if ! [[ $nome =~ ^[a-z0-9][a-z0-9-]*$ ]] || [ "${#nome}" -gt 30 ]; then
   recusa "nome invalido '${nome}': use so [a-z0-9-], comecando por letra ou digito, com ate 30 caracteres"
 fi
 if [ "$nome" = push ]; then
-  recusa "nome reservado 'push': o banco dele, focusquest_push_test, e o banco do gate do push do principal (o pre-push faria DROP SCHEMA nele no meio da suite); escolha outro nome"
+  recusa "nome reservado 'push': o banco dele, kairyaquest_push_test, e o banco do gate do push do principal (o pre-push faria DROP SCHEMA nele no meio da suite); escolha outro nome"
 fi
 
 # O principal e o PRIMEIRO worktree da lista (o dono do .git), e nao
@@ -246,8 +246,8 @@ bancos_ocupados=""
 while IFS= read -r caminho; do
   valor=""
   if [ -f "${caminho}/.env" ]; then
-    valor="$(valor_no_env "${caminho}/.env" FOCUSQUEST_E2E_PORT_OFFSET)"
-    url_dele="$(valor_no_env "${caminho}/.env" FOCUSQUEST_TEST_DATABASE_URL)"
+    valor="$(valor_no_env "${caminho}/.env" KAIRYAQUEST_E2E_PORT_OFFSET)"
+    url_dele="$(valor_no_env "${caminho}/.env" KAIRYAQUEST_TEST_DATABASE_URL)"
     base_dele="${url_dele%%\?*}"
     banco_dele="${base_dele##*/}"
     if [ "$banco_dele" != "$base_dele" ] && [[ $banco_dele =~ ^.+_test$ ]]; then
@@ -366,7 +366,7 @@ fi
 
 # O nome do banco de teste do worktree novo. A URL (servidor, credencial,
 # opcoes) so e montada depois do fetch, a partir do .env.example da origin/main.
-banco="focusquest_${nome}_test"
+banco="kairyaquest_${nome}_test"
 
 # O banco novo e o banco do push dele nao podem ser nem o banco nem o banco do
 # push de nenhum worktree registrado (o principal incluido).
@@ -414,19 +414,19 @@ done
 exemplo="$(git -C "$principal" show "${base_da_branch}:.env.example" 2>/dev/null)" ||
   recusa "a origin/main nao tem .env.example: o .env do worktree e gerado a partir dele"
 
-# A URL do banco de teste do worktree: o FOCUSQUEST_TEST_DATABASE_URL do
+# A URL do banco de teste do worktree: o KAIRYAQUEST_TEST_DATABASE_URL do
 # .env.example com so o NOME do banco trocado; servidor, credencial e opcoes
 # ficam os do exemplo. Nada vem do .env do principal: copiar dali
 # arrastaria credencial real, e a variavel que o exemplo nao conhece. Sem a
 # linha no exemplo nao ha de onde derivar -- recusa, em vez de cair no banco
 # padrao (o do principal).
-url="$(valor_no_env <(printf '%s\n' "$exemplo") FOCUSQUEST_TEST_DATABASE_URL)"
+url="$(valor_no_env <(printf '%s\n' "$exemplo") KAIRYAQUEST_TEST_DATABASE_URL)"
 [ -n "$url" ] ||
-  recusa "o .env.example da origin/main nao tem FOCUSQUEST_TEST_DATABASE_URL: e dele que o script tira servidor e credencial do banco de teste do worktree"
+  recusa "o .env.example da origin/main nao tem KAIRYAQUEST_TEST_DATABASE_URL: e dele que o script tira servidor e credencial do banco de teste do worktree"
 base="${url%%\?*}"
 consulta="${url:${#base}}"
 [[ ${base##*/} =~ _test$ ]] ||
-  recusa "FOCUSQUEST_TEST_DATABASE_URL do .env.example da origin/main nao aponta para um banco que termine em _test"
+  recusa "KAIRYAQUEST_TEST_DATABASE_URL do .env.example da origin/main nao aponta para um banco que termine em _test"
 url_nova="${base%/*}/${banco}${consulta}"
 
 # O .env novo, montado ANTES de criar qualquer coisa: as linhas do
@@ -436,10 +436,10 @@ url_nova="${base%/*}/${banco}${consulta}"
 env_novo=""
 while IFS= read -r linha || [ -n "$linha" ]; do
   case "$linha" in
-    FOCUSQUEST_TEST_DATABASE_URL=*)
-      linha="FOCUSQUEST_TEST_DATABASE_URL=${url_nova}"
+    KAIRYAQUEST_TEST_DATABASE_URL=*)
+      linha="KAIRYAQUEST_TEST_DATABASE_URL=${url_nova}"
       ;;
-    FOCUSQUEST_E2E_PORT_OFFSET=*) continue ;;
+    KAIRYAQUEST_E2E_PORT_OFFSET=*) continue ;;
   esac
   env_novo="${env_novo}${linha}
 "
@@ -447,7 +447,7 @@ done <<<"$exemplo"
 env_novo="${env_novo}
 # Worktree ${nome} (scripts/novo-worktree.sh): banco de teste e portas do E2E
 # proprios, para rodar o gate ao mesmo tempo que os outros worktrees.
-FOCUSQUEST_E2E_PORT_OFFSET=${deslocamento}
+KAIRYAQUEST_E2E_PORT_OFFSET=${deslocamento}
 "
 
 mkdir -p "${principal}/.claude/worktrees" "${principal}/.superpowers/sdd/worktree-ledgers"

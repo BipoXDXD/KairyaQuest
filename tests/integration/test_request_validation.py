@@ -14,19 +14,19 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from focusquest.core.config import Settings
-from focusquest.core.database import get_engine, get_session
-from focusquest.main import app
-from focusquest.modules.missions.cycle_schemas import PlanCreate
-from focusquest.modules.missions.schemas import (
+from kairyaquest.core.config import Settings
+from kairyaquest.core.database import get_engine, get_session
+from kairyaquest.main import app
+from kairyaquest.modules.missions.cycle_schemas import PlanCreate
+from kairyaquest.modules.missions.schemas import (
     MissionComplete,
     MissionCreate,
     MissionRescheduleIn,
     MissionStart,
 )
-from focusquest.modules.tutoring.dependencies import get_tutoria
-from focusquest.modules.tutoring.schemas import ActionConfirm, MessageCreate
-from focusquest.modules.tutoring.service import Tutoria
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.schemas import ActionConfirm, MessageCreate
+from kairyaquest.modules.tutoring.service import Tutoria
 
 MISSAO: dict[str, Any] = {
     "instructions": "estudar",
@@ -247,8 +247,8 @@ def test_erro_interno_nao_e_traduzido_em_422(
 ) -> None:
     """Usa uma dependencia da rota existente; nao registra rota de produto."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("FOCUSQUEST_DATABASE_URL", raising=False)
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
 
     def falhar() -> Never:
         if tipo is ValidationError:

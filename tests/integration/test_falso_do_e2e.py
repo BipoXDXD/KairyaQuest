@@ -16,14 +16,6 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from focusquest.modules.tutoring.groq_provider import ProvedorGroq
-from focusquest.modules.tutoring.provider import (
-    Delta,
-    MensagemDoTurno,
-    Proposta,
-    ProvedorIndisponivelError,
-    Turno,
-)
 from integration import provedor_falso
 from integration.falso_do_e2e import (
     LINHA_DE_PRONTO,
@@ -38,6 +30,14 @@ from integration.provedor_falso import (
     Roteiro,
     ServidorGroqFalso,
     Texto,
+)
+from kairyaquest.modules.tutoring.groq_provider import ProvedorGroq
+from kairyaquest.modules.tutoring.provider import (
+    Delta,
+    MensagemDoTurno,
+    Proposta,
+    ProvedorIndisponivelError,
+    Turno,
 )
 
 RAIZ = Path(__file__).resolve().parents[2]

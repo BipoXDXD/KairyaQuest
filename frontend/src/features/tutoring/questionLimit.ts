@@ -4,7 +4,7 @@ import type { Counter } from '../../shared/types/counter'
  * O tamanho maximo da pergunta, em pontos de codigo.
  *
  * Espelha `TAMANHO_MAXIMO_DA_PERGUNTA`, em
- * src/focusquest/modules/tutoring/schemas.py. O numero foi decidido pelo dono
+ * src/kairyaquest/modules/tutoring/schemas.py. O numero foi decidido pelo dono
  * (pendencia 41) e tests/unit/test_limite_da_pergunta.py reprova se os dois
  * divergirem; o teste le esta declaracao como texto, entao mantenha a forma
  * `export const MAX_QUESTION_LENGTH = <inteiro>`.

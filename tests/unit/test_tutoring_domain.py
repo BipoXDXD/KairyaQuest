@@ -2,8 +2,8 @@
 
 import pytest
 
-from focusquest.modules.missions.domain import TransicaoIlegalError
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.missions.domain import TransicaoIlegalError
+from kairyaquest.modules.tutoring.domain import (
     EstadoDaAcao,
     validar_transicao_da_acao,
 )

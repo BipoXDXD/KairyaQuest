@@ -14,15 +14,15 @@ from sqlalchemy import MetaData, UniqueConstraint, delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from focusquest.modules.missions.domain import MissionState, MissionType
-from focusquest.modules.missions.models import Mission
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import Mission
+from kairyaquest.modules.tutoring.domain import (
     EstadoDaAcao,
     Papel,
     StatusDaMensagem,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
 
 ESTUDANTE = 1
 AGORA = datetime(2026, 9, 19, 12, 0, tzinfo=UTC)

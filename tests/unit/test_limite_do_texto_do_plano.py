@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from focusquest.modules.missions import cycle_schemas
-from focusquest.modules.missions.cycle_schemas import (
+from kairyaquest.modules.missions import cycle_schemas
+from kairyaquest.modules.missions.cycle_schemas import (
     TAMANHO_MAXIMO_DO_TEXTO_DO_PLANO,
 )
 

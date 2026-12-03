@@ -9,21 +9,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine, get_session
-from focusquest.main import app
-from focusquest.modules.missions.domain import MissionState
-from focusquest.modules.missions.models import Mission, MissionOperation, WeeklyPlan
-from focusquest.modules.progression.models import UserAchievement, XpEntry
-from focusquest.modules.tutoring.dependencies import get_tutoria
-from focusquest.modules.tutoring.domain import (
-    EstadoDaAcao,
-    Papel,
-    StatusDaMensagem,
-    TipoDeAcao,
-)
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.service import Tutoria
 from integration.conftest import Conversa
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
@@ -31,6 +16,21 @@ from integration.provedor_falso import (
     ServidorGroqFalso,
     Texto,
 )
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine, get_session
+from kairyaquest.main import app
+from kairyaquest.modules.missions.domain import MissionState
+from kairyaquest.modules.missions.models import Mission, MissionOperation, WeeklyPlan
+from kairyaquest.modules.progression.models import UserAchievement, XpEntry
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.domain import (
+    EstadoDaAcao,
+    Papel,
+    StatusDaMensagem,
+    TipoDeAcao,
+)
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.service import Tutoria
 
 AGORA = datetime(2026, 9, 21, 15, tzinfo=UTC)
 TEXTO = "  Revisão 🗡️\nÁrvore de decisões 漢字  "

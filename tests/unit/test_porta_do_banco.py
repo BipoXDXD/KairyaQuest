@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import make_url
 
-from focusquest.core.config import Settings
+from kairyaquest.core.config import Settings
 
 
 @dataclass(frozen=True)
@@ -56,22 +56,22 @@ def porta_da_url(url: str) -> int:
 
 
 def test_ocorrencia_aponta_arquivo_linha_e_porta() -> None:
-    texto = "# comentario\nFOCUSQUEST_DB_PORT=55433\n"
-    achadas = ocorrencias_em(".env.example", texto, r"^FOCUSQUEST_DB_PORT=(\d+)$", int)
+    texto = "# comentario\nKAIRYAQUEST_DB_PORT=55433\n"
+    achadas = ocorrencias_em(".env.example", texto, r"^KAIRYAQUEST_DB_PORT=(\d+)$", int)
     assert achadas == [Ocorrencia(".env.example", 2, 55433)]
     assert str(achadas[0]) == ".env.example:2: 55433"
 
 
 def test_porta_vem_da_url_do_banco() -> None:
-    url = "postgresql+psycopg://u:p@127.0.0.1:55432/focusquest_test"
+    url = "postgresql+psycopg://u:p@127.0.0.1:55432/kairyaquest_test"
     assert porta_da_url(url) == 55432
 
 
 def test_url_sem_porta_e_recusada_com_o_local() -> None:
-    texto = "FOCUSQUEST_DATABASE_URL=postgresql+psycopg://u:p@127.0.0.1/focusquest\n"
+    texto = "KAIRYAQUEST_DATABASE_URL=postgresql+psycopg://u:p@127.0.0.1/kairyaquest\n"
     with pytest.raises(ValueError, match=r"^\.env\.example:1: URL sem porta"):
         ocorrencias_em(
-            ".env.example", texto, r"^FOCUSQUEST_DATABASE_URL=(\S+)$", porta_da_url
+            ".env.example", texto, r"^KAIRYAQUEST_DATABASE_URL=(\S+)$", porta_da_url
         )
 
 
@@ -98,15 +98,15 @@ class Extrator:
 # Contagem esperada de proposito: uma linha reformatada que o regex deixe de
 # achar reprova aqui, em vez de passar por nao haver nada para comparar.
 EXTRATORES = (
-    Extrator("compose.yaml", r"\$\{FOCUSQUEST_DB_PORT:-(\d+)\}:5432", 1),
-    Extrator(".env.example", r"^FOCUSQUEST_DB_PORT=(\d+)$", 1),
+    Extrator("compose.yaml", r"\$\{KAIRYAQUEST_DB_PORT:-(\d+)\}:5432", 1),
+    Extrator(".env.example", r"^KAIRYAQUEST_DB_PORT=(\d+)$", 1),
     Extrator(
-        ".env.example", r"^FOCUSQUEST_(?:TEST_)?DATABASE_URL=(\S+)$", 2, porta_da_url
+        ".env.example", r"^KAIRYAQUEST_(?:TEST_)?DATABASE_URL=(\S+)$", 2, porta_da_url
     ),
     Extrator(".github/workflows/quality.yml", r"^\s*-\s*(\d+):5432\s*$", 2),
     Extrator(
         ".github/workflows/quality.yml",
-        r"FOCUSQUEST_(?:TEST_)?DATABASE_URL:\s*(\S+)",
+        r"KAIRYAQUEST_(?:TEST_)?DATABASE_URL:\s*(\S+)",
         4,
         porta_da_url,
     ),
@@ -116,7 +116,7 @@ EXTRATORES = (
 # Arquivos que FALAM da porta, inclusive em comentario. Toda mencao `55xxx`
 # neles precisa ser a porta padrao.
 ARQUIVOS_QUE_CITAM_A_PORTA = (
-    "src/focusquest/core/config.py",
+    "src/kairyaquest/core/config.py",
     ".env.example",
     "compose.yaml",
     ".github/workflows/quality.yml",

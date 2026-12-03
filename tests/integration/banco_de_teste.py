@@ -15,11 +15,11 @@ mesmo arranjo do servidor falso do E2E.
 from sqlalchemy import Engine, make_url, text
 from sqlalchemy.engine import URL
 
-from focusquest.core.configuracao_de_teste import (
+from kairyaquest.core.configuracao_de_teste import (
     ConfiguracaoDeTeste,
     exigir_alvo_de_banco_de_teste,
 )
-from focusquest.core.database import create_engine_from_url
+from kairyaquest.core.database import create_engine_from_url
 
 
 def exigir_banco_de_teste(engine: Engine) -> None:
@@ -39,11 +39,11 @@ def exigir_banco_de_teste(engine: Engine) -> None:
        o nome nao bastava: `...@127.0.0.1:5432/qualquer_test` termina em
        `_test` e mesmo assim aponta para a instalacao local do PostgreSQL da
        porta 5432, que NAO pertence a este projeto. Um
-       FOCUSQUEST_TEST_DATABASE_URL mal configurado levaria o
+       KAIRYAQUEST_TEST_DATABASE_URL mal configurado levaria o
        `DROP SCHEMA public CASCADE` para o banco de outra pessoa.
 
     2. **O nome termina em `_test`.** A condicao 1 sozinha aprovaria alguem
-       que apontasse a propria FOCUSQUEST_TEST_DATABASE_URL para o banco de
+       que apontasse a propria KAIRYAQUEST_TEST_DATABASE_URL para o banco de
        desenvolvimento -- a URL bateria com a configuracao, porque a
        configuracao e que esta errada. Esta segunda camada nao consulta a
        configuracao; e a convencao de nome que o .env.example estabelece,
@@ -87,7 +87,7 @@ def criar_banco_se_ausente(engine: Engine) -> None:
     """Cria o banco de teste do `engine` se ele ainda nao existir.
 
     Pendencia 19: cada worktree aponta o seu `.env` para um banco de teste
-    proprio (`focusquest_<nome>_test`), e o pre-push usa outro
+    proprio (`kairyaquest_<nome>_test`), e o pre-push usa outro
     (`..._push_test`). Esses bancos nao nascem no `init-test-db.sql`, que so
     roda na criacao do volume -- nascem aqui, no primeiro uso.
 
@@ -98,7 +98,7 @@ def criar_banco_se_ausente(engine: Engine) -> None:
 
     `CREATE DATABASE` nao roda dentro de transacao, dai o `AUTOCOMMIT`; e o
     nome vai entre aspas pelo preparador do dialeto, porque o
-    `novo-worktree.sh` aceita hifen (`focusquest_meu-tema_test`), que sem aspas
+    `novo-worktree.sh` aceita hifen (`kairyaquest_meu-tema_test`), que sem aspas
     seria erro de sintaxe. Nao ha `DROP DATABASE` em lugar nenhum deste modulo.
     """
     exigir_banco_de_teste(engine)

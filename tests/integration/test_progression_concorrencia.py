@@ -18,14 +18,14 @@ from sqlalchemy import Engine, delete, func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from focusquest.core.clock import system_now
-from focusquest.modules.missions.domain import MissionState, MissionType, xp_da_missao
-from focusquest.modules.missions.models import Mission, MissionOperation
-from focusquest.modules.missions.service import concluir_missao, criar_missao
-from focusquest.modules.progression import service as progression_service
-from focusquest.modules.progression.domain import Codigo
-from focusquest.modules.progression.models import UserAchievement, XpEntry
-from focusquest.modules.progression.service import registrar_conclusao
+from kairyaquest.core.clock import system_now
+from kairyaquest.modules.missions.domain import MissionState, MissionType, xp_da_missao
+from kairyaquest.modules.missions.models import Mission, MissionOperation
+from kairyaquest.modules.missions.service import concluir_missao, criar_missao
+from kairyaquest.modules.progression import service as progression_service
+from kairyaquest.modules.progression.domain import Codigo
+from kairyaquest.modules.progression.models import UserAchievement, XpEntry
+from kairyaquest.modules.progression.service import registrar_conclusao
 
 # O usuario unico semeado pela migracao (README s8). Repetido, e nao
 # importado de outro modulo de teste, pelo mesmo motivo de

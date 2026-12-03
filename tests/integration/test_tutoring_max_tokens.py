@@ -16,34 +16,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine
-from focusquest.main import app
-from focusquest.modules.missions.models import Mission, MissionOperation, WeeklyPlan
-from focusquest.modules.progression.models import UserAchievement, XpEntry
-from focusquest.modules.tutoring.dependencies import get_tutoria
-from focusquest.modules.tutoring.domain import Papel, StatusDaMensagem
-from focusquest.modules.tutoring.groq_provider import ProvedorGroq
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.provider import (
-    Delta,
-    EventoDoProvedor,
-    Ferramenta,
-    Fim,
-    MensagemDoTurno,
-    Parada,
-    Provedor,
-    Turno,
-)
-from focusquest.modules.tutoring.service import (
-    ParaGerar,
-    PerguntaGravada,
-    RespostaConcluida,
-    Trecho,
-    Tutoria,
-    preparar_turno,
-    transmitir,
-)
 from integration.conftest import Conversa
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
@@ -53,6 +25,34 @@ from integration.provedor_falso import (
     Texto,
     TratadorDoFalso,
     eventos_do_roteiro,
+)
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine
+from kairyaquest.main import app
+from kairyaquest.modules.missions.models import Mission, MissionOperation, WeeklyPlan
+from kairyaquest.modules.progression.models import UserAchievement, XpEntry
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.domain import Papel, StatusDaMensagem
+from kairyaquest.modules.tutoring.groq_provider import ProvedorGroq
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.provider import (
+    Delta,
+    EventoDoProvedor,
+    Ferramenta,
+    Fim,
+    MensagemDoTurno,
+    Parada,
+    Provedor,
+    Turno,
+)
+from kairyaquest.modules.tutoring.service import (
+    ParaGerar,
+    PerguntaGravada,
+    RespostaConcluida,
+    Trecho,
+    Tutoria,
+    preparar_turno,
+    transmitir,
 )
 
 AGORA = datetime(2026, 9, 21, 15, tzinfo=UTC)

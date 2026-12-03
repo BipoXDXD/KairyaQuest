@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from focusquest.core import database
+from kairyaquest.core import database
 
 # Quanto a primeira criacao espera a segunda thread entrar. Sem a trava a
 # segunda entra em microssegundos e acorda a primeira na hora; com a trava ela
@@ -27,9 +27,9 @@ CHAMADORES_SIMULTANEOS = 4
 
 @pytest.fixture
 def ambiente_configurado(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("FOCUSQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/d")
+    monkeypatch.setenv("KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/d")
     monkeypatch.setenv(
-        "FOCUSQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/t"
+        "KAIRYAQUEST_TEST_DATABASE_URL", "postgresql+psycopg://u:p@h:55432/t"
     )
     # Sem o chdir o `Settings` leria o .env real do repositorio.
     monkeypatch.chdir(tmp_path)
@@ -80,8 +80,8 @@ def test_chamadas_simultaneas_criam_uma_unica_engine(
 def test_configuracao_ausente_levanta_de_novo_sem_prender_a_trava(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.delenv("FOCUSQUEST_DATABASE_URL", raising=False)
-    monkeypatch.delenv("FOCUSQUEST_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("KAIRYAQUEST_TEST_DATABASE_URL", raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(database, "_engine", None)
 

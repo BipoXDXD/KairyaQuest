@@ -1,0 +1,343 @@
+"""Groq Free: destino/modelo fixos, sem retries, redirecionamento ou fallback.
+
+A gratuidade depende da conta Groq permanecer Free. A API de completions nao
+informa o plano de cobranca; este adaptador nunca altera plano nem compra cota.
+"""
+
+import json
+import logging
+import re
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
+from typing import Any, Literal
+
+import httpx2
+from pydantic import BaseModel, Field, ValidationError
+
+from kairyaquest.modules.tutoring.domain import TipoDeAcao
+from kairyaquest.modules.tutoring.leitura import (
+    ESPERA_REAL,
+    ROTULO_DA_AVALIACAO,
+    Espera,
+    ler_com_prazo,
+)
+from kairyaquest.modules.tutoring.provider import (
+    Delta,
+    EventoDoProvedor,
+    Ferramenta,
+    Fim,
+    Parada,
+    Proposta,
+    ProvedorIndisponivelError,
+    TempoEsgotadoError,
+    Turno,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
+    DESCRICAO_DA_FERRAMENTA as DESCRICAO_DA_FERRAMENTA,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
+    DESCRICAO_DO_PLANO as DESCRICAO_DO_PLANO,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
+    DESCRICAO_DO_REAGENDAMENTO as DESCRICAO_DO_REAGENDAMENTO,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
+    esquema_da_proposta as esquema_da_proposta,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
+    esquema_do_plano as esquema_do_plano,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
+    esquema_do_reagendamento as esquema_do_reagendamento,
+)
+
+MODELO_GROQ = "openai/gpt-oss-20b"
+ENDPOINT_GROQ = "https://api.groq.com/openai/v1/chat/completions"
+
+# Tentativas automaticas do cliente HTTP, alem da primeira chamada: NENHUMA.
+# Qualquer retry multiplicaria o pior caso e violaria o orcamento do proxy.
+TENTATIVAS = 0
+
+# As fases da chamada que NAO sao a espera pelo modelo, cada uma com o seu
+# relogio no `httpx2.Timeout`. `connect + write + pool` (6 s) somados ao
+# `read` (54 s) ficam abaixo do `proxy_read_timeout` (90 s) menos a folga do
+# orfao (30 s), conferido em `tests/unit/test_prazos_coerentes.py`.
+CONEXAO_SEGUNDOS = 3.0
+ESCRITA_SEGUNDOS = 2.0
+FILA_DO_POOL_SEGUNDOS = 1.0
+
+# Teto de saida da avaliacao: um `feedback` de ate 1500 caracteres mais o JSON
+# da ferramenta e o `reasoning_effort="low"` precisam caber com folga.
+MAX_TOKENS_DA_AVALIACAO = 2048
+
+_LOGGER = logging.getLogger(__name__)
+# Cabecalhos de limite de taxa da API Groq; qualquer outro (`location`,
+# `set-cookie`, `request-id`, `authorization`...) fica fora do log.
+_CABECALHOS_DE_LIMITE = (
+    "retry-after",
+    "x-ratelimit-limit-requests",
+    "x-ratelimit-limit-tokens",
+    "x-ratelimit-remaining-requests",
+    "x-ratelimit-remaining-tokens",
+    "x-ratelimit-reset-requests",
+    "x-ratelimit-reset-tokens",
+)
+_TAMANHO_MAXIMO_DO_VALOR = 64
+# Espaco, "=", quebra de linha e controle forjariam campos ou linhas no log.
+_FORA_DO_SEGURO = re.compile(r"[^A-Za-z0-9._:,+-]")
+
+_PARADAS: dict[str | None, Parada] = {
+    "length": Parada.CORTADA,
+    "content_filter": Parada.RECUSADA,
+}
+
+
+def _valor_seguro(valor: str) -> str:
+    return _FORA_DO_SEGURO.sub("?", valor[:_TAMANHO_MAXIMO_DO_VALOR])
+
+
+def _descrever_limites(cabecalhos: httpx2.Headers) -> str:
+    return "".join(
+        f" {nome}={_valor_seguro(cabecalhos[nome])}"
+        for nome in _CABECALHOS_DE_LIMITE
+        if nome in cabecalhos
+    )
+
+
+@contextmanager
+def _traduzir_erros() -> Iterator[None]:
+    """Traduz excecoes do transporte HTTP e do payload para os erros do provedor.
+
+    Um ponto so, para `responder` e `avaliar`. Um `GeneratorExit` (consumidor
+    interrompeu o stream) e excecoes nao relacionadas atravessam sem captura.
+    """
+    try:
+        yield
+    except httpx2.TimeoutException as erro:
+        raise TempoEsgotadoError("o provedor demorou alem do limite") from erro
+    except (httpx2.HTTPError, ValidationError, ValueError) as erro:
+        if isinstance(erro, httpx2.HTTPStatusError):
+            _LOGGER.warning(
+                "Falha HTTP do provedor: status=%d tipo=%s%s",
+                erro.response.status_code,
+                type(erro).__name__,
+                _descrever_limites(erro.response.headers),
+            )
+        raise ProvedorIndisponivelError(
+            f"o provedor falhou: {type(erro).__name__}"
+        ) from erro
+
+
+class _Funcao(BaseModel):
+    name: str | None = None
+    arguments: str | None = None
+
+
+class _Chamada(BaseModel):
+    index: int = Field(ge=0)
+    function: _Funcao | None = None
+
+
+class _Delta(BaseModel):
+    content: str | None = None
+    tool_calls: list[_Chamada] | None = None
+    refusal: str | None = None
+
+
+class _Escolha(BaseModel):
+    index: Literal[0]
+    delta: _Delta
+    finish_reason: Literal["stop", "tool_calls", "length", "content_filter"] | None = (
+        None
+    )
+
+
+class _Metadados(BaseModel):
+    error: str | None = None
+
+
+class _Fragmento(BaseModel):
+    model: Literal["openai/gpt-oss-20b"]
+    choices: list[_Escolha] = Field(max_length=1)
+    x_groq: _Metadados | None = None
+
+
+class ProvedorGroq:
+    """Implementa o protocolo `Provedor` com Chat Completions em SSE da Groq.
+
+    Quando `endpoint is None`, resolve `ENDPOINT_GROQ` no momento da chamada,
+    permitindo que a guarda de sessao de `tests/conftest.py` bloqueie rede
+    mesmo para instancias ja criadas. Em producao, `Settings` nao expoe campo
+    para alterar o endpoint; `endpoint` existe apenas para o harness de E2E.
+    """
+
+    def __init__(
+        self,
+        *,
+        chave: str,
+        max_tokens: int,
+        timeout_segundos: float,
+        endpoint: str | None = None,
+        transporte: httpx2.BaseTransport | None = None,
+        espera: Espera = ESPERA_REAL,
+    ) -> None:
+        self._chave = chave
+        self._max_tokens = max_tokens
+        self._timeout = timeout_segundos
+        self._endpoint = endpoint
+        self._transporte = transporte
+        self._espera = espera
+        self._teto_da_avaliacao = timeout_segundos
+        self._timeout_cliente = httpx2.Timeout(
+            connect=CONEXAO_SEGUNDOS,
+            read=timeout_segundos,
+            write=ESCRITA_SEGUNDOS,
+            pool=FILA_DO_POOL_SEGUNDOS,
+        )
+
+    @property
+    def modelo(self) -> str:
+        """O modelo fixo que este adaptador chama."""
+        return MODELO_GROQ
+
+    def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
+        """Os eventos da conversa em SSE, com `tool_choice="auto"`."""
+        ferramentas = [
+            Ferramenta(
+                TipoDeAcao.CRIAR_MISSAO.value,
+                DESCRICAO_DA_FERRAMENTA,
+                esquema_da_proposta(),
+            ),
+            Ferramenta(
+                TipoDeAcao.REAGENDAR_MISSAO.value,
+                DESCRICAO_DO_REAGENDAMENTO,
+                esquema_do_reagendamento(),
+            ),
+            Ferramenta(
+                TipoDeAcao.PROPOR_PLANO.value,
+                DESCRICAO_DO_PLANO,
+                esquema_do_plano(),
+            ),
+        ]
+        yield from self._eventos(turno, ferramentas, self._max_tokens, strict=False)
+
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+        """A entrada da chamada de `ferramenta` em modo `strict`, ou `None`
+        quando o modelo se abstem (`stop`), corta (`length`), recusa ou chama
+        mais de uma vez a ferramenta sob teto total de parede (`ler_com_prazo`).
+        """
+        entradas: list[dict[str, Any]] = []
+        parada = Parada.TERMINOU
+        eventos = ler_com_prazo(
+            self._eventos(turno, [ferramenta], MAX_TOKENS_DA_AVALIACAO, strict=True),
+            teto_segundos=self._teto_da_avaliacao,
+            espera=self._espera,
+            rotulo=ROTULO_DA_AVALIACAO,
+        )
+        try:
+            for evento in eventos:
+                if isinstance(evento, Proposta) and evento.nome == ferramenta.nome:
+                    entradas.append(evento.entrada)
+                elif isinstance(evento, Fim):
+                    parada = evento.parada
+        finally:
+            eventos.close()
+        if parada is not Parada.TERMINOU:
+            return None
+        return entradas[0] if len(entradas) == 1 else None
+
+    def _eventos(
+        self,
+        turno: Turno,
+        ferramentas: list[Ferramenta],
+        max_tokens: int,
+        *,
+        strict: bool,
+    ) -> Generator[EventoDoProvedor]:
+        url = ENDPOINT_GROQ if self._endpoint is None else self._endpoint
+        sistema = "\n\n".join(filter(None, (turno.sistema, turno.contexto)))
+        corpo = {
+            "model": MODELO_GROQ,
+            "messages": [
+                {"role": "system", "content": sistema},
+                *({"role": m.papel, "content": m.texto} for m in turno.mensagens),
+            ],
+            "max_completion_tokens": max_tokens,
+            "reasoning_effort": "low",
+            "stream": True,
+            "parallel_tool_calls": False,
+            "tool_choice": "auto",
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": f.nome,
+                        "description": f.descricao,
+                        "parameters": f.esquema,
+                        **({"strict": True} if strict else {}),
+                    },
+                }
+                for f in ferramentas
+            ],
+        }
+        with (
+            _traduzir_erros(),
+            httpx2.Client(
+                timeout=self._timeout_cliente,
+                transport=self._transporte,
+                trust_env=False,
+                follow_redirects=False,
+            ) as cliente,
+            cliente.stream(
+                "POST",
+                url,
+                json=corpo,
+                headers={"Authorization": f"Bearer {self._chave}"},
+            ) as resposta,
+        ):
+            resposta.raise_for_status()
+            chamadas: dict[int, tuple[str | None, str]] = {}
+            motivo: str | None = None
+            recusou = False
+            for linha in resposta.iter_lines():
+                if not linha.startswith("data:"):
+                    continue
+                dados = linha[5:].lstrip(" ")
+                if dados == "[DONE]":
+                    if motivo is None:
+                        raise ValueError("fim sem motivo")
+                    if motivo == "tool_calls" and not recusou:
+                        if not chamadas:
+                            raise ValueError("ferramenta ausente")
+                        for indice in sorted(chamadas):
+                            nome, argumentos = chamadas[indice]
+                            entrada = json.loads(argumentos)
+                            if not nome or not isinstance(entrada, dict):
+                                raise ValueError("ferramenta incompleta")
+                            yield Proposta(nome, entrada)
+                    yield Fim(
+                        Parada.RECUSADA
+                        if recusou
+                        else _PARADAS.get(motivo, Parada.TERMINOU)
+                    )
+                    return
+                fragmento = _Fragmento.model_validate_json(dados)
+                if fragmento.x_groq is not None and fragmento.x_groq.error:
+                    raise ValueError("erro no stream do provedor")
+                if not fragmento.choices:
+                    continue
+                if motivo is not None:
+                    raise ValueError("saida depois do fim")
+                escolha = fragmento.choices[0]
+                recusou = recusou or bool(escolha.delta.refusal)
+                if escolha.delta.content:
+                    yield Delta(escolha.delta.content)
+                for chamada in escolha.delta.tool_calls or []:
+                    if chamada.function is not None:
+                        atual_nome, atual_args = chamadas.get(chamada.index, (None, ""))
+                        chamadas[chamada.index] = (
+                            chamada.function.name or atual_nome,
+                            atual_args + (chamada.function.arguments or ""),
+                        )
+                motivo = escolha.finish_reason
+            raise ValueError("stream sem DONE")

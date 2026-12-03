@@ -7,12 +7,12 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from focusquest.modules.missions.domain import MotivoDoReagendamento
-from focusquest.modules.tutoring.groq_provider import (
+from kairyaquest.modules.missions.domain import MotivoDoReagendamento
+from kairyaquest.modules.tutoring.groq_provider import (
     DESCRICAO_DO_REAGENDAMENTO,
     esquema_do_reagendamento,
 )
-from focusquest.modules.tutoring.schemas import (
+from kairyaquest.modules.tutoring.schemas import (
     CAMPOS_DO_RETRATO,
     RescheduleProposal,
     RetratoDoReagendamento,

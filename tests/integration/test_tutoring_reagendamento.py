@@ -22,34 +22,40 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine
-from focusquest.core.errors import OperacaoReutilizadaError
-from focusquest.main import CodigoDeErro, app
-from focusquest.modules.missions.cycle_service import (
+from integration.provedor_falso import (
+    ChamadaDeFerramenta,
+    Roteiro,
+    ServidorGroqFalso,
+    Texto,
+)
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine
+from kairyaquest.core.errors import OperacaoReutilizadaError
+from kairyaquest.main import CodigoDeErro, app
+from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
 )
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     MissionState,
     MissionType,
     MotivoDoReagendamento,
     OrigemDoReagendamento,
     TransicaoIlegalError,
 )
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionOperation,
     MissionReschedule,
     WeeklyPlan,
 )
-from focusquest.modules.missions.service import (
+from kairyaquest.modules.missions.service import (
     criar_missao,
     iniciar_missao,
     reagendar_missao,
 )
-from focusquest.modules.tutoring.domain import (
+from kairyaquest.modules.tutoring.domain import (
     PRAZO_EXPIRADO,
     PRAZO_FORA_DO_LIMITE,
     PROPOSTA_INVALIDA,
@@ -60,8 +66,8 @@ from focusquest.modules.tutoring.domain import (
     StatusDaMensagem,
     TipoDeAcao,
 )
-from focusquest.modules.tutoring.models import TutorAction, TutorMessage
-from focusquest.modules.tutoring.service import (
+from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
+from kairyaquest.modules.tutoring.service import (
     Executada,
     ForaDoLimite,
     ParaGerar,
@@ -77,13 +83,7 @@ from focusquest.modules.tutoring.service import (
     rejeitar_acao,
     transmitir,
 )
-from focusquest.modules.users.models import User
-from integration.provedor_falso import (
-    ChamadaDeFerramenta,
-    Roteiro,
-    ServidorGroqFalso,
-    Texto,
-)
+from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
 # Um usuario so deste arquivo, criado com commit e apagado na limpeza: o `2`

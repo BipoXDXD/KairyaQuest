@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     MissionState,
     MotivoDoReagendamento,
     OrigemDoReagendamento,
@@ -17,7 +17,7 @@ from focusquest.modules.missions.domain import (
     validar_reagendamento,
     validar_transicao,
 )
-from focusquest.modules.missions.schemas import PrazoComFuso
+from kairyaquest.modules.missions.schemas import PrazoComFuso
 
 AGORA = datetime(2026, 9, 29, 15, 0, tzinfo=UTC)
 ATUAL = AGORA + timedelta(days=2)

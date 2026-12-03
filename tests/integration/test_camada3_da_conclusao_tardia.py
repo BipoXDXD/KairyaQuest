@@ -7,10 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from focusquest.core.idioma import Idioma
-from focusquest.modules.tutoring.domain import TipoDeAcao
-from focusquest.modules.tutoring.persona import persona_do_idioma
-from focusquest.modules.tutoring.provider import Proposta
 from integration import camada3, camada3_da_conclusao_tardia
 from integration.conftest import TIMEOUT_FOLGADO
 from integration.espiao import provedor_espionado
@@ -20,6 +16,10 @@ from integration.provedor_falso import (
     ServidorGroqFalso,
     Texto,
 )
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.tutoring.domain import TipoDeAcao
+from kairyaquest.modules.tutoring.persona import persona_do_idioma
+from kairyaquest.modules.tutoring.provider import Proposta
 
 AGORA = datetime(2026, 10, 1, 15, tzinfo=UTC)
 

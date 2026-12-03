@@ -2,7 +2,7 @@
 
 import pytest
 
-from focusquest.modules.missions.domain import (
+from kairyaquest.modules.missions.domain import (
     EstadoDaAvaliacao,
     FalhaDaAvaliacao,
     MissionState,
@@ -14,8 +14,8 @@ from focusquest.modules.missions.domain import (
     verificacao_da_missao,
     xp_da_missao,
 )
-from focusquest.modules.progression.domain import bonus_da_avaliacao
-from focusquest.modules.tutoring.domain import CodigoDoStream
+from kairyaquest.modules.progression.domain import bonus_da_avaliacao
+from kairyaquest.modules.tutoring.domain import CodigoDoStream
 
 
 @pytest.mark.parametrize(

@@ -4,8 +4,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from focusquest.modules.missions.cycle_domain import DiaDoPlano
-from focusquest.modules.progression.domain import (
+from kairyaquest.modules.missions.cycle_domain import DiaDoPlano
+from kairyaquest.modules.progression.domain import (
     CATALOGO,
     CATALOGO_DERIVADO,
     PAINEL,

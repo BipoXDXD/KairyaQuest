@@ -12,22 +12,22 @@ from urllib.parse import urlsplit
 import httpx2
 from pydantic import ValidationError
 
-from focusquest.core.config import Settings
-from focusquest.core.idioma import Idioma
-from focusquest.modules.evaluation.rubric import (
+from integration.camada3 import sequencia_de_tipos
+from integration.espiao import Espiao, provedor_espionado
+from kairyaquest.core.config import Settings
+from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.evaluation.rubric import (
     FERRAMENTA_DA_AVALIACAO,
     montar_turno_da_avaliacao,
 )
-from focusquest.modules.evaluation.schemas import EvaluationOutput
-from focusquest.modules.missions.evaluation_records import Tentativa
-from focusquest.modules.tutoring import groq_provider
-from focusquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from focusquest.modules.tutoring.provider import (
+from kairyaquest.modules.evaluation.schemas import EvaluationOutput
+from kairyaquest.modules.missions.evaluation_records import Tentativa
+from kairyaquest.modules.tutoring import groq_provider
+from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
+from kairyaquest.modules.tutoring.provider import (
     ProvedorIndisponivelError,
     TempoEsgotadoError,
 )
-from integration.camada3 import sequencia_de_tipos
-from integration.espiao import Espiao, provedor_espionado
 
 REFERENCIA = Path(__file__).with_name("referencia_da_avaliacao_real.json")
 
@@ -67,7 +67,7 @@ def main() -> None:
         )
     settings = Settings()
     if settings.groq_api_key is None:
-        raise SystemExit("sem FOCUSQUEST_GROQ_API_KEY no ambiente; nada foi gravado")
+        raise SystemExit("sem KAIRYAQUEST_GROQ_API_KEY no ambiente; nada foi gravado")
     provedor, espiao = provedor_espionado(
         chave=settings.groq_api_key.get_secret_value(),
         endpoint=endpoint,

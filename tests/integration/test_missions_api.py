@@ -23,24 +23,24 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
 
-from focusquest.core.clock import get_clock
-from focusquest.core.database import get_engine, get_session
-from focusquest.main import app
-from focusquest.modules.missions.domain import (
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.database import get_engine, get_session
+from kairyaquest.main import app
+from kairyaquest.modules.missions.domain import (
     MissionState,
     MissionType,
     xp_para_dificuldade,
 )
-from focusquest.modules.missions.models import (
+from kairyaquest.modules.missions.models import (
     Mission,
     MissionOperation,
 )
-from focusquest.modules.missions.schemas import (
+from kairyaquest.modules.missions.schemas import (
     DIFICULDADE_MAXIMA,
     MAIOR_INTEIRO_DA_COLUNA,
     TAMANHO_MAXIMO_DO_IDENTIFICADOR,
 )
-from focusquest.modules.users.models import User
+from kairyaquest.modules.users.models import User
 
 # O usuario unico semeado pela migracao (README s8) -- o mesmo que o router
 # assume enquanto nao houver autenticacao.
@@ -139,7 +139,7 @@ def _logado(caplog: pytest.LogCaptureFixture) -> str:
     return "\n".join(
         registro.getMessage()
         for registro in caplog.records
-        if registro.name.startswith("focusquest")
+        if registro.name.startswith("kairyaquest")
     )
 
 

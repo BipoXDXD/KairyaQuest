@@ -7,17 +7,17 @@ from sqlalchemy import make_url, pool
 
 # Importados pelo efeito colateral de registrar as tabelas no `Base.metadata`:
 # sem eles, o `target_metadata` do autogenerate nao conheceria a tutoria.
-import focusquest.modules.missions.models  # noqa: F401
-import focusquest.modules.progression.models  # noqa: F401
-import focusquest.modules.tutoring.models  # noqa: F401
-import focusquest.modules.users.models  # noqa: F401
-from focusquest.core.base import Base
-from focusquest.core.config import Settings
-from focusquest.core.configuracao_de_teste import (
+import kairyaquest.modules.missions.models  # noqa: F401
+import kairyaquest.modules.progression.models  # noqa: F401
+import kairyaquest.modules.tutoring.models  # noqa: F401
+import kairyaquest.modules.users.models  # noqa: F401
+from kairyaquest.core.base import Base
+from kairyaquest.core.config import Settings
+from kairyaquest.core.configuracao_de_teste import (
     ConfiguracaoDeTeste,
     exigir_alvo_de_banco_de_teste,
 )
-from focusquest.core.database import create_engine_from_url
+from kairyaquest.core.database import create_engine_from_url
 
 config = context.config
 
@@ -29,8 +29,8 @@ if config.config_file_name is not None:
     #
     # O padrao do `fileConfig` e True, e "existing" ali significa "todo logger
     # que ja foi criado e nao esta nomeado neste arquivo". O alembic.ini nomeia
-    # root, sqlalchemy e alembic; `focusquest.*` nao esta la. Resultado
-    # medido: depois de um `upgrade`, `logging.getLogger("focusquest.main")`
+    # root, sqlalchemy e alembic; `kairyaquest.*` nao esta la. Resultado
+    # medido: depois de um `upgrade`, `logging.getLogger("kairyaquest.main")`
     # volta com `disabled = True`, e todo log da aplicacao desaparece em
     # silencio pelo resto do processo. Foi assim que o teste do 404 de missao
     # alheia descobriu o problema: o handler rodava e o log nao chegava.
