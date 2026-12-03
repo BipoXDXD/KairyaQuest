@@ -221,6 +221,12 @@ export const en = {
   'tutoring.message.fallback':
     "Answered by a substitute model ({model}) because the main model couldn't answer this question.",
   'tutoring.input.label': 'Your message to Kairya',
+  'tutoring.shortcuts.label': 'Quick shortcuts',
+  'tutoring.shortcut.notUnderstood': "I didn't understand",
+  'tutoring.shortcut.wantHint': 'I want a hint',
+  'tutoring.shortcut.splitMission': 'Split this mission',
+  'tutoring.shortcut.shortOnTime': "I'm short on time",
+  'tutoring.shortcut.replanWeek': 'Replan my week',
   'tutoring.send.idle': 'Send',
   'tutoring.send.busy': 'Sending…',
   'tutoring.counter.remaining.zero': '0 characters left.',
@@ -262,6 +268,22 @@ export const en = {
   'tutoring.proposal.unknown': "This version can't display this proposal.",
   'tutoring.proposal.line.create': "I've left a mission proposal for you to review.",
   'tutoring.proposal.line.reschedule': "I've left a new deadline proposal for you to review.",
+  'tutoring.proposal.line.plan': "I've left a weekly plan proposal for you to review.",
+
+  'tutoring.plan.title': 'Weekly plan proposal',
+  'tutoring.plan.target': 'the weekly plan for {week}',
+  'tutoring.plan.week': 'Week of {date}',
+  'tutoring.plan.mode.create': 'New plan',
+  'tutoring.plan.mode.replan': 'Partial replan',
+  'tutoring.plan.special.title': 'Weekly trial',
+  'tutoring.plan.special.preserved': 'Preserved',
+  'tutoring.plan.days.title': 'Weekly drills',
+  'tutoring.plan.day.number': 'Day {n}',
+  'tutoring.plan.day.preserved': 'Preserved',
+  'tutoring.plan.confirmed': 'Plan created',
+  'tutoring.plan.confirmedAnnouncement': 'Weekly plan confirmed: {week}',
+  'tutoring.plan.rejectedAnnouncement': 'Weekly plan proposal declined: {week}',
+  'tutoring.plan.campaignsLink': 'See it in Campaigns',
 
   'tutoring.reschedule.title': 'Rescheduling proposal',
   'tutoring.reschedule.target': 'the rescheduling: {instructions}',
@@ -445,6 +467,12 @@ export const en = {
     "Couldn't confirm this proposal. Its estimate must be {min} to {max} minutes.",
   'tutoring.actionFailure.deadlineOutOfBounds.message':
     "Couldn't confirm this proposal. Its deadline is over {days} days away.",
+  'tutoring.actionFailure.weekEnded.message':
+    "Couldn't confirm this plan. That week has already ended.",
+  'tutoring.actionFailure.weekTooFar.message':
+    "Couldn't confirm this plan. That week is too far ahead.",
+  'tutoring.actionFailure.planNotReplannable.message':
+    "Couldn't update this plan. No pending future drills remain editable.",
   'tutoring.actionFailure.unconfirmedCreate.message':
     "Couldn't confirm the mission. The server's answer was lost.",
   'tutoring.actionFailure.unconfirmedCreate.recovery':
@@ -461,6 +489,14 @@ export const en = {
     "Couldn't confirm the new deadline: the server timed out.",
   'tutoring.actionFailure.unconfirmedReschedule.network':
     "Couldn't confirm the new deadline: the server is unreachable.",
+  'tutoring.actionFailure.unconfirmedPlan.message':
+    "Couldn't confirm the plan. The server's answer was lost.",
+  'tutoring.actionFailure.unconfirmedPlan.recovery':
+    "Retrying is safe: the plan won't change twice.",
+  'tutoring.actionFailure.unconfirmedPlan.timeout':
+    "Couldn't confirm the plan: the server timed out.",
+  'tutoring.actionFailure.unconfirmedPlan.network':
+    "Couldn't confirm the plan: the server is unreachable.",
   'tutoring.actionFailure.unconfirmedReject.message':
     "Couldn't decline the proposal. The server's answer was lost.",
   'tutoring.actionFailure.unconfirmedReject.recovery': 'Retrying is safe: nothing changes twice.',
@@ -570,6 +606,14 @@ export const en = {
   'campaigns.trail.noPlan':
     "No plan this week. A day without a plan doesn't break your streak, and the trail shows the days again once this week has a plan.",
   'campaigns.trail.week': 'Week of {date}.',
+  'campaigns.trail.streak': 'Streak: {days}',
+  'campaigns.trail.streakDays.zero': '0 days in a row',
+  'campaigns.trail.streakDays.one': '1 day in a row',
+  'campaigns.trail.streakDays.other': '{count} days in a row',
+  'campaigns.trail.milestone': 'Next milestone: {remaining}',
+  'campaigns.trail.milestoneDays.zero': 'milestone reached',
+  'campaigns.trail.milestoneDays.one': '1 day left',
+  'campaigns.trail.milestoneDays.other': '{count} days left',
   'campaigns.trail.today': 'Today',
   'campaigns.trail.refreshFailed': "Couldn't update your trail. It may be out of date.",
   'campaigns.trail.refresh': 'Refresh',

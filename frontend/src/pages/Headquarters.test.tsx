@@ -1,17 +1,16 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { useEffect } from 'react'
+import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Progress } from '../features/progression'
-import type { ActionRead, MessageRead } from '../features/tutoring'
 import type { Mission } from '../shared/types/mission'
 import type { MissionCompletion, Reward } from '../shared/types/reward'
-import { useKairya } from '../features/kairya'
+import { KairyaBubble } from '../features/kairya'
 import { flushPendingEffects } from '../test/flushEffects'
 import { requestsTo, routeFetch, type Route } from '../test/fetchRoutes'
 import { memoryStorage } from '../test/audioDoubles'
 import { renderWithI18n } from '../test/i18n'
 import { stubViewport } from '../test/viewport'
-import { Headquarters } from './Headquarters'
+import { Headquarters, type HeadquartersHandle } from './Headquarters'
 import { HEADQUARTERS_HEADING_ID } from './headings'
 
 /** O progresso que `GET /api/progress` devolve, sem conquista nenhuma por padrao. */
@@ -20,8 +19,7 @@ function progressBody(xp: number, level = 1, floor = 0, next = 100): Progress {
 }
 
 /**
- * A pagina busca cinco recursos na montagem: ciclo, missoes, status e
- * historico da Kairya, e o progresso.
+ * A pagina busca tres recursos na montagem: ciclo, missoes e progresso.
  */
 function stubPage() {
   stubViewport('desktop')
@@ -36,8 +34,6 @@ function stubPage() {
         late_daily: null,
       }),
     'GET /api/missions': () => Response.json([]),
-    'GET /api/tutoring/status': () => Response.json({ available: true }),
-    'GET /api/tutoring/messages': () => Response.json([]),
     'GET /api/progress': () => Response.json(progressBody(20)),
   })
 }
@@ -45,17 +41,7 @@ function stubPage() {
 /** Espera os efeitos das features assentarem, para o teste nao terminar no meio de uma atualizacao. */
 async function settle() {
   await screen.findByTestId('missions-empty')
-  await screen.findByTestId('tutor-greeting')
   await screen.findByTestId('progress-level')
-}
-
-/** Despacha uma celebracao assim que monta, como farao as features que conhecem a Kairya. */
-function CelebrateOnMount() {
-  const { dispatch } = useKairya()
-  useEffect(() => {
-    dispatch({ type: 'celebrate', reason: 'missionDone', detail: null })
-  }, [dispatch])
-  return null
 }
 
 describe('Headquarters', () => {
@@ -75,7 +61,6 @@ describe('Headquarters', () => {
       /^What's open, with its deadline and reward\.$/,
     )
     await screen.findByTestId('missions-empty')
-    await screen.findByTestId('tutor-greeting')
   })
 
   it('anuncia a tela no titulo de nivel 1, em portugues', async () => {
@@ -87,7 +72,6 @@ describe('Headquarters', () => {
     // Espera os efeitos das features assentarem, para o teste nao terminar no
     // meio de uma atualizacao de estado.
     await screen.findByTestId('missions-empty')
-    await screen.findByTestId('tutor-greeting')
     await screen.findByTestId('progress-level')
   })
 
@@ -98,18 +82,13 @@ describe('Headquarters', () => {
 
     expect(screen.getByTestId('missions')).toBeInTheDocument()
     await screen.findByTestId('missions-empty')
-    await screen.findByTestId('tutor-greeting')
     await screen.findByTestId('cycle-no-plan')
     await screen.findByTestId('progress-level')
-    // Uma ida a rede por recurso, e cada uma e de uma feature: a pagina nao
-    // chama a API. Contar o total deixou de servir quando a pagina passou a
-    // compor mais de uma feature (1b-2, o ciclo no B e o progresso no D).
+    // Uma ida a rede por recurso: a pagina nao chama a API.
     expect(requestsTo(fetchMock, 'GET /api/cycle')).toHaveLength(1)
     expect(requestsTo(fetchMock, 'GET /api/missions')).toHaveLength(1)
-    expect(requestsTo(fetchMock, 'GET /api/tutoring/status')).toHaveLength(1)
-    expect(requestsTo(fetchMock, 'GET /api/tutoring/messages')).toHaveLength(1)
     expect(requestsTo(fetchMock, 'GET /api/progress')).toHaveLength(1)
-    expect(fetchMock).toHaveBeenCalledTimes(5)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('compoe a missao de hoje acima do quadro de avulsas', async () => {
@@ -118,7 +97,6 @@ describe('Headquarters', () => {
     renderWithI18n(<Headquarters />)
 
     await screen.findByTestId('missions-empty')
-    await screen.findByTestId('tutor-greeting')
     await screen.findByTestId('cycle-no-plan')
     await screen.findByTestId('progress-level')
     expect(
@@ -127,36 +105,12 @@ describe('Headquarters', () => {
     ).not.toBe(0)
   })
 
-  it('a bolha da Kairya fica no main, logo abaixo do cabeçalho e acima do progresso', async () => {
-    stubPage()
-
-    renderWithI18n(
-      <>
-        <Headquarters />
-        <CelebrateOnMount />
-      </>,
-    )
-
-    const bubble = await screen.findByRole('figure', { name: 'Kairya' })
-    await screen.findByTestId('progress-level')
-    const main = screen.getByTestId('headquarters')
-    expect(main).toContainElement(bubble)
-    const hero = screen.getByRole('heading', { level: 1 })
-    const before = (a: Node, b: Node) =>
-      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
-    expect(before(hero, bubble)).not.toBe(0)
-    expect(before(bubble, screen.getByTestId('progress'))).not.toBe(0)
-    expect(bubble).toHaveTextContent('Feito. Isso é treino de verdade.')
-    await settle()
-  })
-
   it('o painel de progresso fica acima da missão de hoje', async () => {
     stubPage()
 
     renderWithI18n(<Headquarters />)
 
     await screen.findByTestId('missions-empty')
-    await screen.findByTestId('tutor-greeting')
     await screen.findByTestId('cycle-no-plan')
     await screen.findByTestId('progress-level')
     expect(
@@ -175,7 +129,6 @@ describe('Headquarters', () => {
     expect(heading).toHaveAttribute('tabindex', '-1')
     expect(screen.getByTestId('headquarters')).toBeVisible()
     await screen.findByTestId('missions-empty')
-    await screen.findByTestId('tutor-greeting')
     await screen.findByTestId('progress-level')
   })
 
@@ -223,31 +176,48 @@ describe('Headquarters', () => {
     await settle()
   })
 
-  it('oculta, esconde o main e o painel da Kairya, sem desmontar', async () => {
+  it('oculta, esconde o Quartel-General sem desmontar', async () => {
     stubPage()
 
     renderWithI18n(<Headquarters hidden />)
 
-    // O `main` leva o proprio `hidden` (so um `main` sem ele por documento);
-    // o painel da Kairya, fora do `main`, some pela raiz.
     expect(screen.getByTestId('headquarters')).toHaveAttribute('hidden')
-    expect(screen.getByTestId('tutor-panel')).not.toBeVisible()
     // Montado: as features buscaram os dados mesmo ocultas.
     await screen.findByTestId('missions-empty')
-    await screen.findByTestId('tutor-greeting')
+    await screen.findByTestId('cycle-no-plan')
     await screen.findByTestId('progress-level')
   })
 
-  it('compoe o painel da Kairya ao lado do quadro', async () => {
-    stubPage()
+  it('encaminha ref (HeadquartersHandle) para atualizar quadro, ciclo e progresso em silêncio', async () => {
+    let xp = 20
+    const fetchMock = routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () => Response.json(progressBody(xp)),
+    })
+    const ref = createRef<HeadquartersHandle>()
+    renderWithI18n(<Headquarters ref={ref} />)
+    await settle()
 
-    renderWithI18n(<Headquarters />)
+    xp = 80
+    act(() => {
+      ref.current?.refresh()
+    })
 
-    expect(screen.getByRole('complementary', { name: 'Kairya' })).toBeInTheDocument()
-    expect(screen.getByTestId('missions')).toBeInTheDocument()
-    await screen.findByTestId('missions-empty')
-    await screen.findByTestId('tutor-greeting')
-    await screen.findByTestId('progress-level')
+    await waitFor(() => {
+      expect(screen.getByTestId('progress-total')).toHaveTextContent('80 XP no total')
+    })
+    expect(requestsTo(fetchMock, 'GET /api/missions')).toHaveLength(2)
+    expect(requestsTo(fetchMock, 'GET /api/cycle')).toHaveLength(2)
+    expect(requestsTo(fetchMock, 'GET /api/progress')).toHaveLength(2)
   })
 
   it.each([
@@ -262,11 +232,9 @@ describe('Headquarters', () => {
       const { rerender } = renderWithI18n(<Headquarters hidden={initialHidden} />, { strict })
       await screen.findByTestId('progress-level')
       await screen.findByTestId('cycle-no-plan')
-      await screen.findByTestId('tutor-greeting')
       const initialCalls = strict ? 2 : 1
       expect(requestsTo(fetchMock, 'GET /api/cycle')).toHaveLength(initialCalls)
       expect(requestsTo(fetchMock, 'GET /api/progress')).toHaveLength(initialCalls)
-      const input = screen.getByTestId('tutor-input')
       rerender(<Headquarters hidden={initialHidden} />)
       if (!initialHidden) rerender(<Headquarters hidden />)
       rerender(<Headquarters hidden />)
@@ -275,7 +243,6 @@ describe('Headquarters', () => {
       await act(async () => rerender(<Headquarters hidden={false} />))
       expect(requestsTo(fetchMock, 'GET /api/cycle')).toHaveLength(initialCalls + 1)
       expect(requestsTo(fetchMock, 'GET /api/progress')).toHaveLength(initialCalls + 1)
-      expect(screen.getByTestId('tutor-input')).toBe(input)
       await act(async () => rerender(<Headquarters />))
       expect(requestsTo(fetchMock, 'GET /api/cycle')).toHaveLength(initialCalls + 1)
       expect(requestsTo(fetchMock, 'GET /api/progress')).toHaveLength(initialCalls + 1)
@@ -341,8 +308,6 @@ describe('Headquarters', () => {
           late_daily: null,
         }),
       'GET /api/missions': () => Response.json([avulsa]),
-      'GET /api/tutoring/status': () => Response.json({ available: true }),
-      'GET /api/tutoring/messages': () => Response.json([]),
       'GET /api/progress': (_init, call) =>
         call === 1 ? Response.json(progressBody(20)) : segundoProgresso,
       'POST /api/missions/21/complete': () => Response.json(completion),
@@ -350,7 +315,6 @@ describe('Headquarters', () => {
 
     renderWithI18n(<Headquarters />)
     const list = await screen.findByTestId('missions-list')
-    await screen.findByTestId('tutor-greeting')
     await screen.findByTestId('cycle-no-plan')
     await screen.findByTestId('progress-level')
     expect(screen.getByTestId('progress-total')).toHaveTextContent('20 XP no total')
@@ -435,8 +399,6 @@ describe('Headquarters', () => {
               },
         ),
       'GET /api/missions': () => Response.json([]),
-      'GET /api/tutoring/status': () => Response.json({ available: true }),
-      'GET /api/tutoring/messages': () => Response.json([]),
       'GET /api/progress': (_init, call) =>
         Response.json(call === 1 ? progressBody(20) : progressBody(60)),
       'POST /api/missions/22/complete': () => Response.json(completion),
@@ -445,7 +407,6 @@ describe('Headquarters', () => {
     renderWithI18n(<Headquarters />)
     await screen.findByTestId('mission-item')
     await screen.findByTestId('missions-empty')
-    await screen.findByTestId('tutor-greeting')
     await screen.findByTestId('progress-level')
     expect(screen.getByTestId('progress-total')).toHaveTextContent('20 XP no total')
 
@@ -503,8 +464,6 @@ describe('Headquarters: a celebracao da Kairya', () => {
           late_daily: null,
         }),
       'GET /api/missions': () => Response.json(missions),
-      'GET /api/tutoring/status': () => Response.json({ available: true }),
-      'GET /api/tutoring/messages': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressBody(20)),
       ...extra,
     })
@@ -536,7 +495,12 @@ describe('Headquarters: a celebracao da Kairya', () => {
     }
     stubBoard(diaria, [], { 'POST /api/missions/32/complete': () => Response.json(completion) })
 
-    renderWithI18n(<Headquarters />)
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+    )
     await settle()
     fireEvent.click(await within(screen.getByTestId('cycle')).findByTestId('mission-complete'))
 
@@ -556,7 +520,12 @@ describe('Headquarters: a celebracao da Kairya', () => {
       'POST /api/missions/31/complete': () => Response.json(concluida),
     })
 
-    renderWithI18n(<Headquarters />)
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+    )
     const list = await screen.findByTestId('missions-list')
     await screen.findByTestId('progress-level')
     fireEvent.click(await within(list).findByTestId('mission-complete'))
@@ -587,7 +556,12 @@ describe('Headquarters: a celebracao da Kairya', () => {
         }),
     })
 
-    renderWithI18n(<Headquarters />)
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+    )
     await screen.findByTestId('missions-list')
     await screen.findByTestId('progress-level')
     fireEvent.click(await screen.findByRole('button', { name: 'Pedir avaliação da Kairya' }))
@@ -595,143 +569,6 @@ describe('Headquarters: a celebracao da Kairya', () => {
     const bubble = await screen.findByRole('figure', { name: 'Kairya' })
     expect(bubble).toHaveAttribute('data-tone', 'concerned')
     expect(bubble).toHaveTextContent('Ainda não atende. Vamos olhar juntos o que falta?')
-  })
-})
-
-describe('Headquarters: a missao criada pela Kairya', () => {
-  const MISSIONS = 'GET /api/missions'
-  const CONFIRM = 'POST /api/tutoring/actions/5/confirm'
-  const COMPLETE = 'POST /api/missions/7/complete'
-
-  const proposal: ActionRead = {
-    id: 5,
-    kind: 'create_mission',
-    state: 'proposta',
-    payload: {
-      instructions: 'Estudar grafos por 40 minutos',
-      completion_criterion: 'Resumo de uma pagina',
-      difficulty: 2,
-      estimated_minutes: 40,
-      deadline: '2027-02-15T21:00:00-03:00',
-    },
-    mission_id: null,
-    error_code: null,
-  }
-
-  const history: MessageRead[] = [
-    {
-      id: 1,
-      role: 'user',
-      content: 'Me dá uma missão',
-      status: 'completa',
-      client_message_id: 'c1',
-      reply_to_id: null,
-      error_code: null,
-      fallback_model: null,
-      created_at: '2026-09-22T12:00:00Z',
-      actions: [],
-    },
-    {
-      id: 2,
-      role: 'tutor',
-      content: 'Proponho esta missão.',
-      status: 'completa',
-      client_message_id: null,
-      reply_to_id: 1,
-      error_code: null,
-      fallback_model: null,
-      created_at: '2026-09-22T12:00:01Z',
-      actions: [proposal],
-    },
-  ]
-
-  const pendente: Mission = {
-    id: 7,
-    instructions: 'Ler o capitulo 3 de algoritmos',
-    completion_criterion: 'Resumo de uma pagina entregue',
-    difficulty: 3,
-    estimated_minutes: 45,
-    mission_type: 'avulsa',
-    day: null,
-    deadline: '2026-09-20T13:00:00Z',
-    state: 'pendente',
-    availability: 'disponivel',
-    started_at: null,
-    completed_at: null,
-    xp: 100,
-    actual_duration_minutes: null,
-    verification: null,
-    evidence: null,
-    evaluation: null,
-    reschedules: [],
-  }
-
-  const confirmed: Route = () =>
-    Response.json({
-      action: { ...proposal, state: 'executada', mission_id: 40 },
-      mission: { id: 40, instructions: proposal.payload.instructions },
-    })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('Q1 confirmar uma proposta da Kairya recarrega o quadro', async () => {
-    stubViewport('desktop')
-    const fetchMock = routeFetch({
-      [MISSIONS]: () => Response.json([]),
-      'GET /api/tutoring/status': () => Response.json({ available: true }),
-      'GET /api/tutoring/messages': () => Response.json(history),
-      [CONFIRM]: confirmed,
-    })
-    renderWithI18n(<Headquarters />)
-    await screen.findByTestId('missions-empty')
-
-    fireEvent.click(await screen.findByTestId('proposal-confirm'))
-
-    await screen.findByTestId('proposal-created')
-    await waitFor(() => {
-      expect(requestsTo(fetchMock, MISSIONS)).toHaveLength(2)
-    })
-    await screen.findByTestId('missions-empty')
-  })
-
-  it('Q2 com uma conclusao em voo, a recarga pedida pela Kairya espera', async () => {
-    stubViewport('desktop')
-    let resolver!: (response: Response) => void
-    const post = new Promise<Response>((resolve) => {
-      resolver = resolve
-    })
-    const fetchMock = routeFetch({
-      [MISSIONS]: () => Response.json([pendente]),
-      'GET /api/tutoring/status': () => Response.json({ available: true }),
-      'GET /api/tutoring/messages': () => Response.json(history),
-      [CONFIRM]: confirmed,
-      [COMPLETE]: () => post,
-    })
-    renderWithI18n(<Headquarters />)
-    fireEvent.click(await screen.findByTestId('mission-complete'))
-
-    fireEvent.click(await screen.findByTestId('proposal-confirm'))
-
-    await screen.findByTestId('proposal-created')
-    expect(requestsTo(fetchMock, MISSIONS)).toHaveLength(1)
-    expect(screen.getByTestId('missions-reload-status')).toHaveTextContent(
-      'Aguardando o pedido em andamento para atualizar o quadro.',
-    )
-
-    await act(async () => {
-      resolver(Response.json({ ...pendente, state: 'concluida', verification: 'autodeclarada' }))
-      await post
-    })
-
-    await waitFor(() => {
-      expect(requestsTo(fetchMock, MISSIONS)).toHaveLength(2)
-    })
-    await waitFor(() => {
-      expect(screen.getByTestId('missions-reload-status')).toBeEmptyDOMElement()
-    })
-    await screen.findByTestId('missions-list')
   })
 })
 
@@ -757,8 +594,6 @@ describe('Headquarters: saudação do dia', () => {
           late_daily: null,
         }),
       'GET /api/missions': () => Response.json([]),
-      'GET /api/tutoring/status': () => Response.json({ available: true }),
-      'GET /api/tutoring/messages': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressBody(20)),
     })
   }
@@ -783,7 +618,13 @@ describe('Headquarters: saudação do dia', () => {
     stubCycle([3])
     const storage = memoryStorage()
 
-    renderWithI18n(<Headquarters />, presence(MORNING, storage))
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+      presence(MORNING, storage),
+    )
 
     const bubble = await findGreeting()
     expect(bubble).toHaveTextContent('Bom dia. Qual é o primeiro passo de hoje?')
@@ -801,7 +642,10 @@ describe('Headquarters: saudação do dia', () => {
     stubCycle([3])
 
     renderWithI18n(
-      <Headquarters />,
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
       presence(() => new Date(`2026-11-10T${hour}`), memoryStorage()),
     )
 
@@ -812,12 +656,24 @@ describe('Headquarters: saudação do dia', () => {
   it('uma vez por dia: remontar no mesmo dia não saúda, e no dia seguinte saúda', async () => {
     stubCycle([3])
     const storage = memoryStorage()
-    const first = renderWithI18n(<Headquarters />, presence(MORNING, storage))
+    const first = renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+      presence(MORNING, storage),
+    )
     await findGreeting()
     await settle()
     first.unmount()
 
-    const same = renderWithI18n(<Headquarters />, presence(MORNING, storage))
+    const same = renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+      presence(MORNING, storage),
+    )
     await settle()
     // Ausência: só vale depois de o ciclo ter chegado (o `settle` não o espera) e
     // de os efeitos desse commit terem rodado.
@@ -826,7 +682,13 @@ describe('Headquarters: saudação do dia', () => {
     expect(screen.queryByRole('figure', { name: 'Kairya' })).toBeNull()
     same.unmount()
 
-    renderWithI18n(<Headquarters />, presence(NEXT_DAY, storage))
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+      presence(NEXT_DAY, storage),
+    )
     expect(await findGreeting()).toHaveTextContent('Bom dia.')
     await settle()
   })
@@ -878,15 +740,19 @@ describe('Headquarters: saudação do dia', () => {
           late_daily: null,
         }),
       'GET /api/missions': () => Response.json([]),
-      'GET /api/tutoring/status': () => Response.json({ available: true }),
-      'GET /api/tutoring/messages': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressBody(20)),
       'POST /api/missions/22/complete': () => Response.json({ ...concluida, reward }),
     })
     const storage = memoryStorage()
     const setItem = vi.spyOn(storage, 'setItem')
 
-    renderWithI18n(<Headquarters />, presence(MORNING, storage))
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+      presence(MORNING, storage),
+    )
     await findGreeting()
     fireEvent.click(await within(screen.getByTestId('cycle')).findByTestId('mission-complete'))
 
@@ -904,7 +770,13 @@ describe('Headquarters: saudação do dia', () => {
       'kairyaquest.lastGreeting': '2026-11-09',
     })
 
-    renderWithI18n(<Headquarters />, presence(MORNING, storage))
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+      presence(MORNING, storage),
+    )
 
     const bubble = await findGreeting()
     expect(bubble).toHaveTextContent(
@@ -924,7 +796,13 @@ describe('Headquarters: saudação do dia', () => {
       throw new DOMException('cota', 'QuotaExceededError')
     })
 
-    renderWithI18n(<Headquarters />, presence(MORNING, storage))
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+      presence(MORNING, storage),
+    )
 
     expect(await findGreeting()).toHaveTextContent('Bom dia.')
     await settle()
@@ -933,7 +811,13 @@ describe('Headquarters: saudação do dia', () => {
   it('storage nulo: saúda e não lança', async () => {
     stubCycle([3])
 
-    renderWithI18n(<Headquarters />, presence(MORNING, null))
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+      presence(MORNING, null),
+    )
 
     expect(await findGreeting()).toHaveTextContent('Bom dia.')
     await settle()
@@ -943,7 +827,13 @@ describe('Headquarters: saudação do dia', () => {
     stubCycle([3])
     const storage = memoryStorage({ 'kairyaquest.lastGreeting': 'lixo' })
 
-    renderWithI18n(<Headquarters />, presence(MORNING, storage))
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters />
+      </>,
+      presence(MORNING, storage),
+    )
 
     expect(await findGreeting()).toHaveTextContent('Bom dia.')
     expect(storage.getItem('kairyaquest.lastGreeting')).toBe('2026-11-10')

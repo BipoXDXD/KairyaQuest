@@ -11,7 +11,7 @@ export async function layoutData(
   page: Page,
   missions: Mission[] = [],
   history: MessageRead[] = [],
-  plan: CurrentPlan = { plan: null },
+  plan: CurrentPlan = { plan: null, streak: 0, days_to_milestone: 7 },
 ) {
   const responses: Record<string, unknown> = {
     '/api/missions': missions,

@@ -44,7 +44,10 @@ ferramenta da avaliação — emenda EM3) e abre/fecha seu próprio `httpx2.Clie
 por chamada (`with`, `TENTATIVAS = 0`, `trust_env=False`,
 `follow_redirects=False`). O contexto do turno (o `CABECALHO_DO_CONTEXTO`
 seguido de uma linha JSON com `now_utc`, `pending_missions`,
-`late_cycle_missions` e `progress`, pendência 184) é combinado a `Turno.sistema`
+`late_cycle_missions`, `progress` e `cycle` — diária de hoje, sequência, dias
+para o marco, especial na janela e planos `current`/`next` com `editable`, sem
+vazar `id` de diária/especial nem `evidence.text` completo, pendências 184 e
+55/59) é combinado a `Turno.sistema`
 via `"\n\n".join(filter(None, (turno.sistema, turno.contexto)))` na primeira
 mensagem `system` de `messages`. As regras de autorização, confirmação,
 avaliação e XP continuam nos serviços. O navegador de testes usa
@@ -68,7 +71,7 @@ KairyaQuest/
 │       ├── progression/       # XP, níveis e conquistas
 │       ├── evaluation/        # avaliação das evidências pela tutora
 │       └── users/             # idioma do usuário e /api/me
-├── alembic/                   # migrações; versões 0001 a 0009
+├── alembic/                   # migrações; versões 0001 a 0012
 ├── tests/                     # testes Python unitários e de integração
 ├── frontend/
 │   ├── public/art/            # cenários e retratos locais; docs/ART.md
@@ -602,7 +605,7 @@ mesmo padrão dos estados de `missions`
 | Tabela | O que guarda | Restrições que o banco garante |
 |---|---|---|
 | `tutor_messages` | Cada mensagem da conversa contínua (`role` `user`/`tutor`). | `ck_tutor_messages_role` (valor de `role`); `ck_tutor_messages_status` (valor de `status`); `ck_tutor_messages_forma` — um `CASE role WHEN 'user' THEN ... WHEN 'tutor' THEN ... ELSE true END`, não o `OR` que a spec original descrevia (ver "Emendas" da spec) — a forma exigida de cada papel, com a legalidade do próprio `role` delegada só a `ck_tutor_messages_role`; um índice único parcial por `reply_to_id WHERE status = 'completa'` (uma resposta viva por pergunta) e por `user_id WHERE status = 'gerando'` (uma geração por vez); `client_message_id` único entre as mensagens do usuário. `fallback_model` (0007, pendência 174): coluna mantida no esquema e em `MessageRead` por compatibilidade com registros históricos (sempre nula nas novas respostas do Groq Free, que não usa fallback pago); `ck_tutor_messages_fallback_so_da_tutora` (`fallback_model IS NULL OR role = 'tutor'`). Coluna própria, e não o `error_code`: o fallback não é erro, e a resposta substituída **e** cortada precisa dos dois valores (pendência 170). |
-| `tutor_actions` | Uma proposta de ação da Kairya (`create_mission` e, desde o F, `reschedule_mission`) e o seu ciclo de vida. | `ck_tutor_actions_kind`; `ck_tutor_actions_state`; `ck_tutor_actions_missao_so_quando_executada` (`(state = 'executada') = (mission_id IS NOT NULL)`); `ck_tutor_actions_decisao_datada` (`(state = 'proposta') = (decided_at IS NULL)`); `operation_id` único. `mission_id` **sem** `ondelete` (decisão registrada em `docs/HANDOFF.md`: nem `SET NULL` nem `CASCADE` servem, e não existe exclusão de missão no produto). |
+| `tutor_actions` | Uma proposta de ação da Kairya (`create_mission`, `reschedule_mission` desde o F e `propose_plan` desde a `0012`) e o seu ciclo de vida. | `ck_tutor_actions_kind`; `ck_tutor_actions_state`; `ck_tutor_actions_alvo_quando_executada` (na `0012`, substitui `ck_tutor_actions_missao_so_quando_executada`: quando `executada`, `propose_plan` exige `plan_id IS NOT NULL AND mission_id IS NULL`, e os demais tipos exigem `mission_id IS NOT NULL AND plan_id IS NULL`; nos outros estados, ambos são nulos); `ck_tutor_actions_decisao_datada` (`(state = 'proposta') = (decided_at IS NULL)`); `operation_id` único; `ix_tutor_actions_plan_id`. `mission_id` e `plan_id` **sem** `ondelete` (nem `SET NULL` nem `CASCADE` servem, para impedir remoção silenciosa de missão ou `weekly_plan` referenciado por ação executada). |
 
 **As cinco rotas de `/api/tutoring`:**
 
@@ -611,7 +614,7 @@ mesmo padrão dos estados de `missions`
 | `GET /status` | — | `{"available": bool}` — `false` sem chave configurada (`get_tutoria()` devolve `None`) |
 | `GET /messages` | — | as últimas 50 mensagens, cronológicas, cada resposta da Kairya com as ações embutidas |
 | `POST /messages` | `{"client_message_id", "content"}` | `text/event-stream` (formato abaixo) |
-| `POST /actions/{action_id}/confirm` | `{"operation_id"}` | `{"action", "mission"}` |
+| `POST /actions/{action_id}/confirm` | `{"operation_id"}` | `{"action", "mission", "plan"}` (`ConfirmRead`: `mission` preenchida e `plan` `null` para missão/reagendamento; `mission` `null` e `plan` preenchido com `PlanRead` para `propose_plan`) |
 | `POST /actions/{action_id}/reject` | — | `{"action"}` |
 
 **O stream do `POST /messages`**, eventos SSE nesta ordem: `user_message`
@@ -667,10 +670,21 @@ transicao_ilegal` fora dessas transições; `422 prazo_expirado` quando o
 prazo proposto já passou — a ação vira `falhou` com esse código **antes**
 de a rota levantar o 422 (o commit vem antes do `raise`, ou a gravação
 morreria com a transação); `404 acao_nao_encontrada`. **Desde o F** a
-confirmação despacha pelo `kind` da ação e há uma segunda ferramenta,
-`reschedule_mission` (ver "O contrato HTTP do acompanhamento", abaixo): a
-confirmação de um reagendamento pode gravar a ação `falhou` com
-`reagendamento_invalido` e responder `409 reagendamento_invalido`.
+confirmação despacha pelo `kind` da ação: `reschedule_mission` (ver "O
+contrato HTTP do acompanhamento", abaixo) pode gravar `falhou` com
+`reagendamento_invalido` (`409`); e **`propose_plan`** (migration `0012`)
+executa criação (`criar_plano`) ou **replanejamento parcial seguro**
+(`replanejar_plano`) quando já existe `WeeklyPlan` para `(user_id, week_start)`
+— inclusive criado manualmente por `WeekPlanForm` entre proposta e confirmação
+—, alterando apenas diárias futuras `pendente` (`day > hoje`) e especial
+`pendente` (preservando dias `<= hoje`, conclusões, XP e `WeeklyPlan.created_at`).
+Em `SemanaEncerradaError`, `SemanaDistanteError` ou `PlanoNaoReplanejavelError`,
+grava `acao.state = 'falhou'` com o `error_code` correspondente
+(`semana_encerrada`, `semana_distante`, `plano_nao_replanejavel`), commita e
+levanta HTTP `409`. Na gravação inicial da proposta (`_completar`), slots
+preservados em semana existente têm seu conteúdo no `payload` normalizado pelos
+valores reais do banco e recebem `CAMPOS_DO_RETRATO_DO_PLANO` (`mode`,
+`preserved_days`, `special_preserved`).
 
 ### Consultas da trilha semanal (pendência 166)
 
@@ -740,7 +754,7 @@ modelo×migração — os `UNIQUE`, o índice parcial e a FK composta não
 | Método e caminho | Sucesso | O que faz |
 |---|---|---|
 | `POST /api/plans` | `201` com `PlanRead` | Cria o plano da semana: sete diárias e uma especial. Reenvio responde `409 plano_existente` — nunca duplica (README §6). |
-| `GET /api/plans/current` | `200` com `{"plan": PlanRead \| null}` | O plano da semana atual, na **mesma forma** do 201 acima (decisão P2) — "sem plano" é estado, não erro. |
+| `GET /api/plans/current` | `200` com `CurrentPlanRead` (`{"plan": PlanRead \| null, "streak": int, "days_to_milestone": int}`) | O plano da semana atual, mantendo a forma de `PlanRead` do 201 acima (decisão P2) — "sem plano" é estado, não erro — acrescido de `streak` e `days_to_milestone` (calculados por `ler_plano_atual_com_sequencia` sem consulta extra ao banco quando há plano, preservando `CONSULTAS_DA_TRILHA = 6` e o baú fechado). |
 | `GET /api/cycle` | `200` com `CycleRead` | O ciclo derivado do relógio: a missão de hoje, a sequência, os dias até o próximo marco, `special` e `late_daily`. `special` é a especial do marco mais recente enquanto a janela está aberta (disponível ou já concluída) e, depois do fim da janela, só se foi iniciada dentro dela: em conclusão tardia até o fim do dia seguinte ao fim da janela, disponível ou concluída com atraso (F25); fora disso, `null`. `late_daily` é a diária de ontem iniciada no dia dela: disponível enquanto pode ser concluída (até o fim de hoje) e, depois de concluída com atraso, **continua presente, concluída, até o fim de hoje**; `null` para a de ontem pendente, a concluída no dia ou a inexistente (F25). |
 
 **A forma da trilha (`PlanRead`)**: `{"week_start", "days": [{"day",
@@ -764,12 +778,13 @@ especial vale `3 × xp_para_dificuldade(5) = 660` (C9).
 **`GET /api/missions` (a rota do 1a) agora lista só avulsas** —
 `listar_missoes` filtra `Mission.mission_type == MissionType.AVULSA` — para
 não vazar a diária ainda não revelada nem a trilha da semana para quem só
-lista missões soltas. Isso também é o motivo da pendência nova sobre a Kairya
-não ver o ciclo no contexto (`docs/HANDOFF.md`, pendência 55): o contexto da
-tutoria é montado com `listar_missoes`. Desde a pendência 117, o
-`preparar_turno` também lê o ciclo (`ler_ciclo`), mas só para a conclusão
-tardia (a diária de ontem e a especial vencidas que ainda se concluem); o
-resto do ciclo continua fora do contexto (pendência 55).
+lista missões soltas. O contexto da tutoria (`preparar_turno`) passa a receber
+o ciclo completo (`ler_ciclo` + `ler_planos_para_contexto`, encerrando as
+pendências `55/59` de `docs/HANDOFF.md`): além de `late_cycle_missions`,
+envia `"cycle"` com `today`, `streak`, `days_to_milestone`, `daily_today` (sem
+`id`), `special` (sem `id`) e `weekly_plans` (`current`/`next` com `editable` por
+item), mantendo o baú fechado na API pública (`GET /api/plans/current` e
+`GET /api/cycle` continuam omitindo missões futuras).
 
 **A ocultação: 404 idêntico ao de missão inexistente (C11).** Tudo que
 ainda não foi revelado — um dia futuro da semana, uma semana seguinte já
@@ -779,7 +794,7 @@ existe. `ler_missao` decide isso numa função só, chamada tanto pela leitura
 quanto pela conclusão (decisão P6): duas funções que decidissem "revelado"
 separadamente acabariam discordando uma da outra.
 
-**Quatro códigos de erro novos, todos `409`:**
+**Cinco códigos de erro do ciclo, todos `409`:**
 
 | Situação | `code` |
 |---|---|
@@ -787,6 +802,7 @@ separadamente acabariam discordando uma da outra.
 | `week_start` no passado (semana já encerrada) | `semana_encerrada` |
 | `week_start` mais de uma semana à frente | `semana_distante` |
 | Dia ou janela já passou, ou não era do plano (a diária de ontem, a diária `fora_do_plano`, a especial fora da janela) | `missao_expirada` |
+| Plano existente sem nenhum item editável (zero diárias `day > hoje` `pendente` e especial não `pendente`) | `plano_nao_replanejavel` |
 
 A ordem das duas recusas de `criar_plano` **importa**: `semana_distante` é
 checada **antes** de `semana_encerrada`, porque a checagem de encerramento
@@ -1139,25 +1155,28 @@ concluída; `previous_deadline` é o prazo corrente no instante da gravação;
 `reschedule` que ficarem em `mission_operations` são inofensivas no esquema
 `0005`. **Ordem de implantação:** parar a API, migrar, subir a API de novo.
 
-**A ferramenta `reschedule_mission` e a ação (tutoria).** O modelo recebe **duas**
-ferramentas de proposta, `create_mission` e `reschedule_mission`, ainda com uma
-chamada por resposta (`parallel_tool_calls=False`) e sem `strict` (F18). O
-provedor emite `Proposta(nome, entrada)`, e o serviço valida a entrada **pelo
-nome**: `MissionCreate` para `create_mission`, `RescheduleProposal`
-(`mission_id`, `new_deadline`, `reason`; `extra="forbid"`, `mission_id` estrito
-e `new_deadline` só em texto ISO 8601 com fuso) para `reschedule_mission`, e um
-nome desconhecido é `proposta_invalida`. Uma proposta de reagendamento vira uma
-`tutor_actions` de `kind = 'reschedule_mission'`, `state = 'proposta'`; **nada
-muda** até a confirmação (F15). Na hora de gravar a resposta, o backend confere a
+**A ferramenta `reschedule_mission` e a ação (tutoria).** No Incremento F, o
+modelo passou a receber `create_mission` e `reschedule_mission` (hoje somadas a
+`propose_plan` da `0012`), ainda com uma chamada por resposta
+(`parallel_tool_calls=False`) e sem `strict` (F18). O provedor emite
+`Proposta(nome, entrada)`, e o serviço valida a entrada **pelo nome**:
+`MissionCreate` para `create_mission`, `RescheduleProposal` (`mission_id`,
+`new_deadline`, `reason`; `extra="forbid"`, `mission_id` estrito e
+`new_deadline` só em texto ISO 8601 com fuso) para `reschedule_mission`,
+`PlanCreate` para `propose_plan`, e um nome desconhecido é `proposta_invalida`.
+Uma proposta de reagendamento vira uma `tutor_actions` de
+`kind = 'reschedule_mission'`, `state = 'proposta'`; **nada muda** até a
+confirmação (F15). Na hora de gravar a resposta, o backend confere a
 pré-condição (`missao_reagendavel`: a missão existe, é do usuário, é avulsa e
 não está concluída); se falhar, a resposta é gravada `falhou` com
-`proposta_invalida`, como a proposta fora do esquema. O `payload` guarda a entrada
-do modelo **mais um retrato escrito pelo backend** (`instructions` e
+`proposta_invalida`, como a proposta fora do esquema. O `payload` guarda a
+entrada do modelo **mais um retrato escrito pelo backend** (`instructions` e
 `previous_deadline`), que o cartão mostra sem importar `missions` (F16); o
 `mission_id` **da ação** continua nulo até `executada`
-(`ck_tutor_actions_missao_so_quando_executada`). O contexto da conversa traz, por
-pendente, o estado, o início e "reagendada N vez(es); último motivo", e as ações
-antigas entram como texto por tipo (F19).
+(`ck_tutor_actions_alvo_quando_executada`, que na `0012` substituiu
+`ck_tutor_actions_missao_so_quando_executada`). O contexto da conversa traz,
+por pendente, o estado, o início e "reagendada N vez(es); último motivo", e as
+ações antigas entram como texto por tipo (F19).
 
 **A confirmação de um reagendamento** executa pelo **mesmo** `reagendar_missao`,
 com `origin = 'kairya'` e o `operation_id` da confirmação, e revalida tudo (F17):
@@ -1236,16 +1255,17 @@ ciclo (`late_daily`) está em "O contrato HTTP do ciclo diário", acima.
 - **`src/pages/`** *(existe)* — **composição**: uma página junta features e
   componentes reutilizáveis e decide o layout da tela. Não contém regra.
   Hoje há duas: `Headquarters.tsx`, o Quartel-General, e `Campaigns.tsx`,
-  Campanhas (nasceu no C). O Quartel-General fica **montado e oculto**
-  (`hidden` na raiz e no `<main>`, HTML só tolera um `main` sem `hidden`)
-  enquanto Campanhas está aberta — desmontá-lo abortaria um stream da Kairya
-  em curso (decisão K2); Campanhas, ao contrário, desmonta ao sair, e cada
-  abertura busca a trilha de novo. `Campaigns.tsx` tem o `<main>`, o `h1`
-  "Campanhas — planos de estudo" e compõe `<LanternTrail />` — o
-  componente começa no `h2` e não tem `<main>` próprio. A única prop,
-  `onOpenHeadquarters`, é opcional e só atravessa a página até a trilha
-  (decisão K11, "Campanhas sem props", relaxada pela Ruling R5; ver
-  `LanternTrail.tsx`, abaixo).
+  Campanhas (nasceu no C). `App.tsx` orquestra um **único `<main>`**
+  (`area-main area-main--fab-clearance`) contendo `<SoundInvite />`,
+  `<KairyaBubble />` única e as duas seções irmãs (`<Headquarters hidden={...} />`
+  e `<Campaigns />`), além do `<TutorPanel />` único como irmão do `<main>`.
+  O Quartel-General fica **montado e oculto** (`hidden` na seção raiz)
+  enquanto Campanhas está aberta — preservando rascunhos de evidência e
+  reagendamento — e `Campaigns` desmonta ao sair, buscando a trilha a cada
+  abertura. `Headquarters.tsx` e `Campaigns.tsx` renderizam `<section>` (sem
+  `<main>` próprio); `Campaigns.tsx` mantém o `h1` "Campanhas — planos de
+  estudo" e encaminha `ref` (`LanternTrailHandle`) e `onOpenHeadquarters` para
+  `<LanternTrail />` — o componente começa no `h2` e não tem `<main>` próprio.
 - **`src/features/<feature>/`** *(existe para `missions`, `tutoring` e,
   desde o C, `campaigns`; contrato para `rewards`)* — a feature é a unidade
   real de organização:
@@ -1364,49 +1384,70 @@ ciclo (`late_daily`) está em "O contrato HTTP do ciclo diário", acima.
   Iniciar, Concluir e recuperação do ciclo não mudam. A prova não generaliza
   viewports ou leitor de tela real; jsdom não mede rolagem.
 
-  Em **`tutoring`** (nasceu no 1b-2), o painel da Kairya: `TutorPanel.tsx`
-  compõe dois contêineres — lateral expansível no desktop, folha modal no
-  celular (`useIsDesktop.ts`, `matchMedia`, não CSS responsivo: a semântica
-  ARIA muda com o layout, e media query não tem gancho de JavaScript) — e uma
-  região viva de status **fora** dos dois, existindo desde o primeiro render
-  (o mesmo padrão do A e do 1a). Os hooks da conversa
+  Em **`tutoring`** (nasceu no 1b-2), o painel da Kairya: `TutorPanel.tsx` vive
+  em `App.tsx` (irmão do `<main>` único, contínuo entre Quartel-General e
+  Campanhas, mantendo histórico, rascunho, stream em voo e região viva
+  `tutor-live` em qualquer área; a navegação corta voz com `stopVoice` sem
+  repetir falas já emitidas) e compõe dois contêineres — lateral expansível no
+  desktop, folha modal no celular (`useIsDesktop.ts`, `matchMedia`, não CSS
+  responsivo: a semântica ARIA muda com o layout, e media query não tem gancho
+  de JavaScript) — e a região viva de status **fora** dos dois, existindo desde
+  o primeiro render (o mesmo padrão do A e do 1a). Os hooks da conversa
   (`useTutorConversation.ts`, `useTutorStatus.ts`, `useActionKeys.ts`) vivem
   no **topo** do painel, acima dos dois contêineres: como a troca de layout
   desmonta e remonta o contêiner ativo, um hook mais fundo perderia o
-  rascunho e o stream em voo a cada troca. O envio é uma união discriminada
-  (`SendState`: `idle`/`sending`/`writing`/`failed`/`unknown`) sobre
-  `postStream`, com reenvio **idempotente** — o `client_message_id` do
+  rascunho e o stream em voo a cada troca. Acima do `<textarea>`,
+  `TutorConversation.tsx` exibe os **cinco atalhos rápidos** em chips
+  `rounded-pill` (`min-h-11`): *Não entendi*, *Quero uma pista*, *Divida esta
+  missão*, *Estou sem tempo* e *Replaneje minha semana* — pré-preenchem e focam
+  sem enviar automaticamente, substituem apenas se vazio ou igual a outro
+  atalho, e anexam em nova linha (`\n`) quando há rascunho próprio. O envio é
+  uma união discriminada (`SendState`: `idle`/`sending`/`writing`/`failed`/`unknown`)
+  sobre `postStream`, com reenvio **idempotente** — o `client_message_id` do
   "Tentar de novo" e do **Enviar** com o mesmo texto é o da pergunta
   pendente, e só texto editado gera um id novo (`crypto.randomUUID`). O
   cartão de proposta (`ProposalCard.tsx`) tem um ramo por `Outcome`
   (`proposta`/`executada`/`recusada`/`falhou`), com chave de confirmação por
   **ação** (não por cartão, porque a recarga da conversa remonta os
-  cartões). **Desde o F** a ação é uma união discriminada por `kind`
-  (`CreateMissionAction | RescheduleMissionAction`) e o `ProposalCard` escolhe o
-  cartão por ele: o da criação (`MissionProposalCard`) ou o
-  `RescheduleProposalCard.tsx`, que mostra o prazo atual e o proposto do
-  retrato gravado pelo backend; os dois compartilham `DecisionControls.tsx`
-  (Confirmar, Recusar e o link para o quadro). Um `kind` fora do tipo — uma API
-  mais nova que a tela — cai num texto neutro, sem botão, e o resto da conversa
-  continua (pendência 161). A confirmação chama o backend direto por `useDecideAction.ts`
+  cartões). A ação é uma união discriminada por `kind`
+  (`CreateMissionAction | RescheduleMissionAction | ProposePlanAction`) e o
+  `ProposalCard` escolhe o cartão por ele: criação (`MissionProposalCard`),
+  reagendamento (`RescheduleProposalCard.tsx`, com o prazo atual e o proposto
+  do retrato) ou plano semanal consolidado (`PlanProposalCard.tsx`, mostrando
+  semana, badge `Novo plano`/`Replanejamento parcial`, prova da semana
+  destacada com badge `Preservada` quando aplicável, e lista de 7 dias em
+  `<details>` recolhíveis com badge `Preservado` para `<= hoje` / não pendentes);
+  todos compartilham `DecisionControls.tsx` (Confirmar, Recusar e `BoardLink`,
+  que renderiza `<a href>` quando o destino está na área ativa — `#missions-heading`
+  no Quartel-General ou `#campaigns-heading` com `proposal-campaigns-link` em
+  Campanhas — e `<button type="button">` na troca de área quando o cabeçalho de
+  destino não está no DOM visível, evitando âncora quebrada / `skip-link`). Um
+  `kind` fora do tipo — uma API mais nova que a tela —
+  cai num texto neutro, sem botão, e o resto da conversa continua (pendência
+  161). A confirmação chama o backend direto por `useDecideAction.ts`
   (`postJson`, reusando `CodigoDeErro`), sem passar pelo hook da conversa
-  (decisão D2 da spec). A recarga do quadro de missões é pedida pela
-  **página** (`Headquarters.tsx`), por um `ref`
-  (`MissionListHandle` + `useImperativeHandle` em `MissionList.tsx`) — um
-  evento, não uma prop observada por efeito, que o lint
-  `react-hooks/set-state-in-effect` reprovaria.
+  (decisão D2 da spec). Após confirmar, `TutorPanel` chama `onActionConfirmed()`
+  (`handleActionConfirmed` em `App.tsx`, sem parâmetros), que aciona
+  `Headquarters` (`HeadquartersHandle`: `{ refresh: () => void }`, disparando
+  `MissionListHandle.reload`, `CycleSectionHandle.refresh` e
+  `ProgressPanelHandle.refresh`) e `LanternTrail` (`LanternTrailHandle`:
+  `{ refresh: () => void }`).
 
   Em **`campaigns`** (nasceu no C), a trilha da semana: `useCurrentPlan.ts`
-  busca `GET /api/plans/current` e expõe `{ state, reload, refresh }` — o
-  mesmo desenho do `useCycle` (P9), com `refreshFailed` no estado `loaded` e
-  um estado próprio `no-plan` (`{"plan": null}` não é erro). Nos dois hooks,
+  busca `GET /api/plans/current` (`CurrentPlanRead`: `{ plan, streak,
+  days_to_milestone }`) e expõe `{ state, reload, refresh }` — o mesmo desenho
+  do `useCycle` (P9), com `streak` e `days_to_milestone` tanto em `loaded`
+  quanto em `no-plan`, além de `refreshFailed` em `loaded`. Nos dois hooks,
   um `refresh` que falha com a tela ainda em "carregando" leva ao estado de
   **erro**, com o "Tentar novamente" — ele invalidou a carga inicial, e nada
   mais tiraria a tela de "carregando" (achado I1 da revisão final do C,
   Ruling R12).
   `LanternTrail.tsx` (F5, Tarefa 5.3, no lugar do antigo `CampaignTrail`)
-  desenha a semana como lanternas: um `<ol>` com uma `<li>` por dia
-  (`data-testid="trail-day"`, com `data-day`, `data-availability` e
+  exibe no topo o resumo de sequência e dias para o marco (`trail-streak` e
+  `trail-milestone`) lidos de `CurrentPlanRead` sem disparar chamada extra a
+  `GET /api/cycle` (preservando `GET /api/cycle = 1` no QG e `0` em Campanhas),
+  expõe `LanternTrailHandle` (`refresh`) via `useImperativeHandle`, e desenha a
+  semana como lanternas: um `<ol>` com uma `<li>` por dia (`data-testid="trail-day"`, com `data-day`, `data-availability` e
   `data-state`) e, por último, a lanterna grande, que é a especial
   (`trail-special`). A fonte continua sendo `GET /api/plans/current`, e não
   `GET /api/cycle`, que não traz o estado dos sete dias (R9 do plano da F5).
@@ -1678,12 +1719,12 @@ IDE (Settings > Languages & Frameworks > Node.js); sem eles, use o terminal
    em um lugar, não replicado por feature.
 6. **Os dois alertas explícitos do README §3**, repetidos porque são os dois
    defeitos que este projeto mais provavelmente cometeria:
-   - **Nada de `App.tsx` gigante.** Hoje `App.tsx` é o **roteador de duas
-     áreas**, por estado local (C15, decisão K1, Incremento C): um
-     `useState<Area>`, a barra `<SideNav />` de `app/`, e as duas páginas
-     (`Headquarters`, oculta ou visível; `Campaigns`, montada só enquanto
-     ativa). O que entra nele continua sendo o roteador, nunca o conteúdo de
-     uma área — isso mora em `pages/`.
+   - **Nada de `App.tsx` gigante.** `App.tsx` é o **roteador de duas
+     áreas** por estado local (C15, decisão K1, Incremento C) e o orquestrador
+     do `<main>` único (com `<SoundInvite />`, `<KairyaBubble />` única,
+     `<Headquarters hidden={...} />` e `<Campaigns />`) + `<TutorPanel />` único
+     contínuo, sincronizando `HeadquartersHandle` e `LanternTrailHandle` após
+     confirmações da Kairya. O conteúdo de cada área continua nas `pages/`.
    - **Nada de chamadas HTTP espalhadas por componentes.** Toda ida à rede
      passa pelo cliente de `shared/api/`, com tratamento de erro no mesmo
      lugar. Um `fetch` dentro de um componente é um defeito de arquitetura,

@@ -33,9 +33,11 @@ export interface Plan {
   special: PlanSpecial
 }
 
-/** "Sem plano" e estado, nao erro: `{"plan": null}` com 200. */
+/** "Sem plano" e estado, nao erro: `{"plan": null, "streak": N, "days_to_milestone": M}` com 200. */
 export interface CurrentPlan {
   plan: Plan | null
+  streak: number
+  days_to_milestone: number
 }
 
 /**

@@ -72,9 +72,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const current = (plan: Plan | null, streak = 0, days_to_milestone = 7) =>
+  Response.json({ plan, streak, days_to_milestone })
+
 describe('LanternTrail: criar o plano da semana', () => {
   it('sem plano, oferece o botao e abre o formulario no lugar', async () => {
-    routeFetch({ 'GET /api/plans/current': () => Response.json({ plan: null }) })
+    routeFetch({ 'GET /api/plans/current': () => current(null) })
     renderWithI18n(<LanternTrail />)
     expect(await screen.findByTestId('trail-no-plan')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Criar o plano da semana' }))
@@ -84,7 +87,7 @@ describe('LanternTrail: criar o plano da semana', () => {
   })
 
   it('com plano, nao oferece o botao', async () => {
-    routeFetch({ 'GET /api/plans/current': () => Response.json({ plan: PLANO }) })
+    routeFetch({ 'GET /api/plans/current': () => current(PLANO) })
     renderWithI18n(<LanternTrail />)
     expect(await screen.findAllByTestId('trail-day')).toHaveLength(7)
     expect(screen.queryByTestId('week-plan-open')).not.toBeInTheDocument()
@@ -92,7 +95,7 @@ describe('LanternTrail: criar o plano da semana', () => {
 
   it('plano criado: a trilha aparece sem recarregar, a Kairya comemora e o foco vai ao titulo', async () => {
     const fetchMock = routeFetch({
-      'GET /api/plans/current': (_init, call) => Response.json({ plan: call === 1 ? null : PLANO }),
+      'GET /api/plans/current': (_init, call) => current(call === 1 ? null : PLANO),
       'POST /api/plans': () => Response.json(PLANO, { status: 201 }),
     })
     renderWithI18n(
@@ -118,7 +121,7 @@ describe('LanternTrail: criar o plano da semana', () => {
 
   it('semana que ja tinha plano (409): a trilha recarrega e mostra o plano existente', async () => {
     routeFetch({
-      'GET /api/plans/current': (_init, call) => Response.json({ plan: call === 1 ? null : PLANO }),
+      'GET /api/plans/current': (_init, call) => current(call === 1 ? null : PLANO),
       'POST /api/plans': () =>
         Response.json({ detail: 'x', code: 'plano_existente' }, { status: 409 }),
     })
@@ -149,7 +152,7 @@ describe('LanternTrail: criar o plano da semana', () => {
       })
       let createdCurrent = false
       const fetchMock = routeFetch({
-        'GET /api/plans/current': () => Response.json({ plan: createdCurrent ? PLANO : null }),
+        'GET /api/plans/current': () => current(createdCurrent ? PLANO : null),
         'POST /api/plans': (_init, call) => {
           if (call === 1) return pending
           createdCurrent = newWeek === 'current'
@@ -232,7 +235,7 @@ describe('LanternTrail: criar o plano da semana', () => {
 
   it('falha de rede: o formulario fica com os dados e a trilha continua sem plano', async () => {
     routeFetch({
-      'GET /api/plans/current': () => Response.json({ plan: null }),
+      'GET /api/plans/current': () => current(null),
       'POST /api/plans': () => new Response(null, { status: 503 }),
     })
     renderWithI18n(<LanternTrail />)
@@ -248,7 +251,7 @@ describe('LanternTrail: criar o plano da semana', () => {
   })
 
   it('em ingles, o botao e o formulario falam ingles', async () => {
-    routeFetch({ 'GET /api/plans/current': () => Response.json({ plan: null }) })
+    routeFetch({ 'GET /api/plans/current': () => current(null) })
     renderWithI18n(<LanternTrail />, { locale: 'en' })
     await screen.findByTestId('trail-no-plan')
     fireEvent.click(screen.getByRole('button', { name: "Create this week's plan" }))
@@ -261,7 +264,7 @@ describe('LanternTrail: criar o plano da semana', () => {
 
   it('plano da proxima semana: confirma com a data, nao recarrega e o botao continua', async () => {
     const fetchMock = routeFetch({
-      'GET /api/plans/current': () => Response.json({ plan: null }),
+      'GET /api/plans/current': () => current(null),
       'POST /api/plans': () => Response.json({ week_start: '2026-09-28' }, { status: 201 }),
     })
     renderWithI18n(

@@ -131,16 +131,31 @@ export function RecordedFailure({
  * No celular a folha cobre o quadro: quem a desenha passa `onGoToBoard` para
  * fecha-la. No desktop o painel fica ao lado, e o link so segue o endereco.
  */
-export function BoardLink({ href, onGoToBoard }: { href: string; onGoToBoard?: () => void }) {
+export function BoardLink({
+  href,
+  onGoToBoard,
+  label,
+  testId = 'proposal-board-link',
+}: {
+  href?: string
+  onGoToBoard?: () => void
+  label?: string
+  testId?: string
+}) {
   const t = useT()
+  const text = label ?? t('tutoring.proposal.boardLink')
+  const className =
+    'cursor-pointer rounded-ui text-action-primary underline underline-offset-2 hover:text-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
+  if (href === undefined) {
+    return (
+      <button type="button" data-testid={testId} onClick={onGoToBoard} className={className}>
+        {text}
+      </button>
+    )
+  }
   return (
-    <a
-      href={href}
-      data-testid="proposal-board-link"
-      onClick={onGoToBoard}
-      className="rounded-ui text-action-primary underline underline-offset-2 hover:text-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-    >
-      {t('tutoring.proposal.boardLink')}
+    <a href={href} data-testid={testId} onClick={onGoToBoard} className={className}>
+      {text}
     </a>
   )
 }

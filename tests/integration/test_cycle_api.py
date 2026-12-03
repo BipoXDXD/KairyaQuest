@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session
 
 from focusquest.core.clock import get_clock
 from focusquest.core.database import get_session
-from focusquest.main import app
+from focusquest.core.errors import PlanoNaoReplanejavelError
+from focusquest.main import CodigoDeErro, app
+from focusquest.modules.missions import cycle_router
 from focusquest.modules.missions.cycle_schemas import TAMANHO_MAXIMO_DO_TEXTO_DO_PLANO
 from focusquest.modules.missions.domain import (
     EstadoDaAvaliacao,
@@ -19,6 +21,11 @@ from focusquest.modules.missions.domain import (
     MissionType,
 )
 from focusquest.modules.missions.models import Mission, MissionEvaluation, WeeklyPlan
+from focusquest.modules.tutoring.domain import (
+    PLANO_NAO_REPLANEJAVEL,
+    SEMANA_DISTANTE,
+    SEMANA_ENCERRADA,
+)
 
 SEGUNDA = date(2026, 9, 21)
 QUARTA = SEGUNDA + timedelta(days=2)
@@ -412,9 +419,17 @@ def test_plano_repetido_responde_409_plano_existente(
 def test_plano_atual_nulo_e_depois_na_mesma_forma_do_201(
     client: TestClient, relogio: list[datetime]
 ) -> None:
-    assert client.get("/api/plans/current").json() == {"plan": None}
+    assert client.get("/api/plans/current").json() == {
+        "plan": None,
+        "streak": 0,
+        "days_to_milestone": 7,
+    }
     criado = client.post("/api/plans", json=_corpo()).json()
-    assert client.get("/api/plans/current").json() == {"plan": criado}
+    assert client.get("/api/plans/current").json() == {
+        "plan": criado,
+        "streak": 0,
+        "days_to_milestone": 7,
+    }
 
 
 def test_ciclo_sem_plano(client: TestClient, relogio: list[datetime]) -> None:
@@ -686,3 +701,46 @@ def test_a_especial_concluida_com_evidencia_sai_com_os_campos_novos(
         assert lida["verification"] == "com_evidencia"
         assert lida["evidence"] == {"text": "Prova feita", "link": None}
         assert lida["evaluation"] is None
+
+
+def test_plano_atual_inclui_sequencia_com_e_sem_plano_vigente(
+    client: TestClient, relogio: list[datetime]
+) -> None:
+    relogio[0] = ao_meio_dia(SEGUNDA + timedelta(days=4))
+    client.post("/api/plans", json=_corpo())
+    for indice in range(4, 7):
+        dia = SEGUNDA + timedelta(days=indice)
+        relogio[0] = ao_meio_dia(dia)
+        missao = client.get("/api/cycle").json()["mission"]
+        assert _concluir(client, missao["id"], f"op-seq-{indice}").status_code == 200
+
+    com_plano = client.get("/api/plans/current").json()
+    assert com_plano["plan"] is not None
+    assert com_plano["streak"] == 3
+    assert com_plano["days_to_milestone"] == 4
+
+    proxima_segunda = SEGUNDA + timedelta(days=7)
+    relogio[0] = ao_meio_dia(proxima_segunda)
+    sem_plano = client.get("/api/plans/current").json()
+    assert sem_plano == {"plan": None, "streak": 3, "days_to_milestone": 4}
+
+
+def test_plano_nao_replanejavel_responde_409_com_code_alinhado(
+    client: TestClient,
+    relogio: list[datetime],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _recusar(*_args: object, **_kwargs: object) -> None:
+        raise PlanoNaoReplanejavelError("sem itens editaveis")
+
+    monkeypatch.setattr(cycle_router, "criar_plano", _recusar)
+    resposta = client.post("/api/plans", json=_corpo())
+
+    assert resposta.status_code == 409
+    assert resposta.json() == {
+        "detail": "sem itens editaveis",
+        "code": CodigoDeErro.PLANO_NAO_REPLANEJAVEL.value,
+    }
+    assert CodigoDeErro.SEMANA_ENCERRADA.value == SEMANA_ENCERRADA
+    assert CodigoDeErro.SEMANA_DISTANTE.value == SEMANA_DISTANTE
+    assert CodigoDeErro.PLANO_NAO_REPLANEJAVEL.value == PLANO_NAO_REPLANEJAVEL

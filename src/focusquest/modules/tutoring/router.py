@@ -12,13 +12,17 @@ from focusquest.core.clock import Clock, get_clock
 from focusquest.core.database import SessaoDaRequisicao, get_engine
 from focusquest.core.errors import (
     EstimativaForaDoLimite,
+    PlanoNaoReplanejavelError,
     PrazoExpiradoError,
     PrazoForaDoLimite,
     PropostaInvalidaError,
     ProvedorNaoConfiguradoError,
     ReagendamentoInvalidoError,
+    SemanaDistanteError,
+    SemanaEncerradaError,
 )
 from focusquest.core.usuario_unico import USUARIO_UNICO
+from focusquest.modules.missions.cycle_schemas import PlanRead
 from focusquest.modules.missions.cycle_service import leitura_da_avulsa
 from focusquest.modules.missions.schemas import MAIOR_INTEIRO_DA_COLUNA, MissionRead
 from focusquest.modules.missions.service import (
@@ -43,11 +47,15 @@ from focusquest.modules.tutoring.service import (
     EventoDoTurno,
     ForaDoLimite,
     PerguntaGravada,
+    PlanoExecutado,
+    PlanoNaoReplanejavel,
     PrazoExpirado,
     PropostaInvalida,
     ReagendamentoInvalido,
     RespostaConcluida,
     RespostaFalhou,
+    SemanaDistante,
+    SemanaEncerrada,
     Tutoria,
     confirmar_acao,
     listar_mensagens,
@@ -167,6 +175,21 @@ def confirmar(
     if isinstance(resultado, PropostaInvalida):
         raise PropostaInvalidaError(
             "a proposta nao vale mais nas regras atuais; peca outra proposta"
+        )
+    if isinstance(resultado, SemanaEncerrada):
+        raise SemanaEncerradaError("a semana proposta ja encerrou; peca outra proposta")
+    if isinstance(resultado, SemanaDistante):
+        raise SemanaDistanteError(
+            "a semana proposta ficou distante demais; peca outra proposta"
+        )
+    if isinstance(resultado, PlanoNaoReplanejavel):
+        raise PlanoNaoReplanejavelError(
+            "o plano nao possui mais itens editaveis; peca outra proposta"
+        )
+    if isinstance(resultado, PlanoExecutado):
+        return ConfirmRead(
+            action=ActionRead.model_validate(resultado.acao),
+            plan=PlanRead.da_leitura(resultado.plano),
         )
     return ConfirmRead(
         action=ActionRead.model_validate(resultado.acao),

@@ -12,6 +12,7 @@ import { useAudio } from '../../shared/audio/useAudio'
 import { useT } from '../../shared/i18n/useT'
 import { Button } from '../../shared/ui'
 import { KairyaFace, useKairya } from '../kairya'
+import type { ActionRead } from './types'
 import { useTutorPresence } from './useTutorPresence'
 
 /**
@@ -84,13 +85,25 @@ function focusables(root: HTMLElement): HTMLElement[] {
  */
 export function TutorPanel({
   onMissionCreated,
+  onActionConfirmed,
   boardHref,
+  onGoToBoard,
+  campaignsHref,
+  onGoToCampaigns,
   hidden = false,
 }: {
   /** Uma proposta foi confirmada: a pagina recarrega o quadro. */
-  onMissionCreated: () => void
+  onMissionCreated?: () => void
+  /** Uma proposta foi confirmada, com o `kind` para sincronizar HQ e Campanhas. */
+  onActionConfirmed?: (kind: ActionRead['kind']) => void
   /** O endereco do quadro na pagina. A feature nao sabe onde ele mora. */
-  boardHref: string
+  boardHref?: string
+  /** Callback ao clicar no link do quadro (navegar e/ou fechar folha mobile). */
+  onGoToBoard?: () => void
+  /** O endereco da area de Campanhas. */
+  campaignsHref?: string
+  /** Callback ao clicar no link de Campanhas (navegar e/ou fechar folha mobile). */
+  onGoToCampaigns?: () => void
   /** A página conserva a conversa montada ao navegar para outra área. */
   hidden?: boolean
 }) {
@@ -105,11 +118,15 @@ export function TutorPanel({
   const { dispatch } = useKairya()
   const { playSfx, stopVoice } = useAudio()
   useTutorPresence({ send: conversation.send, draft: conversation.draft })
-  // Toda confirmacao bem-sucedida chega aqui (R7): a pagina recarrega o quadro
-  // e a Kairya confirma a missao na bolha.
-  const handleMissionCreated = () => {
-    dispatch({ type: 'say', topic: 'proposalAccepted' })
-    onMissionCreated()
+  // Toda confirmacao bem-sucedida chega aqui (R7): a pagina sincroniza as
+  // areas afetadas e a Kairya comenta o desfecho na bolha.
+  const handleConfirmed = (kind: ActionRead['kind']) => {
+    dispatch({
+      type: 'say',
+      topic: kind === 'propose_plan' ? 'weekPlanCreated' : 'proposalAccepted',
+    })
+    onActionConfirmed?.(kind)
+    onMissionCreated?.()
   }
   const [desktopOpen, setDesktopOpen] = useState(readPanelOpen)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -261,12 +278,28 @@ export function TutorPanel({
           action={action}
           keys={keys}
           onChanged={conversation.updateAction}
-          onMissionCreated={handleMissionCreated}
+          onMissionCreated={() => handleConfirmed(action.kind)}
           onRefresh={conversation.reloadHistory}
           boardHref={boardHref}
-          // No celular a folha cobre o quadro: seguir o link sem fecha-la
-          // levaria a pessoa a um lugar que ela nao ve.
-          onGoToBoard={isDesktop ? undefined : closeSheet}
+          // No celular a folha cobre a tela: seguir o link fecha a folha
+          // antes ou junto com a navegacao.
+          onGoToBoard={
+            onGoToBoard === undefined && isDesktop
+              ? undefined
+              : () => {
+                  onGoToBoard?.()
+                  if (!isDesktop) closeSheet()
+                }
+          }
+          campaignsHref={campaignsHref}
+          onGoToCampaigns={
+            onGoToCampaigns === undefined && isDesktop
+              ? undefined
+              : () => {
+                  onGoToCampaigns?.()
+                  if (!isDesktop) closeSheet()
+                }
+          }
         />
       )}
       inputRef={input}

@@ -416,7 +416,15 @@ CHAVES_DA_MENSAGEM = {
     "created_at",
     "actions",
 }
-CHAVES_DA_ACAO = {"id", "kind", "state", "payload", "mission_id", "error_code"}
+CHAVES_DA_ACAO = {
+    "id",
+    "kind",
+    "state",
+    "payload",
+    "mission_id",
+    "plan_id",
+    "error_code",
+}
 
 
 # --- Confirmar e recusar ---------------------------------------------------

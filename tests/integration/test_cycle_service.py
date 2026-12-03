@@ -12,6 +12,7 @@ from focusquest.core.errors import (
     MissaoExpiradaError,
     MissaoNaoEncontradaError,
     PlanoExistenteError,
+    PlanoNaoReplanejavelError,
     SemanaDistanteError,
     SemanaEncerradaError,
 )
@@ -23,11 +24,16 @@ from focusquest.modules.missions.cycle_domain import (
 from focusquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
+    PlanoAtualLido,
+    PlanoContexto,
     PlanoLido,
     criar_plano,
     ler_ciclo,
     ler_missao,
     ler_plano_atual,
+    ler_plano_atual_com_sequencia,
+    ler_planos_para_contexto,
+    replanejar_plano,
 )
 from focusquest.modules.missions.domain import MissionState, MissionType
 from focusquest.modules.missions.models import Mission, MissionOperation, WeeklyPlan
@@ -852,3 +858,268 @@ def test_especial_expirada_na_mesma_semana_preserva_conteudo_sem_gravar(
     assert persistida.state is MissionState.PENDENTE
     assert persistida.deadline is None
     assert not session.new and not session.dirty and not session.deleted
+
+
+def test_ler_plano_atual_com_sequencia_com_e_sem_plano_vigente(
+    session: Session,
+) -> None:
+    vazio = ler_plano_atual_com_sequencia(
+        session, ESTUDANTE, clock=relogio(QUARTA_MEIO_DIA)
+    )
+    assert vazio == PlanoAtualLido(plano=None, sequencia=0, dias_para_o_marco=7)
+
+    sexta = SEGUNDA + timedelta(days=4)
+    _criar(session, semana=SEGUNDA, agora=ao_meio_dia(sexta))
+    for indice in range(4, 7):
+        _concluir_no_dia(session, SEGUNDA + timedelta(days=indice))
+
+    vigente = ler_plano_atual_com_sequencia(
+        session, ESTUDANTE, clock=relogio(ao_meio_dia(SEGUNDA + timedelta(days=6)))
+    )
+    assert vigente.plano is not None
+    assert vigente.sequencia == 3
+    assert vigente.dias_para_o_marco == 4
+
+    sem_plano_na_proxima = ler_plano_atual_com_sequencia(
+        session, ESTUDANTE, clock=relogio(ao_meio_dia(SEGUNDA + UMA_SEMANA))
+    )
+    assert sem_plano_na_proxima == PlanoAtualLido(
+        plano=None, sequencia=3, dias_para_o_marco=4
+    )
+
+
+def test_ler_planos_para_contexto_atual_e_proximo(session: Session) -> None:
+    assert ler_planos_para_contexto(
+        session, ESTUDANTE, clock=relogio(QUARTA_MEIO_DIA)
+    ) == (None, None)
+
+    quinta = SEGUNDA + timedelta(days=3)
+    # Plano criado na terca: segunda foi `fora_do_plano`, terca sera `perdida` na
+    # quinta, quarta sera concluida, quinta (hoje) `em_andamento` e sex..dom `pendente`.
+    _criar(session, semana=SEGUNDA, agora=ao_meio_dia(SEGUNDA + timedelta(days=1)))
+    _concluir_no_dia(session, SEGUNDA + timedelta(days=2))
+    iniciar_missao(
+        session,
+        ESTUDANTE,
+        _diaria_do_dia(session, quinta).id,
+        "op-ctx-quinta",
+        clock=relogio(ao_meio_dia(quinta)),
+    )
+
+    proxima = SEGUNDA + UMA_SEMANA
+    _criar(session, semana=proxima, agora=ao_meio_dia(quinta))
+
+    atual_ctx, proxima_ctx = ler_planos_para_contexto(
+        session, ESTUDANTE, clock=relogio(ao_meio_dia(quinta))
+    )
+    assert isinstance(atual_ctx, PlanoContexto)
+    assert isinstance(proxima_ctx, PlanoContexto)
+    assert atual_ctx.semana == SEGUNDA
+    assert [d.availability for d in atual_ctx.dias] == [
+        Availability.FORA_DO_PLANO,
+        Availability.PERDIDA,
+        Availability.CONCLUIDA,
+        Availability.DISPONIVEL,
+        Availability.BLOQUEADA,
+        Availability.BLOQUEADA,
+        Availability.BLOQUEADA,
+    ]
+    assert [d.editable for d in atual_ctx.dias] == [
+        False,
+        False,
+        False,
+        False,
+        True,
+        True,
+        True,
+    ]
+    assert atual_ctx.especial.availability is Availability.BLOQUEADA
+    assert atual_ctx.especial.editable is True
+
+    assert proxima_ctx.semana == proxima
+    assert all(d.editable for d in proxima_ctx.dias)
+    assert proxima_ctx.especial.editable is True
+
+
+def test_ler_planos_para_contexto_com_marco_atingido_e_especial_em_andamento(
+    session: Session,
+) -> None:
+    _criar(session, semana=SEGUNDA, agora=ao_meio_dia(SEGUNDA))
+    for indice in range(7):
+        _concluir_no_dia(session, SEGUNDA + timedelta(days=indice))
+    domingo = SEGUNDA + timedelta(days=6)
+    especial = session.scalars(
+        select(Mission).where(Mission.mission_type == MissionType.ESPECIAL)
+    ).one()
+    iniciar_missao(
+        session,
+        ESTUDANTE,
+        especial.id,
+        "op-ctx-esp",
+        clock=relogio(ao_meio_dia(domingo)),
+    )
+
+    atual_ctx, proxima_ctx = ler_planos_para_contexto(
+        session, ESTUDANTE, clock=relogio(ao_meio_dia(domingo))
+    )
+    assert atual_ctx is not None and proxima_ctx is None
+    assert atual_ctx.especial.state is MissionState.EM_ANDAMENTO
+    assert atual_ctx.especial.availability is Availability.DISPONIVEL
+    assert atual_ctx.especial.editable is False
+
+
+def test_replanejar_plano_valida_limites_e_ausencia(session: Session) -> None:
+    with pytest.raises(ValueError, match="7"):
+        replanejar_plano(
+            session,
+            user_id=ESTUDANTE,
+            semana=SEGUNDA,
+            diarias=_diarias(6),
+            especial=ESPECIAL,
+            clock=relogio(QUARTA_MEIO_DIA),
+        )
+    with pytest.raises(SemanaEncerradaError):
+        replanejar_plano(
+            session,
+            user_id=ESTUDANTE,
+            semana=SEGUNDA - UMA_SEMANA,
+            diarias=_diarias(),
+            especial=ESPECIAL,
+            clock=relogio(QUARTA_MEIO_DIA),
+        )
+    with pytest.raises(SemanaDistanteError):
+        replanejar_plano(
+            session,
+            user_id=ESTUDANTE,
+            semana=SEGUNDA + UMA_SEMANA * 2,
+            diarias=_diarias(),
+            especial=ESPECIAL,
+            clock=relogio(QUARTA_MEIO_DIA),
+        )
+    with pytest.raises(PlanoNaoReplanejavelError):
+        replanejar_plano(
+            session,
+            user_id=ESTUDANTE,
+            semana=SEGUNDA,
+            diarias=_diarias(),
+            especial=ESPECIAL,
+            clock=relogio(QUARTA_MEIO_DIA),
+        )
+
+
+def test_replanejar_plano_preserva_passado_hoje_conclusoes_xp_e_created_at(
+    session: Session,
+) -> None:
+    criado_em = ao_meio_dia(SEGUNDA + timedelta(days=1))
+    _criar(session, semana=SEGUNDA, agora=criado_em)
+    _concluir_no_dia(session, SEGUNDA + timedelta(days=1))
+    _concluir_no_dia(session, SEGUNDA + timedelta(days=2))
+    quinta = SEGUNDA + timedelta(days=3)
+    iniciar_missao(
+        session,
+        ESTUDANTE,
+        _diaria_do_dia(session, quinta).id,
+        "op-ctx-quinta",
+        clock=relogio(ao_meio_dia(quinta)),
+    )
+    xp_antes = session.scalars(select(XpEntry)).all()
+    plano_antes = session.scalars(select(WeeklyPlan)).one()
+
+    novas_diarias = [
+        NovaDiaria(
+            f"Nova {i}", f"Novo criterio {i}", difficulty=4, estimated_minutes=45
+        )
+        for i in range(7)
+    ]
+    nova_especial = NovaEspecial(
+        "Nova especial", "Novo criterio esp", estimated_minutes=90
+    )
+
+    replanejado = replanejar_plano(
+        session,
+        user_id=ESTUDANTE,
+        semana=SEGUNDA,
+        diarias=novas_diarias,
+        especial=nova_especial,
+        clock=relogio(ao_meio_dia(quinta)),
+    )
+    assert replanejado.semana == SEGUNDA
+
+    plano_depois = session.scalars(select(WeeklyPlan)).one()
+    assert plano_depois.created_at == criado_em
+    assert plano_depois.id == plano_antes.id
+    assert session.scalars(select(XpEntry)).all() == xp_antes
+
+    for indice in range(7):
+        dia = SEGUNDA + timedelta(days=indice)
+        missao = _diaria_do_dia(session, dia)
+        if indice <= 3:
+            assert missao.instructions == f"Diaria {indice}"
+            assert missao.difficulty == 2
+        else:
+            assert missao.instructions == f"Nova {indice}"
+            assert missao.completion_criterion == f"Novo criterio {indice}"
+            assert missao.difficulty == 4
+            assert missao.estimated_minutes == 45
+
+    especial = session.scalars(
+        select(Mission).where(Mission.mission_type == MissionType.ESPECIAL)
+    ).one()
+    assert especial.instructions == "Nova especial"
+    assert especial.estimated_minutes == 90
+
+
+def test_replanejar_plano_preserva_especial_nao_pendente_e_recusa_sem_editaveis(
+    session: Session,
+) -> None:
+    anterior = SEGUNDA - UMA_SEMANA
+    _criar(session, semana=anterior, agora=ao_meio_dia(anterior + timedelta(days=4)))
+    for indice in range(4, 7):
+        _concluir_no_dia(session, anterior + timedelta(days=indice))
+
+    _criar(session, semana=SEGUNDA, agora=ao_meio_dia(SEGUNDA))
+    for indice in range(4):
+        _concluir_no_dia(session, SEGUNDA + timedelta(days=indice))
+    sexta = SEGUNDA + timedelta(days=4)
+    especial = session.scalars(
+        select(Mission)
+        .join(WeeklyPlan, Mission.plan_id == WeeklyPlan.id)
+        .where(
+            Mission.mission_type == MissionType.ESPECIAL,
+            WeeklyPlan.week_start == SEGUNDA,
+        )
+    ).one()
+    iniciar_missao(
+        session,
+        ESTUDANTE,
+        especial.id,
+        "op-rep-esp",
+        clock=relogio(ao_meio_dia(sexta)),
+    )
+
+    # Na sexta, sabado e domingo (indices 5 e 6) ainda sao futuros e pendentes;
+    # a especial ja esta em_andamento, logo preservada.
+    replanejar_plano(
+        session,
+        user_id=ESTUDANTE,
+        semana=SEGUNDA,
+        diarias=[NovaDiaria(f"Edit {i}", f"Crit {i}", 3, 25) for i in range(7)],
+        especial=NovaEspecial("Nao muda", "Nao muda", 60),
+        clock=relogio(ao_meio_dia(sexta)),
+    )
+    assert _diaria_do_dia(session, SEGUNDA + timedelta(days=5)).instructions == "Edit 5"
+    assert _diaria_do_dia(session, SEGUNDA + timedelta(days=6)).instructions == "Edit 6"
+    session.refresh(especial)
+    assert especial.instructions == "Prova simulada"
+
+    # No domingo, nao ha diaria futura e a especial segue nao-pendente -> 409.
+    domingo = SEGUNDA + timedelta(days=6)
+    with pytest.raises(PlanoNaoReplanejavelError, match="itens editaveis"):
+        replanejar_plano(
+            session,
+            user_id=ESTUDANTE,
+            semana=SEGUNDA,
+            diarias=_diarias(),
+            especial=ESPECIAL,
+            clock=relogio(ao_meio_dia(domingo)),
+        )

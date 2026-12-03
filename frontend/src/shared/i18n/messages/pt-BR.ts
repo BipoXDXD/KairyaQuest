@@ -202,6 +202,12 @@ export const ptBR = {
   'tutoring.message.fallback':
     'Respondida por um modelo substituto ({model}), porque o modelo principal não pôde responder a esta pergunta.',
   'tutoring.input.label': 'Sua mensagem para a Kairya',
+  'tutoring.shortcuts.label': 'Atalhos de pedido',
+  'tutoring.shortcut.notUnderstood': 'Não entendi',
+  'tutoring.shortcut.wantHint': 'Quero uma pista',
+  'tutoring.shortcut.splitMission': 'Divida esta missão',
+  'tutoring.shortcut.shortOnTime': 'Estou sem tempo',
+  'tutoring.shortcut.replanWeek': 'Replaneje minha semana',
   'tutoring.send.idle': 'Enviar',
   'tutoring.send.busy': 'Enviando…',
   'tutoring.counter.remaining.zero': 'Restam 0 caracteres.',
@@ -243,6 +249,22 @@ export const ptBR = {
   'tutoring.proposal.unknown': 'Proposta que esta versão não sabe mostrar.',
   'tutoring.proposal.line.create': 'Deixei uma proposta de missão para você revisar.',
   'tutoring.proposal.line.reschedule': 'Deixei uma proposta de novo prazo para você revisar.',
+  'tutoring.proposal.line.plan': 'Deixei uma proposta de plano semanal para você revisar.',
+
+  'tutoring.plan.title': 'Proposta de plano semanal',
+  'tutoring.plan.target': 'o plano semanal de {week}',
+  'tutoring.plan.week': 'Semana de {date}',
+  'tutoring.plan.mode.create': 'Novo plano',
+  'tutoring.plan.mode.replan': 'Replanejamento parcial',
+  'tutoring.plan.special.title': 'Prova da semana',
+  'tutoring.plan.special.preserved': 'Preservada',
+  'tutoring.plan.days.title': 'Treinos da semana',
+  'tutoring.plan.day.number': 'Dia {n}',
+  'tutoring.plan.day.preserved': 'Preservado',
+  'tutoring.plan.confirmed': 'Plano criado',
+  'tutoring.plan.confirmedAnnouncement': 'Plano semanal confirmado: {week}',
+  'tutoring.plan.rejectedAnnouncement': 'Proposta de plano recusada: {week}',
+  'tutoring.plan.campaignsLink': 'Ver em Campanhas',
 
   'tutoring.reschedule.title': 'Proposta de reagendamento',
   'tutoring.reschedule.target': 'o reagendamento: {instructions}',
@@ -416,6 +438,11 @@ export const ptBR = {
     'A estimativa desta proposta precisa ficar entre {min} e {max} minutos.',
   'tutoring.actionFailure.deadlineOutOfBounds.message':
     'O prazo desta proposta passa de {days} dias a partir de agora.',
+  'tutoring.actionFailure.weekEnded.message':
+    'Esta semana já terminou e não pode mais ser planejada.',
+  'tutoring.actionFailure.weekTooFar.message': 'Só é possível planejar esta semana ou a próxima.',
+  'tutoring.actionFailure.planNotReplannable.message':
+    'Não restam treinos pendentes para alterar neste plano semanal.',
   'tutoring.actionFailure.unconfirmedCreate.message': 'Não foi possível confirmar a missão.',
   'tutoring.actionFailure.unconfirmedCreate.recovery':
     'Tentar de novo é seguro: nada será duplicado.',
@@ -431,6 +458,13 @@ export const ptBR = {
     'Não foi possível confirmar o reagendamento: o servidor demorou demais.',
   'tutoring.actionFailure.unconfirmedReschedule.network':
     'Não foi possível confirmar o reagendamento: sem conexão.',
+  'tutoring.actionFailure.unconfirmedPlan.message': 'Não foi possível confirmar o plano.',
+  'tutoring.actionFailure.unconfirmedPlan.recovery':
+    'Tentar de novo é seguro: nada será duplicado.',
+  'tutoring.actionFailure.unconfirmedPlan.timeout':
+    'Não foi possível confirmar o plano: o servidor demorou demais.',
+  'tutoring.actionFailure.unconfirmedPlan.network':
+    'Não foi possível confirmar o plano: sem conexão.',
   'tutoring.actionFailure.unconfirmedReject.message': 'Não foi possível recusar a proposta.',
   'tutoring.actionFailure.unconfirmedReject.recovery': 'Tentar de novo é seguro.',
   'tutoring.actionFailure.unconfirmedReject.timeout':
@@ -540,6 +574,14 @@ export const ptBR = {
   'campaigns.trail.noPlan':
     'Sem plano nesta semana. Um dia sem plano não quebra a sequência, e a trilha volta a mostrar os dias assim que houver um plano para a semana atual.',
   'campaigns.trail.week': 'Semana de {date}.',
+  'campaigns.trail.streak': 'Sequência: {days}',
+  'campaigns.trail.streakDays.zero': '0 dias seguidos',
+  'campaigns.trail.streakDays.one': '1 dia seguido',
+  'campaigns.trail.streakDays.other': '{count} dias seguidos',
+  'campaigns.trail.milestone': 'Próximo marco: {remaining}',
+  'campaigns.trail.milestoneDays.zero': 'marco alcançado',
+  'campaigns.trail.milestoneDays.one': 'falta 1 dia',
+  'campaigns.trail.milestoneDays.other': 'faltam {count} dias',
   'campaigns.trail.today': 'Hoje',
   'campaigns.trail.refreshFailed': 'Não foi possível atualizar a trilha.',
   'campaigns.trail.refresh': 'Atualizar',

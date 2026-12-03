@@ -1,7 +1,8 @@
-import { useEffect, useRef, type ReactElement } from 'react'
+import { useEffect, useImperativeHandle, useRef, type ReactElement, type Ref } from 'react'
 import { useAudio } from '../../shared/audio/useAudio'
 import { LoadFailureMessage } from '../../shared/i18n/LoadFailureMessage'
 import type { MessageKey } from '../../shared/i18n/catalog'
+import { plural } from '../../shared/i18n/plural'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT } from '../../shared/i18n/useT'
 import { civilWeekday, formatCivilDate } from '../../shared/lib/civilDate'
@@ -180,13 +181,48 @@ function HeadquartersPath({ onOpenHeadquarters }: { onOpenHeadquarters?: () => v
   )
 }
 
+export interface LanternTrailHandle {
+  refresh: () => void
+}
+
+function StreakSummary({ streak, daysToMilestone }: { streak: number; daysToMilestone: number }) {
+  const t = useT()
+  const { locale } = useLocale()
+  const days = t(
+    plural(locale, streak, {
+      zero: 'campaigns.trail.streakDays.zero',
+      one: 'campaigns.trail.streakDays.one',
+      other: 'campaigns.trail.streakDays.other',
+    }),
+    { count: streak },
+  )
+  const remaining = t(
+    plural(locale, daysToMilestone, {
+      zero: 'campaigns.trail.milestoneDays.zero',
+      one: 'campaigns.trail.milestoneDays.one',
+      other: 'campaigns.trail.milestoneDays.other',
+    }),
+    { count: daysToMilestone },
+  )
+  return (
+    <div className="flex flex-wrap items-center gap-4 text-sm text-text-muted">
+      <p data-testid="trail-streak">{t('campaigns.trail.streak', { days })}</p>
+      <p data-testid="trail-milestone">{t('campaigns.trail.milestone', { remaining })}</p>
+    </div>
+  )
+}
+
 function TrailLoaded({
   plan,
+  streak,
+  daysToMilestone,
   refreshFailed,
   reload,
   onOpenHeadquarters,
 }: {
   plan: Plan
+  streak: number
+  daysToMilestone: number
   refreshFailed: boolean
   reload: () => void
   onOpenHeadquarters?: () => void
@@ -204,6 +240,7 @@ function TrailLoaded({
   )
   return (
     <div className="flex flex-col gap-4">
+      <StreakSummary streak={streak} daysToMilestone={daysToMilestone} />
       <p data-testid="trail-week" className="text-base text-text-muted">
         {t('campaigns.trail.week', { date: formatCivilDate(plan.week_start, locale) })}
       </p>
@@ -274,6 +311,7 @@ function TrailContent({
     case 'no-plan':
       return (
         <div className="flex flex-col gap-4">
+          <StreakSummary streak={state.streak} daysToMilestone={state.days_to_milestone} />
           <p data-testid="trail-no-plan" className="text-base text-text-muted">
             {t('campaigns.trail.noPlan')}
           </p>
@@ -284,6 +322,8 @@ function TrailContent({
       return (
         <TrailLoaded
           plan={state.plan}
+          streak={state.streak}
+          daysToMilestone={state.days_to_milestone}
           refreshFailed={state.refreshFailed}
           reload={reload}
           onOpenHeadquarters={onOpenHeadquarters}
@@ -308,12 +348,15 @@ function TrailContent({
  * a trilha pode estar desatualizada.
  */
 export function LanternTrail({
+  ref,
   onOpenHeadquarters,
 }: {
+  ref?: Ref<LanternTrailHandle>
   onOpenHeadquarters?: () => void
 } = {}) {
   const t = useT()
   const { state, reload, refresh } = useCurrentPlan()
+  useImperativeHandle(ref, () => ({ refresh }), [refresh])
   const heading = useRef<HTMLHeadingElement>(null)
   // O plano criado troca o "sem plano" pela trilha: o foco, que estava no
   // formulario que vai sair, vai para o titulo da secao.

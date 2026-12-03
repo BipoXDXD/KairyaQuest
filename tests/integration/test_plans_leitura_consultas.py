@@ -11,12 +11,13 @@ from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session
 
 from focusquest.modules.missions.cycle_domain import Availability
-from focusquest.modules.missions.cycle_schemas import PlanRead
+from focusquest.modules.missions.cycle_schemas import CurrentPlanRead, PlanRead
 from focusquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
     criar_plano,
     ler_plano_atual,
+    ler_plano_atual_com_sequencia,
 )
 from focusquest.modules.missions.domain import (
     EstadoDaAvaliacao,
@@ -173,5 +174,27 @@ def test_leitura_e_serializacao_da_trilha_custam_seis_consultas(
         assert publicado.special.progress == 0
         assert publicado.special.mission is None
 
+    assert not session.new and not session.dirty and not session.deleted
+    assert len(consultas) == CONSULTAS_DA_TRILHA, consultas
+
+
+@pytest.mark.parametrize("domingo", [False, True], ids=["segunda", "domingo"])
+def test_leitura_com_sequencia_nao_adiciona_consulta_extra(
+    session: Session, domingo: bool
+) -> None:
+    _preparar(session, domingo)
+    hoje = SEGUNDA + timedelta(days=6 if domingo else 0)
+    conexao = session.connection()
+    with _contando_consultas(conexao) as consultas:
+        lido = ler_plano_atual_com_sequencia(
+            session, ESTUDANTE, clock=lambda: _meio_dia(hoje)
+        )
+        publicado = CurrentPlanRead.da_leitura(lido)
+        publicado.model_dump(mode="json")
+
+    assert publicado.plan is not None
+    assert (publicado.streak, publicado.days_to_milestone) == (
+        (7, 7) if domingo else (0, 7)
+    )
     assert not session.new and not session.dirty and not session.deleted
     assert len(consultas) == CONSULTAS_DA_TRILHA, consultas

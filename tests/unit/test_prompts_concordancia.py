@@ -40,7 +40,11 @@ def test_mesmos_cabecalhos_nos_dois_idiomas(carregar: Carregador) -> None:
 @pytest.mark.parametrize("idioma", list(Idioma))
 def test_persona_cita_as_ferramentas(idioma: Idioma) -> None:
     texto = persona_do_idioma(idioma)
-    assert "create_mission" in texto and "reschedule_mission" in texto
+    assert (
+        "create_mission" in texto
+        and "reschedule_mission" in texto
+        and "propose_plan" in texto
+    )
 
 
 @pytest.mark.parametrize("idioma", list(Idioma))
@@ -103,6 +107,7 @@ def test_persona_fixa_as_regras_de_forma_do_chat(regra: str, idioma: Idioma) -> 
 def test_ferramentas_ficam_nas_secoes_4_e_5(idioma: Idioma) -> None:
     s = secoes(persona_do_idioma(idioma))
     assert "create_mission" in s["4"]
+    assert "propose_plan" in s["4"]
     assert "reschedule_mission" in s["5"]
 
 
@@ -115,6 +120,10 @@ FRASE_COM_A_PROPOSTA: dict[str, dict[Idioma, str]] = {
         Idioma.PT_BR: "escreva sempre, na mesma resposta, uma frase curta com o porquê",
         Idioma.EN: "always write, in the same reply, one short sentence saying why",
     },
+    "propose_plan": {
+        Idioma.PT_BR: "escreva sempre, na mesma resposta, uma frase curta com o porquê",
+        Idioma.EN: "always write, in the same reply, one short sentence saying why",
+    },
     "reschedule_mission": {
         Idioma.PT_BR: "escreva sempre, na mesma resposta, uma frase curta com o porquê",
         Idioma.EN: "always write, in the same reply, one short sentence saying why",
@@ -124,7 +133,8 @@ FRASE_COM_A_PROPOSTA: dict[str, dict[Idioma, str]] = {
 
 @pytest.mark.parametrize("idioma", list(Idioma))
 @pytest.mark.parametrize(
-    ("ferramenta", "secao"), [("create_mission", "4"), ("reschedule_mission", "5")]
+    ("ferramenta", "secao"),
+    [("create_mission", "4"), ("propose_plan", "4"), ("reschedule_mission", "5")],
 )
 def test_a_proposta_sempre_vem_com_uma_frase(
     ferramenta: str, secao: str, idioma: Idioma
@@ -133,7 +143,7 @@ def test_a_proposta_sempre_vem_com_uma_frase(
     item = next(
         linha
         for linha in corpo.splitlines()
-        if FRASE_COM_A_PROPOSTA[ferramenta][idioma] in linha
+        if FRASE_COM_A_PROPOSTA[ferramenta][idioma] in linha and ferramenta in linha
     )
     assert ferramenta in item
 
@@ -142,7 +152,17 @@ def test_a_proposta_sempre_vem_com_uma_frase(
 def test_listas_do_contexto_sao_nomeadas_pela_chave_json(idioma: Idioma) -> None:
     """As chaves do contexto (`context.py`) sao contrato: a persona as cita
     literais nos dois idiomas, ou o modelo procuraria uma lista que nao existe."""
-    reagendar = secoes(persona_do_idioma(idioma))["5"]
+    secoes_persona = secoes(persona_do_idioma(idioma))
+    missoes = secoes_persona["4"]
+    reagendar = secoes_persona["5"]
+    for chave in (
+        '"cycle"',
+        '"daily_today"',
+        '"weekly_plans"',
+        '"streak"',
+        '"days_to_milestone"',
+    ):
+        assert chave in missoes
     assert '"pending_missions"' in reagendar
     assert '"late_cycle_missions"' in reagendar
     assert '"id"' in reagendar

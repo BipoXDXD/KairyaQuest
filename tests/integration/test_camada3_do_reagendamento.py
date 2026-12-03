@@ -54,6 +54,7 @@ def test_o_contexto_mostra_a_missao_avulsa_pendente_pelo_id(
     assert [t["function"]["name"] for t in corpo["tools"]] == [
         TipoDeAcao.CRIAR_MISSAO.value,
         TipoDeAcao.REAGENDAR_MISSAO.value,
+        TipoDeAcao.PROPOR_PLANO.value,
     ]
     assert len(falso.recebidas) == 1
 

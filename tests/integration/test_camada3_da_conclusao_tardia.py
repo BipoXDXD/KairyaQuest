@@ -61,6 +61,7 @@ def test_o_contexto_traz_a_diaria_de_ontem_tardia_e_a_avulsa_pelo_id(
     assert [t["function"]["name"] for t in corpo["tools"]] == [
         TipoDeAcao.CRIAR_MISSAO.value,
         TipoDeAcao.REAGENDAR_MISSAO.value,
+        TipoDeAcao.PROPOR_PLANO.value,
     ]
     assert len(falso.recebidas) == 1
 

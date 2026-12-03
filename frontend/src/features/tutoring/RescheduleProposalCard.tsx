@@ -32,7 +32,7 @@ function Outcome({
   onConfirm: () => void
   onReject: () => void
   onRefresh: () => void
-  boardHref: string
+  boardHref?: string
   onGoToBoard?: () => void
   outcomeRef: RefObject<HTMLParagraphElement | null>
   instructionsId: string

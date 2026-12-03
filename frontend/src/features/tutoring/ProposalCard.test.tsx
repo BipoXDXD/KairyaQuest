@@ -391,6 +391,37 @@ describe('ProposalCard em ingles', () => {
       en['tutoring.proposal.unknown'],
     )
   })
+
+  it('E8 despacha propose_plan para o PlanProposalCard', () => {
+    const planProposal: ActionRead = {
+      id: 99,
+      kind: 'propose_plan',
+      state: 'proposta',
+      payload: {
+        week_start: '2026-09-21',
+        days: Array.from({ length: 7 }, (_, i) => ({
+          instructions: `Dia ${String(i + 1)}`,
+          completion_criterion: 'Feito',
+          difficulty: 2,
+          estimated_minutes: 30,
+        })),
+        bonus: {
+          instructions: 'Simulado',
+          completion_criterion: 'Corrigido',
+          estimated_minutes: 45,
+        },
+        mode: 'create',
+        preserved_days: [],
+        special_preserved: false,
+      },
+      mission_id: null,
+      plan_id: null,
+      error_code: null,
+    }
+    renderWithI18n(<Harness initial={planProposal} />)
+
+    expect(screen.getByTestId('tutor-plan-proposal')).toHaveAttribute('data-action-id', '99')
+  })
 })
 
 function FeedbackHarness({ shown = true }: { shown?: boolean }) {

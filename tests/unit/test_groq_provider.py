@@ -164,6 +164,7 @@ def test_responder_monta_corpo_e_cabecalhos_esperados(
     assert [t["function"]["name"] for t in corpo["tools"]] == [
         TipoDeAcao.CRIAR_MISSAO.value,
         TipoDeAcao.REAGENDAR_MISSAO.value,
+        TipoDeAcao.PROPOR_PLANO.value,
     ]
     assert all("strict" not in t["function"] for t in corpo["tools"])
 

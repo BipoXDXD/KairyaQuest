@@ -65,7 +65,7 @@ async function setup(page: Page) {
       next_level_xp: 100,
       achievements: [],
     },
-    '/api/plans/current': { plan: null },
+    '/api/plans/current': { plan: null, streak: 0, days_to_milestone: 7 },
     '/api/tutoring/status': { available: true },
     '/api/tutoring/messages': [],
   }
@@ -209,12 +209,15 @@ test('GET pendente não atravessa folha modal móvel nem altera retorno do foco'
   const dialog = page.getByRole('dialog')
   const field = dialog.getByLabel('Sua mensagem para a Kairya')
   await expect(field).toBeFocused()
-  await expect(page.getByTestId('headquarters')).toHaveAttribute('inert', '')
+  await expect(page.getByRole('main')).toHaveAttribute('inert', '')
   await route.fulfill({ json: cycle(nextDaily, DIA_ATUAL) })
   await expect(page.locator('[data-mission-id="16002"]')).toHaveCount(1)
   await expect(field).toBeFocused()
   await expect(heading).not.toBeFocused()
-  await page.keyboard.press('Shift+Tab')
+  // Os 5 atalhos rapidos ficam entre o historico e o campo da mensagem.
+  for (let i = 0; i < 6; i += 1) {
+    await page.keyboard.press('Shift+Tab')
+  }
   await expect(dialog.getByRole('region', { name: 'Conversa com a Kairya' })).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(dialog.getByTestId('tutor-sheet-close')).toBeFocused()

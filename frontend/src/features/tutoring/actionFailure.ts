@@ -83,6 +83,21 @@ export const ACTION_FAILURE_BY_CODE: Readonly<Record<ActionErrorCode, ActionFail
     recovery: 'tutoring.actionFailure.askNewProposal',
     action: 'invalidated',
   },
+  semana_encerrada: {
+    message: 'tutoring.actionFailure.weekEnded.message',
+    recovery: 'tutoring.actionFailure.askNewProposal',
+    action: 'invalidated',
+  },
+  semana_distante: {
+    message: 'tutoring.actionFailure.weekTooFar.message',
+    recovery: 'tutoring.actionFailure.askNewProposal',
+    action: 'invalidated',
+  },
+  plano_nao_replanejavel: {
+    message: 'tutoring.actionFailure.planNotReplannable.message',
+    recovery: 'tutoring.actionFailure.askNewProposal',
+    action: 'invalidated',
+  },
 }
 
 /**
@@ -129,6 +144,14 @@ const UNCONFIRMED_CONFIRM: Record<ActionRead['kind'], UnconfirmedText> = {
       network: 'tutoring.actionFailure.unconfirmedReschedule.network',
     },
     recovery: 'tutoring.actionFailure.unconfirmedReschedule.recovery',
+  },
+  propose_plan: {
+    lead: {
+      fallback: 'tutoring.actionFailure.unconfirmedPlan.message',
+      timeout: 'tutoring.actionFailure.unconfirmedPlan.timeout',
+      network: 'tutoring.actionFailure.unconfirmedPlan.network',
+    },
+    recovery: 'tutoring.actionFailure.unconfirmedPlan.recovery',
   },
 }
 

@@ -2,6 +2,7 @@ import { useId, type ReactElement, type RefObject } from 'react'
 import { formatDeadline } from '../../shared/lib/deadline'
 import { MAX_DIFFICULTY } from '../../shared/types/mission'
 import { BoardLink, DecisionControls, RecordedFailure } from './DecisionControls'
+import { PlanProposalCard } from './PlanProposalCard'
 import { RescheduleProposalCard } from './RescheduleProposalCard'
 import type { CreateMissionAction, ProposalCardProps } from './types'
 import type { DecisionState } from './useDecideAction'
@@ -33,7 +34,7 @@ function Outcome({
   onConfirm: () => void
   onReject: () => void
   onRefresh: () => void
-  boardHref: string
+  boardHref?: string
   onGoToBoard?: () => void
   outcomeRef: RefObject<HTMLParagraphElement | null>
   instructionsId: string
@@ -233,6 +234,8 @@ export function ProposalCard(props: ProposalCardProps): ReactElement {
       return <MissionProposalCard {...props} action={action} />
     case 'reschedule_mission':
       return <RescheduleProposalCard {...props} action={action} />
+    case 'propose_plan':
+      return <PlanProposalCard {...props} action={action} />
     default:
       return <UnknownProposal action={action} />
   }
