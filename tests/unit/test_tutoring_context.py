@@ -14,14 +14,27 @@ from typing import Any
 import pytest
 
 from focusquest.modules.missions.cycle_domain import Availability, fim_do_dia
-from focusquest.modules.missions.cycle_service import CicloLido, MissaoLida
+from focusquest.modules.missions.cycle_service import (
+    CicloLido,
+    DiaContexto,
+    EspecialContexto,
+    MissaoLida,
+    PlanoContexto,
+)
 from focusquest.modules.missions.domain import (
+    EstadoDaAvaliacao,
     MissionState,
     MissionType,
     MotivoDoReagendamento,
     OrigemDoReagendamento,
+    Veredito,
 )
-from focusquest.modules.missions.models import Mission, MissionReschedule
+from focusquest.modules.missions.models import (
+    Mission,
+    MissionEvaluation,
+    MissionEvidence,
+    MissionReschedule,
+)
 from focusquest.modules.progression.domain import CATALOGO, Codigo, FaixaDoNivel
 from focusquest.modules.progression.service import ConquistaNoPainel, Progresso
 from focusquest.modules.tutoring.context import (
@@ -82,6 +95,8 @@ def _turno(
     progresso: Progresso = SEM_PROGRESSO,
     historico: Sequence[TutorMessage] | None = None,
     tardias: Sequence[MissaoLida] = (),
+    ciclo: CicloLido | None = None,
+    planos: tuple[PlanoContexto | None, PlanoContexto | None] = (None, None),
     agora: datetime = AGORA,
 ) -> Turno:
     """O turno com uma pergunta "oi" no fim, como o servico monta."""
@@ -92,6 +107,8 @@ def _turno(
         progresso=progresso,
         historico=[_msg(Papel.USUARIO, "oi")] if historico is None else historico,
         tardias=tardias,
+        ciclo=ciclo,
+        planos=planos,
     )
 
 
@@ -139,7 +156,9 @@ def test_o_contexto_vai_num_bloco_proprio_fora_da_persona() -> None:
         '[{"id": 7, "instructions": "Ler o capitulo 3", "deadline": '
         '"2026-09-20T12:00:00+00:00", "state": "pendente"}], '
         '"late_cycle_missions": [], "progress": {"level": 1, "xp": 0, '
-        '"achievements": []}}'
+        '"achievements": []}, "cycle": {"today": "2026-09-19", "streak": 0, '
+        '"days_to_milestone": 7, "daily_today": null, "special": null, '
+        '"weekly_plans": {"current": null, "next": null}}}'
     )
     assert turno.mensagens == (MensagemDoTurno("user", "oi"),)
 
@@ -697,11 +716,197 @@ def test_sem_tardias_a_lista_vem_vazia() -> None:
 
 def test_as_chaves_do_contexto_tem_ordem_fixa() -> None:
     """A ordem das chaves e a ordem de leitura: agora, o que se reagenda, o
-    que so se conclui, o progresso."""
+    que so se conclui, o progresso e o bloco do ciclo."""
     ontem = _do_ciclo(MissionType.DIARIA, PRAZO_DE_ONTEM, Availability.DISPONIVEL)
     assert list(_contexto_com([ontem])) == [
         "now_utc",
         "pending_missions",
         "late_cycle_missions",
         "progress",
+        "cycle",
     ]
+
+
+def test_o_contexto_traz_o_ciclo_e_planos_sem_id_nem_evidencia() -> None:
+    diaria = Mission(
+        id=91,
+        mission_type=MissionType.DIARIA,
+        day=HOJE_SP,
+        instructions="Resolver 3 problemas",
+        completion_criterion="Caderno revisado",
+        difficulty=3,
+        estimated_minutes=35,
+        state=MissionState.CONCLUIDA,
+        started_at=MEIO_DIA_SP - timedelta(hours=1),
+        completed_at=MEIO_DIA_SP - timedelta(minutes=10),
+    )
+    diaria.evidence = MissionEvidence(
+        mission_id=91,
+        text="Texto extenso da evidencia que nao deve vazar no contexto",
+        submitted_at=MEIO_DIA_SP - timedelta(minutes=10),
+    )
+    diaria.evaluation = MissionEvaluation(
+        mission_id=91,
+        state=EstadoDaAvaliacao.CONCLUIDA,
+        attempt=1,
+        verdict=Veredito.ATENDE,
+        model="openai/gpt-oss-20b",
+        requested_at=MEIO_DIA_SP,
+    )
+    especial = Mission(
+        id=92,
+        mission_type=MissionType.ESPECIAL,
+        instructions="Simulado geral",
+        completion_criterion="Nota acima de 70%",
+        difficulty=5,
+        estimated_minutes=90,
+        state=MissionState.PENDENTE,
+    )
+    ciclo = CicloLido(
+        hoje=HOJE_SP,
+        missao=MissaoLida(diaria, fim_do_dia(HOJE_SP), Availability.CONCLUIDA),
+        sequencia=7,
+        dias_para_o_marco=7,
+        especial=MissaoLida(
+            especial, fim_do_dia(HOJE_SP + timedelta(days=1)), Availability.DISPONIVEL
+        ),
+        diaria_de_ontem=None,
+    )
+    segunda = HOJE_SP - timedelta(days=HOJE_SP.weekday())
+    plano_atual = PlanoContexto(
+        semana=segunda,
+        dias=tuple(
+            DiaContexto(
+                dia=segunda + timedelta(days=i),
+                state=MissionState.PENDENTE,
+                availability=(
+                    Availability.BLOQUEADA
+                    if segunda + timedelta(days=i) > HOJE_SP
+                    else Availability.DISPONIVEL
+                ),
+                editable=segunda + timedelta(days=i) > HOJE_SP,
+                instructions=f"Dia {i}",
+                completion_criterion=f"Crit {i}",
+                difficulty=2,
+                estimated_minutes=25,
+            )
+            for i in range(7)
+        ),
+        especial=EspecialContexto(
+            state=MissionState.PENDENTE,
+            availability=Availability.DISPONIVEL,
+            editable=True,
+            instructions="Simulado geral",
+            completion_criterion="Nota acima de 70%",
+            estimated_minutes=90,
+        ),
+    )
+    plano_proximo = PlanoContexto(
+        semana=segunda + timedelta(days=7),
+        dias=tuple(
+            DiaContexto(
+                dia=segunda + timedelta(days=7 + i),
+                state=MissionState.PENDENTE,
+                availability=Availability.BLOQUEADA,
+                editable=True,
+                instructions=f"Prox {i}",
+                completion_criterion=f"Crit prox {i}",
+                difficulty=3,
+                estimated_minutes=30,
+            )
+            for i in range(7)
+        ),
+        especial=EspecialContexto(
+            state=MissionState.PENDENTE,
+            availability=Availability.BLOQUEADA,
+            editable=True,
+            instructions="Prova proxima",
+            completion_criterion="Resumo",
+            estimated_minutes=60,
+        ),
+    )
+
+    turno = _turno(ciclo=ciclo, planos=(plano_atual, plano_proximo), agora=MEIO_DIA_SP)
+    assert len(turno.contexto.splitlines()) == LINHAS_DO_CABECALHO + 1
+    assert "Texto extenso da evidencia" not in turno.contexto
+    dados = _contexto_json(turno)["cycle"]
+    assert dados["today"] == "2026-09-30"
+    assert dados["streak"] == 7
+    assert dados["days_to_milestone"] == 7
+    assert "id" not in dados["daily_today"]
+    assert dados["daily_today"]["evaluation"] == {
+        "state": "concluida",
+        "verdict": "atende",
+    }
+    assert "id" not in dados["special"]
+    assert dados["special"]["evaluation"] is None
+    assert dados["weekly_plans"]["current"]["week_start"] == segunda.isoformat()
+    assert len(dados["weekly_plans"]["current"]["days"]) == 7
+    assert dados["weekly_plans"]["current"]["days"][0]["editable"] is False
+    assert dados["weekly_plans"]["current"]["days"][6]["editable"] is True
+    assert (
+        dados["weekly_plans"]["next"]["week_start"]
+        == (segunda + timedelta(days=7)).isoformat()
+    )
+
+    ciclo_vazio = CicloLido(
+        hoje=HOJE_SP,
+        missao=None,
+        sequencia=0,
+        dias_para_o_marco=7,
+        especial=None,
+        diaria_de_ontem=None,
+    )
+    assert (
+        _contexto_json(_turno(ciclo=ciclo_vazio, agora=MEIO_DIA_SP))["cycle"][
+            "daily_today"
+        ]
+        is None
+    )
+    especial.evaluation = MissionEvaluation(
+        mission_id=92,
+        state=EstadoDaAvaliacao.AVALIANDO,
+        attempt=1,
+        verdict=None,
+        model="openai/gpt-oss-20b",
+        requested_at=MEIO_DIA_SP,
+    )
+    assert _contexto_json(_turno(ciclo=ciclo, agora=MEIO_DIA_SP))["cycle"]["special"][
+        "evaluation"
+    ] == {"state": "avaliando", "verdict": None}
+
+
+def test_proposta_de_plano_no_historico_entra_compacta() -> None:
+    proposta = TutorAction(
+        id=41,
+        kind=TipoDeAcao.PROPOR_PLANO,
+        payload={
+            "week_start": "2026-09-28",
+            "mode": "replan",
+            "days": [{"instructions": f"Dia {i}"} for i in range(7)],
+        },
+        state=EstadoDaAcao.PROPOSTA,
+    )
+    executada = TutorAction(
+        id=42,
+        kind=TipoDeAcao.PROPOR_PLANO,
+        payload={"week_start": "2026-10-05", "mode": "create"},
+        state=EstadoDaAcao.EXECUTADA,
+        plan_id=19,
+    )
+    assert _acao_no_json(_texto_da_tutora(proposta)) == {
+        "type": "propose_plan",
+        "action_id": 41,
+        "week_start": "2026-09-28",
+        "mode": "replan",
+        "state": "proposta",
+        "plan_id": None,
+    }
+    assert _acao_no_json(_texto_da_tutora(executada)) == {
+        "type": "propose_plan",
+        "action_id": 42,
+        "week_start": "2026-10-05",
+        "mode": "create",
+        "state": "executada",
+        "plan_id": 19,
+    }

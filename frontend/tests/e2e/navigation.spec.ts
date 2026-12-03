@@ -60,6 +60,8 @@ const oldPlan = {
     })),
     special: { availability: 'bloqueada', progress: 3, mission: null },
   },
+  streak: 3,
+  days_to_milestone: 4,
 }
 const progress = (xp: number): Progress => ({
   xp_total: xp,

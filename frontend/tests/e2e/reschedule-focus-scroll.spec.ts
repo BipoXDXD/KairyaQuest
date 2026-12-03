@@ -69,7 +69,7 @@ async function setup(page: Page) {
       next_level_xp: 100,
       achievements: [],
     },
-    '/api/plans/current': { plan: null },
+    '/api/plans/current': { plan: null, streak: 0, days_to_milestone: 7 },
     '/api/cycle': {
       today: diaRelativo(0),
       mission: null,

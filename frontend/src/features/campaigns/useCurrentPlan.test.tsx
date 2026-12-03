@@ -21,6 +21,11 @@ const planoAtualizado: Plan = {
   ...plano,
   special: { availability: 'bloqueada', progress: 3, mission: null },
 }
+const payload = (plan: Plan | null, streak = 0, days_to_milestone = 7) => ({
+  plan,
+  streak,
+  days_to_milestone,
+})
 
 describe('useCurrentPlan', () => {
   afterEach(() => {
@@ -28,27 +33,39 @@ describe('useCurrentPlan', () => {
   })
 
   it('carrega a trilha da semana atual pela rota do plano corrente', async () => {
-    const fetchMock = routeFetch({ 'GET /api/plans/current': () => Response.json({ plan: plano }) })
+    const fetchMock = routeFetch({
+      'GET /api/plans/current': () => Response.json(payload(plano, 3, 4)),
+    })
     const { result } = renderHook(() => useCurrentPlan())
     expect(result.current.state).toEqual({ status: 'loading' })
     await waitFor(() => {
-      expect(result.current.state).toEqual({ status: 'loaded', plan: plano, refreshFailed: false })
+      expect(result.current.state).toEqual({
+        status: 'loaded',
+        plan: plano,
+        streak: 3,
+        days_to_milestone: 4,
+        refreshFailed: false,
+      })
     })
     expect(requestsTo(fetchMock, 'GET /api/plans/current')).toHaveLength(1)
   })
 
   it('sem plano na semana e estado proprio, e nao erro', async () => {
-    routeFetch({ 'GET /api/plans/current': () => Response.json({ plan: null }) })
+    routeFetch({ 'GET /api/plans/current': () => Response.json(payload(null, 2, 5)) })
     const { result } = renderHook(() => useCurrentPlan())
     await waitFor(() => {
-      expect(result.current.state).toEqual({ status: 'no-plan' })
+      expect(result.current.state).toEqual({
+        status: 'no-plan',
+        streak: 2,
+        days_to_milestone: 5,
+      })
     })
   })
 
   it('mostra o erro com o texto do catalogo pelo kind, e o reload tenta de novo', async () => {
     routeFetch({
       'GET /api/plans/current': (_init, call) =>
-        call === 1 ? new Response(null, { status: 503 }) : Response.json({ plan: plano }),
+        call === 1 ? new Response(null, { status: 503 }) : Response.json(payload(plano)),
     })
     const { result } = renderHook(() => useCurrentPlan())
     await waitFor(() => {
@@ -62,7 +79,13 @@ describe('useCurrentPlan', () => {
     })
     expect(result.current.state).toEqual({ status: 'loading' })
     await waitFor(() => {
-      expect(result.current.state).toEqual({ status: 'loaded', plan: plano, refreshFailed: false })
+      expect(result.current.state).toEqual({
+        status: 'loaded',
+        plan: plano,
+        streak: 0,
+        days_to_milestone: 7,
+        refreshFailed: false,
+      })
     })
   })
 
@@ -80,7 +103,7 @@ describe('useCurrentPlan', () => {
   it('o refresh atualiza sem passar por carregando', async () => {
     routeFetch({
       'GET /api/plans/current': (_init, call) =>
-        Response.json({ plan: call === 1 ? plano : planoAtualizado }),
+        Response.json(call === 1 ? payload(plano) : payload(planoAtualizado, 4, 3)),
     })
     const { result } = renderHook(() => useCurrentPlan())
     await waitFor(() => {
@@ -94,6 +117,8 @@ describe('useCurrentPlan', () => {
       expect(result.current.state).toEqual({
         status: 'loaded',
         plan: planoAtualizado,
+        streak: 4,
+        days_to_milestone: 3,
         refreshFailed: false,
       })
     })
@@ -101,7 +126,8 @@ describe('useCurrentPlan', () => {
 
   it('o refresh que descobre que a semana ficou sem plano troca para no-plan', async () => {
     routeFetch({
-      'GET /api/plans/current': (_init, call) => Response.json({ plan: call === 1 ? plano : null }),
+      'GET /api/plans/current': (_init, call) =>
+        Response.json(call === 1 ? payload(plano) : payload(null, 1, 6)),
     })
     const { result } = renderHook(() => useCurrentPlan())
     await waitFor(() => {
@@ -111,14 +137,18 @@ describe('useCurrentPlan', () => {
       result.current.refresh()
     })
     await waitFor(() => {
-      expect(result.current.state).toEqual({ status: 'no-plan' })
+      expect(result.current.state).toEqual({
+        status: 'no-plan',
+        streak: 1,
+        days_to_milestone: 6,
+      })
     })
   })
 
   it('o refresh que falha mantem o plano e marca que pode estar desatualizado', async () => {
     routeFetch({
       'GET /api/plans/current': (_init, call) =>
-        call === 1 ? Response.json({ plan: plano }) : new Response(null, { status: 500 }),
+        call === 1 ? Response.json(payload(plano)) : new Response(null, { status: 500 }),
     })
     const { result } = renderHook(() => useCurrentPlan())
     await waitFor(() => {
@@ -131,6 +161,8 @@ describe('useCurrentPlan', () => {
       expect(result.current.state).toEqual({
         status: 'loaded',
         plan: plano,
+        streak: 0,
+        days_to_milestone: 7,
         refreshFailed: true,
       })
     })
@@ -140,7 +172,7 @@ describe('useCurrentPlan', () => {
     let falharRefresh: (resposta: Response) => void = () => undefined
     routeFetch({
       'GET /api/plans/current': (_init, call) => {
-        if (call === 1) return Response.json({ plan: plano })
+        if (call === 1) return Response.json(payload(plano))
         if (call === 2)
           return new Promise<Response>((resolve) => {
             falharRefresh = resolve
@@ -173,7 +205,7 @@ describe('useCurrentPlan', () => {
     let resolverSegundo: (resposta: Response) => void = () => undefined
     routeFetch({
       'GET /api/plans/current': (_init, call) => {
-        if (call === 1) return Response.json({ plan: plano })
+        if (call === 1) return Response.json(payload(plano))
         if (call === 2)
           return new Promise<Response>((resolve) => {
             resolverPrimeiro = resolve
@@ -197,12 +229,14 @@ describe('useCurrentPlan', () => {
 
     // O SEGUNDO (mais recente) responde primeiro, com sucesso.
     await act(async () => {
-      resolverSegundo(Response.json({ plan: planoAtualizado }))
+      resolverSegundo(Response.json(payload(planoAtualizado)))
       await Promise.resolve()
     })
     expect(result.current.state).toEqual({
       status: 'loaded',
       plan: planoAtualizado,
+      streak: 0,
+      days_to_milestone: 7,
       refreshFailed: false,
     })
 
@@ -213,12 +247,14 @@ describe('useCurrentPlan', () => {
       special: { availability: 'bloqueada', progress: 1, mission: null },
     }
     await act(async () => {
-      resolverPrimeiro(Response.json({ plan: planoDesatualizado }))
+      resolverPrimeiro(Response.json(payload(planoDesatualizado)))
       await Promise.resolve()
     })
     expect(result.current.state).toEqual({
       status: 'loaded',
       plan: planoAtualizado,
+      streak: 0,
+      days_to_milestone: 7,
       refreshFailed: false,
     })
   })
@@ -231,7 +267,7 @@ describe('useCurrentPlan', () => {
     let resolverSegundo: (resposta: Response) => void = () => undefined
     routeFetch({
       'GET /api/plans/current': (_init, call) => {
-        if (call === 1) return Response.json({ plan: plano })
+        if (call === 1) return Response.json(payload(plano))
         if (call === 2)
           return new Promise<Response>((resolve) => {
             resolverPrimeiro = resolve
@@ -257,12 +293,14 @@ describe('useCurrentPlan', () => {
     // SEGUNDO ja esta em voo, entao esta resposta e descartada (o plano
     // continua o da carga inicial).
     await act(async () => {
-      resolverPrimeiro(Response.json({ plan: planoAtualizado }))
+      resolverPrimeiro(Response.json(payload(planoAtualizado)))
       await Promise.resolve()
     })
     expect(result.current.state).toEqual({
       status: 'loaded',
       plan: plano,
+      streak: 0,
+      days_to_milestone: 7,
       refreshFailed: false,
     })
 
@@ -274,6 +312,8 @@ describe('useCurrentPlan', () => {
     expect(result.current.state).toEqual({
       status: 'loaded',
       plan: plano,
+      streak: 0,
+      days_to_milestone: 7,
       refreshFailed: true,
     })
   })
@@ -283,7 +323,7 @@ describe('useCurrentPlan', () => {
     let resolverSegundo: (resposta: Response) => void = () => undefined
     routeFetch({
       'GET /api/plans/current': (_init, call) => {
-        if (call === 1) return Response.json({ plan: plano })
+        if (call === 1) return Response.json(payload(plano))
         if (call === 2)
           return new Promise<Response>((resolve) => {
             resolverPrimeiro = resolve
@@ -307,12 +347,14 @@ describe('useCurrentPlan', () => {
 
     // O SEGUNDO (mais recente) tem sucesso primeiro.
     await act(async () => {
-      resolverSegundo(Response.json({ plan: planoAtualizado }))
+      resolverSegundo(Response.json(payload(planoAtualizado)))
       await Promise.resolve()
     })
     expect(result.current.state).toEqual({
       status: 'loaded',
       plan: planoAtualizado,
+      streak: 0,
+      days_to_milestone: 7,
       refreshFailed: false,
     })
 
@@ -325,6 +367,8 @@ describe('useCurrentPlan', () => {
     expect(result.current.state).toEqual({
       status: 'loaded',
       plan: planoAtualizado,
+      streak: 0,
+      days_to_milestone: 7,
       refreshFailed: false,
     })
   })
@@ -333,12 +377,12 @@ describe('useCurrentPlan', () => {
     let resolverRefresh: (resposta: Response) => void = () => undefined
     routeFetch({
       'GET /api/plans/current': (_init, call) => {
-        if (call === 1) return Response.json({ plan: plano })
+        if (call === 1) return Response.json(payload(plano))
         if (call === 2)
           return new Promise<Response>((resolve) => {
             resolverRefresh = resolve
           })
-        if (call === 3) return Response.json({ plan: planoAtualizado })
+        if (call === 3) return Response.json(payload(planoAtualizado))
         return new Promise<Response>(() => undefined)
       },
     })
@@ -357,6 +401,8 @@ describe('useCurrentPlan', () => {
       expect(result.current.state).toEqual({
         status: 'loaded',
         plan: planoAtualizado,
+        streak: 0,
+        days_to_milestone: 7,
         refreshFailed: false,
       })
     })
@@ -368,12 +414,14 @@ describe('useCurrentPlan', () => {
       special: { availability: 'bloqueada', progress: 6, mission: null },
     }
     await act(async () => {
-      resolverRefresh(Response.json({ plan: planoAntigo }))
+      resolverRefresh(Response.json(payload(planoAntigo)))
       await Promise.resolve()
     })
     expect(result.current.state).toEqual({
       status: 'loaded',
       plan: planoAtualizado,
+      streak: 0,
+      days_to_milestone: 7,
       refreshFailed: false,
     })
   })
@@ -388,7 +436,7 @@ describe('useCurrentPlan', () => {
           return new Promise<Response>((resolve) => {
             resolverInicial = resolve
           })
-        if (call === 2) return Response.json({ plan: planoAtualizado })
+        if (call === 2) return Response.json(payload(planoAtualizado))
         return new Promise<Response>(() => undefined)
       },
     })
@@ -402,6 +450,8 @@ describe('useCurrentPlan', () => {
       expect(result.current.state).toEqual({
         status: 'loaded',
         plan: planoAtualizado,
+        streak: 0,
+        days_to_milestone: 7,
         refreshFailed: false,
       })
     })
@@ -409,12 +459,14 @@ describe('useCurrentPlan', () => {
     // O pedido inicial (mais velho) so responde AGORA, com um dado
     // diferente -- e ignorado.
     await act(async () => {
-      resolverInicial(Response.json({ plan: plano }))
+      resolverInicial(Response.json(payload(plano)))
       await Promise.resolve()
     })
     expect(result.current.state).toEqual({
       status: 'loaded',
       plan: planoAtualizado,
+      streak: 0,
+      days_to_milestone: 7,
       refreshFailed: false,
     })
   })
@@ -458,6 +510,8 @@ describe('useCurrentPlan', () => {
     const carregado = (plan: Plan, refreshFailed: boolean) => ({
       status: 'loaded',
       plan,
+      streak: 0,
+      days_to_milestone: 7,
       refreshFailed,
     })
 
@@ -481,25 +535,25 @@ describe('useCurrentPlan', () => {
     }
 
     it('F1 tres refresh respondendo na ordem inversa: fica o dado do terceiro', async () => {
-      const { route, responder } = emVoo([Response.json({ plan: plano })])
+      const { route, responder } = emVoo([Response.json(payload(plano))])
       const result = await carregarComRotas(route)
 
       pedirTresRefresh(result)
-      await responder(2, Response.json({ plan: comProgresso(30) }))
+      await responder(2, Response.json(payload(comProgresso(30))))
       expect(result.current.state).toEqual(carregado(comProgresso(30), false))
-      await responder(1, Response.json({ plan: comProgresso(20) }))
-      await responder(0, Response.json({ plan: comProgresso(10) }))
+      await responder(1, Response.json(payload(comProgresso(20))))
+      await responder(0, Response.json(payload(comProgresso(10))))
 
       expect(result.current.state).toEqual(carregado(comProgresso(30), false))
     })
 
     it('F2 dois sucessos velhos e a falha do mais recente: mantem a carga e liga o aviso', async () => {
-      const { route, responder } = emVoo([Response.json({ plan: plano })])
+      const { route, responder } = emVoo([Response.json(payload(plano))])
       const result = await carregarComRotas(route)
 
       pedirTresRefresh(result)
-      await responder(0, Response.json({ plan: comProgresso(10) }))
-      await responder(1, Response.json({ plan: comProgresso(20) }))
+      await responder(0, Response.json(payload(comProgresso(10))))
+      await responder(1, Response.json(payload(comProgresso(20))))
       expect(result.current.state).toEqual(carregado(plano, false))
       await responder(2, new Response(null, { status: 500 }))
 
@@ -507,11 +561,11 @@ describe('useCurrentPlan', () => {
     })
 
     it('F3 o mais recente tem sucesso e os dois velhos falham depois: sem aviso', async () => {
-      const { route, responder } = emVoo([Response.json({ plan: plano })])
+      const { route, responder } = emVoo([Response.json(payload(plano))])
       const result = await carregarComRotas(route)
 
       pedirTresRefresh(result)
-      await responder(2, Response.json({ plan: comProgresso(30) }))
+      await responder(2, Response.json(payload(comProgresso(30))))
       await responder(0, new Response(null, { status: 500 }))
       await responder(1, new Response(null, { status: 500 }))
 
@@ -521,7 +575,7 @@ describe('useCurrentPlan', () => {
     it('F4 um reload no meio da rajada: so o refresh pedido depois dele conta', async () => {
       // Em voo, na ordem das chamadas: 0 = r1, 1 = r2, 2 = carga do reload
       // (o efeito roda dentro do `act` do reload), 3 = r3.
-      const { route, responder } = emVoo([Response.json({ plan: plano })])
+      const { route, responder } = emVoo([Response.json(payload(plano))])
       const result = await carregarComRotas(route)
 
       act(() => {
@@ -536,11 +590,11 @@ describe('useCurrentPlan', () => {
         result.current.refresh()
       })
 
-      await responder(3, Response.json({ plan: comProgresso(40) }))
+      await responder(3, Response.json(payload(comProgresso(40))))
       expect(result.current.state).toEqual(carregado(comProgresso(40), false))
-      await responder(2, Response.json({ plan: comProgresso(90) }))
-      await responder(1, Response.json({ plan: comProgresso(80) }))
-      await responder(0, Response.json({ plan: comProgresso(70) }))
+      await responder(2, Response.json(payload(comProgresso(90))))
+      await responder(1, Response.json(payload(comProgresso(80))))
+      await responder(0, Response.json(payload(comProgresso(70))))
 
       expect(result.current.state).toEqual(carregado(comProgresso(40), false))
     })
@@ -553,15 +607,15 @@ describe('useCurrentPlan', () => {
       expect(result.current.state).toEqual({ status: 'loading' })
 
       pedirTresRefresh(result)
-      await responder(2, Response.json({ plan: comProgresso(20) }))
+      await responder(2, Response.json(payload(comProgresso(20))))
       expect(result.current.state).toEqual({ status: 'loading' })
       await responder(3, new Response(null, { status: 503 }))
       expect(result.current.state).toEqual({
         status: 'error',
         failure: HTTP_FAILURE,
       })
-      await responder(0, Response.json({ plan: comProgresso(10) }))
-      await responder(1, Response.json({ plan: comProgresso(10) }))
+      await responder(0, Response.json(payload(comProgresso(10))))
+      await responder(1, Response.json(payload(comProgresso(10))))
 
       expect(result.current.state).toEqual({
         status: 'error',
@@ -570,16 +624,24 @@ describe('useCurrentPlan', () => {
     })
 
     it('F6 o mais recente descobre a semana sem plano; os velhos com plano chegam depois e sao ignorados', async () => {
-      const { route, responder } = emVoo([Response.json({ plan: plano })])
+      const { route, responder } = emVoo([Response.json(payload(plano))])
       const result = await carregarComRotas(route)
 
       pedirTresRefresh(result)
-      await responder(2, Response.json({ plan: null }))
-      expect(result.current.state).toEqual({ status: 'no-plan' })
-      await responder(0, Response.json({ plan: comProgresso(5) }))
-      await responder(1, Response.json({ plan: planoAtualizado }))
+      await responder(2, Response.json(payload(null)))
+      expect(result.current.state).toEqual({
+        status: 'no-plan',
+        streak: 0,
+        days_to_milestone: 7,
+      })
+      await responder(0, Response.json(payload(comProgresso(5))))
+      await responder(1, Response.json(payload(planoAtualizado)))
 
-      expect(result.current.state).toEqual({ status: 'no-plan' })
+      expect(result.current.state).toEqual({
+        status: 'no-plan',
+        streak: 0,
+        days_to_milestone: 7,
+      })
     })
   })
 
@@ -593,7 +655,7 @@ describe('useCurrentPlan', () => {
   // de proposito: e isso que mostra que nada mais tiraria a tela de
   // "carregando" (um teste em que ela nunca assenta passaria vacuamente).
   it.each([
-    ['com sucesso', () => Response.json({ plan: plano })],
+    ['com sucesso', () => Response.json(payload(plano))],
     ['com falha', () => new Response(null, { status: 502 })],
   ])(
     'o refresh que falha antes da carga inicial assentar vira erro, e a carga inicial que assenta depois (%s) nao muda isso',
@@ -669,11 +731,17 @@ describe('useCurrentPlan', () => {
   it('a aba que volta a ficar visivel atualiza a trilha em silencio', async () => {
     routeFetch({
       'GET /api/plans/current': (_init, call) =>
-        Response.json({ plan: call === 1 ? plano : planoAtualizado }),
+        Response.json(call === 1 ? payload(plano) : payload(planoAtualizado)),
     })
     const { result } = renderHook(() => useCurrentPlan())
     await waitFor(() => {
-      expect(result.current.state).toEqual({ status: 'loaded', plan: plano, refreshFailed: false })
+      expect(result.current.state).toEqual({
+        status: 'loaded',
+        plan: plano,
+        streak: 0,
+        days_to_milestone: 7,
+        refreshFailed: false,
+      })
     })
 
     act(() => {
@@ -691,6 +759,8 @@ describe('useCurrentPlan', () => {
       expect(result.current.state).toEqual({
         status: 'loaded',
         plan: planoAtualizado,
+        streak: 0,
+        days_to_milestone: 7,
         refreshFailed: false,
       })
     })
@@ -712,13 +782,19 @@ describe('useCurrentPlan', () => {
             rejeitarPrimeiro = reject
           })
         }
-        return Promise.resolve(Response.json({ plan: plano }))
+        return Promise.resolve(Response.json(payload(plano)))
       }),
     )
 
     const { result } = renderHook(() => useCurrentPlan(), { wrapper: StrictMode })
     await waitFor(() => {
-      expect(result.current.state).toEqual({ status: 'loaded', plan: plano, refreshFailed: false })
+      expect(result.current.state).toEqual({
+        status: 'loaded',
+        plan: plano,
+        streak: 0,
+        days_to_milestone: 7,
+        refreshFailed: false,
+      })
     })
     expect(chamadas).toBe(2)
 
@@ -728,7 +804,13 @@ describe('useCurrentPlan', () => {
       await Promise.resolve()
     })
 
-    expect(result.current.state).toEqual({ status: 'loaded', plan: plano, refreshFailed: false })
+    expect(result.current.state).toEqual({
+      status: 'loaded',
+      plan: plano,
+      streak: 0,
+      days_to_milestone: 7,
+      refreshFailed: false,
+    })
   })
 
   // Pendencia 213: o `refresh` nao tinha prazo. Se o pedido mais recente
@@ -748,13 +830,19 @@ describe('useCurrentPlan', () => {
     it('com a trilha na tela, o refresh mais recente que nunca responde liga o aviso no prazo', async () => {
       routeFetch({
         'GET /api/plans/current': (init, call) =>
-          call === 1 ? Response.json({ plan: plano }) : pendingUntilAborted(init, call),
+          call === 1 ? Response.json(payload(plano)) : pendingUntilAborted(init, call),
       })
       const { result } = renderHook(() => useCurrentPlan())
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0)
       })
-      expect(result.current.state).toEqual({ status: 'loaded', plan: plano, refreshFailed: false })
+      expect(result.current.state).toEqual({
+        status: 'loaded',
+        plan: plano,
+        streak: 0,
+        days_to_milestone: 7,
+        refreshFailed: false,
+      })
 
       act(() => {
         result.current.refresh()
@@ -762,12 +850,24 @@ describe('useCurrentPlan', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1)
       })
-      expect(result.current.state).toEqual({ status: 'loaded', plan: plano, refreshFailed: false })
+      expect(result.current.state).toEqual({
+        status: 'loaded',
+        plan: plano,
+        streak: 0,
+        days_to_milestone: 7,
+        refreshFailed: false,
+      })
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1)
       })
 
-      expect(result.current.state).toEqual({ status: 'loaded', plan: plano, refreshFailed: true })
+      expect(result.current.state).toEqual({
+        status: 'loaded',
+        plan: plano,
+        streak: 0,
+        days_to_milestone: 7,
+        refreshFailed: true,
+      })
     })
 
     it('com a carga inicial invalidada, o refresh pendurado tira a tela de carregando no prazo', async () => {

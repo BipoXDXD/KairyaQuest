@@ -43,6 +43,7 @@ from focusquest.core.errors import (
     NaoPertenceAoUsuarioError,
     OperacaoReutilizadaError,
     PlanoExistenteError,
+    PlanoNaoReplanejavelError,
     PrazoDerivadoError,
     PrazoExpiradoError,
     PrazoForaDoLimite,
@@ -177,6 +178,7 @@ class CodigoDeErro(StrEnum):
     PROPOSTA_INVALIDA = "proposta_invalida"
     MISSAO_EXPIRADA = "missao_expirada"
     PLANO_EXISTENTE = "plano_existente"
+    PLANO_NAO_REPLANEJAVEL = "plano_nao_replanejavel"
     SEMANA_ENCERRADA = "semana_encerrada"
     SEMANA_DISTANTE = "semana_distante"
     SEM_EVIDENCIA = "sem_evidencia"
@@ -457,6 +459,16 @@ def _missao_expirada(request: Request, exc: MissaoExpiradaError) -> JSONResponse
 def _plano_existente(request: Request, exc: PlanoExistenteError) -> JSONResponse:
     """409: o cliente confirma o que existe com `GET /api/plans/current`."""
     return _erro(status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.PLANO_EXISTENTE)
+
+
+@app.exception_handler(PlanoNaoReplanejavelError)
+def _plano_nao_replanejavel(
+    request: Request, exc: PlanoNaoReplanejavelError
+) -> JSONResponse:
+    """409: o plano nao possui itens editaveis para replanejar."""
+    return _erro(
+        status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.PLANO_NAO_REPLANEJAVEL
+    )
 
 
 @app.exception_handler(SemanaEncerradaError)

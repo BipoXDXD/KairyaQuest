@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
 import type { MessageRead } from '../features/tutoring'
 import type { Mission } from '../shared/types/mission'
 import type { MissionCompletion } from '../shared/types/reward'
@@ -9,7 +10,6 @@ import { flushPendingEffects } from '../test/flushEffects'
 import { renderWithI18n } from '../test/i18n'
 import { sseFrame, streamResponse } from '../test/sse'
 import { stubViewport } from '../test/viewport'
-import { Headquarters } from './Headquarters'
 
 const avulsa: Mission = {
   id: 21,
@@ -101,7 +101,7 @@ describe('Headquarters -- a jornada com o som desligado', () => {
         streamResponse([sseFrame('user_message', pergunta), sseFrame('done', resposta)]),
     })
     const elements: FakeAudio[] = []
-    renderWithI18n(<Headquarters />, {
+    renderWithI18n(<App />, {
       audio: {
         storage: memoryStorage({ 'kairyaquest.soundInvite': '1' }),
         createElement: () => {

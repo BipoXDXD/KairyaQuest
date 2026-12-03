@@ -916,22 +916,29 @@ def test_o_check_da_migracao_aceita_cada_codigo_do_dominio(
 
 
 def _dados_legados(conexao: Connection) -> dict[str, list[tuple[Any, ...]]]:
-    """Compara o legado de 0003, sem incluir a coluna posterior da 0007.
+    """Compara o legado de 0003, sem incluir colunas posteriores (0007 e 0012).
 
-    `fallback_model` nao existia em 0003; a 0007 documenta a sua remocao no
-    downgrade. Todas as colunas originais das mensagens continuam medidas.
+    `fallback_model` (0007) e `plan_id` (0012) nao existiam em 0003; as duas
+    migracoes documentam a remocao no downgrade. Todas as colunas originais
+    das mensagens e acoes continuam medidas.
     """
-    mensagens_em_0003 = (
-        "id, user_id, role, content, status, client_message_id, reply_to_id, "
-        "error_code, created_at"
-    )
+    colunas_em_0003 = {
+        "tutor_messages": (
+            "id, user_id, role, content, status, client_message_id, reply_to_id, "
+            "error_code, created_at"
+        ),
+        "tutor_actions": (
+            "id, message_id, kind, payload, state, mission_id, operation_id, "
+            "error_code, created_at, decided_at"
+        ),
+    }
     return {
         tabela: [
             tuple(linha)
             for linha in conexao.execute(
                 text(
-                    f"SELECT {mensagens_em_0003 if tabela == 'tutor_messages' else '*'}"
-                    f" FROM {tabela} ORDER BY id"
+                    f"SELECT {colunas_em_0003.get(tabela, '*')} "
+                    f"FROM {tabela} ORDER BY id"
                 )
             )
         ]

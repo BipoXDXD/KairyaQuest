@@ -48,12 +48,40 @@ export interface RescheduleProposal {
   previous_deadline: string
 }
 
+export interface PlanProposalDay {
+  instructions: string
+  completion_criterion: string
+  difficulty: number
+  estimated_minutes: number
+}
+
+export interface PlanProposalBonus {
+  instructions: string
+  completion_criterion: string
+  estimated_minutes: number
+}
+
+/**
+ * A proposta de `propose_plan`: contrato unico de `PlanCreate` acrescido do
+ * retrato gravado pelo backend em `TutorAction.payload`.
+ */
+export interface PlanProposalPayload {
+  week_start: string
+  days: PlanProposalDay[]
+  bonus: PlanProposalBonus
+  mode: 'create' | 'replan'
+  preserved_days: string[]
+  special_preserved: boolean
+}
+
 /** O que toda acao tem, qualquer que seja o `kind`. */
 interface ActionBase {
   id: number
   state: ActionState
   /** A missao afetada, so depois de `executada`. */
   mission_id: number | null
+  /** O plano afetado (`propose_plan`), so depois de `executada`. */
+  plan_id?: number | null
   error_code: string | null
 }
 
@@ -67,12 +95,17 @@ export interface RescheduleMissionAction extends ActionBase {
   payload: RescheduleProposal
 }
 
+export interface ProposePlanAction extends ActionBase {
+  kind: 'propose_plan'
+  payload: PlanProposalPayload
+}
+
 /**
  * Uma acao proposta pela Kairya, discriminada pelo `kind`: o `payload` so tem
  * tipo depois de se saber o `kind`. Um `kind` novo reprova o `tsc` em quem
  * escolhe o cartao (`ProposalCard`).
  */
-export type ActionRead = CreateMissionAction | RescheduleMissionAction
+export type ActionRead = CreateMissionAction | RescheduleMissionAction | ProposePlanAction
 
 /**
  * O que todo cartao de proposta recebe do painel, qualquer que seja o `kind`.
@@ -86,8 +119,10 @@ export interface ProposalCardProps<A extends ActionRead = ActionRead> {
   /** "O quadro mudou" (F22): chamado depois de toda confirmacao bem-sucedida. */
   onMissionCreated: () => void
   onRefresh: () => void
-  boardHref: string
+  boardHref?: string
   onGoToBoard?: () => void
+  campaignsHref?: string
+  onGoToCampaigns?: () => void
 }
 
 export interface MessageRead {
@@ -115,7 +150,8 @@ export interface CreatedMission {
 
 export interface ConfirmRead {
   action: ActionRead
-  mission: CreatedMission
+  mission?: CreatedMission | null
+  plan?: { week_start: string } | null
 }
 
 export interface RejectRead {
@@ -163,3 +199,6 @@ export type ActionErrorCode =
   | 'estimativa_fora_do_limite'
   | 'prazo_fora_do_limite'
   | 'proposta_invalida'
+  | 'semana_encerrada'
+  | 'semana_distante'
+  | 'plano_nao_replanejavel'

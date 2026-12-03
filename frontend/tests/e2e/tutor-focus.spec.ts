@@ -46,7 +46,7 @@ async function fixtures(
     ],
     '/api/tutoring/status': { available },
     '/api/tutoring/messages': history,
-    '/api/plans/current': { plan: null },
+    '/api/plans/current': { plan: null, streak: 0, days_to_milestone: 7 },
     '/api/cycle': {
       today: diaRelativo(0),
       mission: null,
@@ -312,6 +312,7 @@ test('Escape respeita a camada nativa antes de fechar a folha', async ({ page })
 // Regressões de navegador com POST/GET locais: os quatro fluxos reais de
 // persistência continuam em tutoring.spec.ts (a/b) e tracking.spec.ts (3/4).
 type Decision = 'confirm' | 'reject'
+type LocalAction = Extract<ActionRead, { kind: 'create_mission' | 'reschedule_mission' }>
 type Layout = 'desktop' | 'mobile'
 type FocusWindow = Window &
   typeof globalThis & {
@@ -319,7 +320,7 @@ type FocusWindow = Window &
     proposalStatusChanges: Record<string, string[]>
   }
 
-function localAction(kind: ActionRead['kind'], id = 9201): ActionRead {
+function localAction(kind: LocalAction['kind'], id = 9201): LocalAction {
   const common = { id, state: 'proposta' as const, mission_id: null, error_code: null }
   const instructions = `Compromisso local ${String(id)}`
   return kind === 'create_mission'
@@ -347,7 +348,7 @@ function localAction(kind: ActionRead['kind'], id = 9201): ActionRead {
       }
 }
 
-function localHistory(actions: ActionRead[]): MessageRead[] {
+function localHistory(actions: LocalAction[]): MessageRead[] {
   return [
     {
       id: 9300,
@@ -368,7 +369,7 @@ function localCard(page: Page, action: ActionRead): Locator {
   return page.locator(`[data-action-id="${String(action.id)}"]`)
 }
 
-function outcomeFor(action: ActionRead, decision: Decision, locale: 'pt-BR' | 'en') {
+function outcomeFor(action: LocalAction, decision: Decision, locale: 'pt-BR' | 'en') {
   if (decision === 'reject') {
     return {
       testId: 'proposal-rejected',
@@ -437,7 +438,7 @@ async function openLocalPanel(page: Page, layout: Layout, locale: 'pt-BR' | 'en'
   await expect(page.getByTestId('missions-list').getByTestId('mission-item')).toHaveCount(1)
 }
 
-async function holdDecision(page: Page, action: ActionRead, decision: Decision) {
+async function holdDecision(page: Page, action: LocalAction, decision: Decision) {
   let release!: () => void
   const held = new Promise<void>((resolve) => {
     release = resolve
@@ -547,7 +548,9 @@ for (const kind of ['create_mission', 'reschedule_mission'] as const) {
           if (layout === 'mobile') await insideSheet(page)
           await page.keyboard.press('Tab')
           await expect(
-            page.getByTestId(decision === 'confirm' ? 'proposal-board-link' : 'tutor-input'),
+            decision === 'confirm'
+              ? page.getByTestId('proposal-board-link')
+              : page.getByTestId('tutor-shortcuts').getByRole('button').first(),
           ).toBeFocused()
           await page.keyboard.press('Shift+Tab')
           if (layout === 'mobile') {
@@ -753,8 +756,11 @@ for (const kind of ['create_mission', 'reschedule_mission'] as const) {
         await expect(owner).toBeFocused()
         await noOutcomeFocus(page)
         if (interruption === 'hide-page') {
+          const outcome = outcomeFor(action, 'confirm', 'pt-BR')
           await expect(card).toHaveAttribute('data-state', 'executada')
-          await expect(card.getByRole('status', { includeHidden: true })).toBeEmpty()
+          await expect(card.getByRole('status')).toHaveText(
+            `${outcome.text}: ${action.payload.instructions}`,
+          )
           await page.getByTestId('nav-headquarters').focus()
           await page.keyboard.press('Enter')
         } else if (interruption === 'collapse') {
@@ -768,7 +774,9 @@ for (const kind of ['create_mission', 'reschedule_mission'] as const) {
         const result = card.getByTestId(outcomeFor(action, 'confirm', 'pt-BR').testId)
         await expect(result).toHaveText(outcomeFor(action, 'confirm', 'pt-BR').text)
         await expect(result).not.toBeFocused()
-        await expect(card.getByRole('status')).toBeEmpty()
+        if (interruption !== 'hide-page') {
+          await expect(card.getByRole('status')).toBeEmpty()
+        }
         await noOutcomeFocus(page)
         response.assertRequest()
         expect(unexpected).toEqual([])
@@ -863,9 +871,17 @@ test('SSE local em voo e rascunho sobrevivem aos dois breakpoints sem aborto ou 
   await page.getByTestId('nav-campaigns').focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: /Campanhas/ })).toBeFocused()
+  await expect(page.getByTestId('tutor-input')).toHaveValue('Rascunho seguinte')
+  await expect(page.getByTestId('tutor-partial')).toHaveText(/Prefixo local/)
   await page.setViewportSize({ width: 375, height: 844 })
   await expect(page.getByTestId('tutor-sheet')).toHaveCount(1)
+  await expect(page.getByRole('dialog', { name: 'Kairya' })).toBeVisible()
+  await expect(page.getByTestId('tutor-input')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('tutor-sheet-open')).toBeFocused()
   await page.getByTestId('nav-headquarters').focus()
+  await page.keyboard.press('Enter')
+  await page.getByTestId('tutor-sheet-open').focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Kairya' })).toBeVisible()
   await expect(page.getByTestId('tutor-input')).toBeFocused()
@@ -984,7 +1000,7 @@ test('fechar, backdrop e link do quadro liberam o teclado do fundo', async ({ pa
   expect(unexpected).toEqual([])
 })
 
-test('folha lembrada no QG oculto não bloqueia Campanhas e restaura foco ao voltar', async ({
+test('folha aberta continua operante em Campanhas e preserva rascunho ao voltar ao QG', async ({
   page,
 }) => {
   const unexpected = await fixtures(page)
@@ -1000,13 +1016,18 @@ test('folha lembrada no QG oculto não bloqueia Campanhas e restaura foco ao vol
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: /Campanhas/ })).toBeFocused()
   await page.setViewportSize({ width: 375, height: 844 })
-  // Espera a subtree mobile mesmo quando QG está hidden.
   await expect(page.getByTestId('tutor-sheet')).toHaveCount(1)
+  await expect(page.getByRole('dialog', { name: 'Kairya' })).toBeVisible()
+  await insideSheet(page)
+  await expect(page.getByTestId('tutor-input')).toHaveValue('Rascunho entre áreas')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('tutor-sheet-open')).toBeFocused()
   await page.getByTestId('nav-headquarters').focus()
   await expect(page.getByTestId('nav-headquarters')).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('dialog', { name: 'Kairya' })).toBeVisible()
-  await insideSheet(page)
+  await expect(page.getByRole('heading', { level: 1, name: /Quartel-General/ })).toBeFocused()
+  await page.getByTestId('tutor-sheet-open').focus()
+  await page.keyboard.press('Enter')
   await expect(page.getByTestId('tutor-input')).toHaveValue('Rascunho entre áreas')
   await page.keyboard.press('Escape')
   await page.getByTestId('nav-campaigns').focus()

@@ -114,6 +114,12 @@ class PlanoExistenteError(DomainError):
     num plano duplicado: o cliente confirma com `GET /api/plans/current`."""
 
 
+class PlanoNaoReplanejavelError(DomainError):
+    """O plano existe (ou nao ha plano da semana), mas nao ha itens editaveis:
+    todas as diarias editaveis ja passaram/comecaram ou ja foram concluidas e a
+    especial tambem nao esta mais `pendente`."""
+
+
 class SemanaEncerradaError(DomainError):
     """A semana pedida ja terminou: nao ha dia nela que ainda possa ser feito."""
 

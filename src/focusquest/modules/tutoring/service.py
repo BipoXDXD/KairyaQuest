@@ -17,7 +17,7 @@ import logging
 import math
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
@@ -38,22 +38,45 @@ from focusquest.core.errors import (
     MissaoNaoEncontradaError,
     NaoPertenceAoUsuarioError,
     OperacaoReutilizadaError,
+    PlanoExistenteError,
+    PlanoNaoReplanejavelError,
     PrazoDerivadoError,
     PrazoExpiradoError,
     PrazoForaDoLimite,
     PrazoInalteradoError,
+    SemanaDistanteError,
+    SemanaEncerradaError,
 )
 from focusquest.core.validation import rejeitar_nul
-from focusquest.modules.missions.cycle_domain import dia_de, fim_do_dia, inicio_do_dia
-from focusquest.modules.missions.cycle_service import ler_ciclo
+from focusquest.modules.missions.cycle_domain import (
+    DIAS_DA_SEMANA,
+    dia_de,
+    fim_do_dia,
+    inicio_do_dia,
+    segunda_da_semana,
+)
+from focusquest.modules.missions.cycle_schemas import PlanCreate
+from focusquest.modules.missions.cycle_service import (
+    NovaDiaria,
+    NovaEspecial,
+    PlanoLido,
+    criar_plano,
+    dia_da_diaria,
+    ler_ciclo,
+    ler_plano_por_id,
+    ler_planos_para_contexto,
+    replanejar_plano,
+)
 from focusquest.modules.missions.domain import (
     MissionState,
+    MissionType,
     OrigemDoReagendamento,
     TransicaoIlegalError,
 )
 from focusquest.modules.missions.models import (
     Mission,
     MissionReschedule,
+    WeeklyPlan,
 )
 from focusquest.modules.missions.schemas import MissionCreate
 from focusquest.modules.missions.service import (
@@ -67,11 +90,14 @@ from focusquest.modules.progression.service import ler_progresso
 from focusquest.modules.tutoring.context import montar_turno, tardias_do_ciclo
 from focusquest.modules.tutoring.domain import (
     ESTIMATIVA_FORA_DO_LIMITE,
+    PLANO_NAO_REPLANEJAVEL,
     PRAZO_EXPIRADO,
     PRAZO_FORA_DO_LIMITE,
     PROPOSTA_INVALIDA,
     REAGENDAMENTO_INVALIDO,
     RESPOSTA_LONGA,
+    SEMANA_DISTANTE,
+    SEMANA_ENCERRADA,
     CodigoDoStream,
     EstadoDaAcao,
     Papel,
@@ -93,6 +119,7 @@ from focusquest.modules.tutoring.provider import (
 )
 from focusquest.modules.tutoring.schemas import (
     CAMPOS_DO_RETRATO,
+    CAMPOS_DO_RETRATO_DO_PLANO,
     RescheduleProposal,
     RetratoDoReagendamento,
 )
@@ -164,7 +191,7 @@ class RespostaFalhou:
 EventoDoTurno = PerguntaGravada | Trecho | RespostaConcluida | RespostaFalhou
 
 # A entrada validada de uma proposta: o tipo diz qual ferramenta foi (F18).
-DadosDaProposta = MissionCreate | RescheduleProposal
+DadosDaProposta = MissionCreate | RescheduleProposal | PlanCreate
 
 # O esquema de cada ferramenta de proposta, pelo NOME que o modelo chamou
 # (F18). Nome fora daqui e `proposta_invalida`: com duas ferramentas, a
@@ -173,6 +200,7 @@ DadosDaProposta = MissionCreate | RescheduleProposal
 _ESQUEMA_DA_FERRAMENTA: dict[str, type[DadosDaProposta]] = {
     TipoDeAcao.CRIAR_MISSAO: MissionCreate,
     TipoDeAcao.REAGENDAR_MISSAO: RescheduleProposal,
+    TipoDeAcao.PROPOR_PLANO: PlanCreate,
 }
 
 
@@ -268,6 +296,8 @@ def preparar_turno(
     session.add(resposta)
     session.flush()
 
+    ciclo = ler_ciclo(session, user_id, clock=lambda: agora)
+    planos = ler_planos_para_contexto(session, user_id, clock=lambda: agora)
     turno = montar_turno(
         persona=persona_do_idioma(idioma),
         agora=agora,
@@ -278,12 +308,12 @@ def preparar_turno(
         ],
         progresso=ler_progresso(session, user_id),
         historico=_historico(session, user_id, tutoria.historico),
-        # O ciclo lido no MESMO instante do turno (pendencia 117): a
+        # O ciclo e os planos lidos no MESMO instante do turno (pendencia 117): a
         # conclusao tardia depende do relogio, e um segundo `clock()` poderia
         # cair do outro lado de uma meia-noite.
-        tardias=tardias_do_ciclo(
-            ler_ciclo(session, user_id, clock=lambda: agora), agora
-        ),
+        tardias=tardias_do_ciclo(ciclo, agora),
+        ciclo=ciclo,
+        planos=planos,
     )
     return ParaGerar(pergunta=pergunta, resposta_id=resposta.id, turno=turno)
 
@@ -549,6 +579,33 @@ class Executada:
 
 
 @dataclass(frozen=True)
+class PlanoExecutado:
+    acao: TutorAction
+    plano: PlanoLido
+
+
+@dataclass(frozen=True)
+class SemanaEncerrada:
+    """A semana proposta ja encerrou na hora de confirmar (409)."""
+
+    acao: TutorAction
+
+
+@dataclass(frozen=True)
+class SemanaDistante:
+    """A semana proposta ficou alem da proxima (409)."""
+
+    acao: TutorAction
+
+
+@dataclass(frozen=True)
+class PlanoNaoReplanejavel:
+    """O plano nao possui mais itens editaveis na confirmacao (409)."""
+
+    acao: TutorAction
+
+
+@dataclass(frozen=True)
 class PrazoExpirado:
     """O prazo proposto ja passou. A acao foi GRAVADA como `falhou`: o
     chamador commita e so depois traduz em 422."""
@@ -585,7 +642,15 @@ class PropostaInvalida:
 
 
 ResultadoDaConfirmacao = (
-    Executada | PrazoExpirado | ReagendamentoInvalido | ForaDoLimite | PropostaInvalida
+    Executada
+    | PlanoExecutado
+    | PrazoExpirado
+    | ReagendamentoInvalido
+    | ForaDoLimite
+    | PropostaInvalida
+    | SemanaEncerrada
+    | SemanaDistante
+    | PlanoNaoReplanejavel
 )
 
 # O `error_code` gravado na acao para cada recusa de limite da avulsa.
@@ -631,7 +696,7 @@ def confirmar_acao(
     agora = clock()
 
     if acao.operation_id == operation_id:
-        return _resultado_anterior(session, acao)
+        return _resultado_anterior(session, acao, agora)
     if (
         session.scalar(
             select(TutorAction.id).where(TutorAction.operation_id == operation_id)
@@ -644,6 +709,8 @@ def confirmar_acao(
     try:
         if acao.kind is TipoDeAcao.REAGENDAR_MISSAO:
             return _confirmar_reagendamento(session, user_id, acao, operation_id, clock)
+        if acao.kind is TipoDeAcao.PROPOR_PLANO:
+            return _confirmar_plano(session, user_id, acao, operation_id, clock)
         try:
             dados = MissionCreate.model_validate(acao.payload)
         except ValidationError:
@@ -686,6 +753,18 @@ def confirmar_acao(
     return Executada(acao, missao)
 
 
+def _entrada_sem_retrato(payload: object, campos_do_retrato: tuple[str, ...]) -> object:
+    return (
+        {
+            campo: valor
+            for campo, valor in payload.items()
+            if campo not in campos_do_retrato
+        }
+        if isinstance(payload, dict)
+        else payload
+    )
+
+
 def _confirmar_reagendamento(
     session: Session,
     user_id: int,
@@ -710,16 +789,7 @@ def _confirmar_reagendamento(
     # O JSONB nao garante objeto: o tipo do mapeamento vale para o que o codigo
     # grava hoje, nao para toda linha antiga. O que nao e objeto segue inteiro
     # para o `model_validate`, que o recusa pelo mesmo caminho da pendencia 47.
-    payload: object = acao.payload
-    entrada = (
-        {
-            campo: valor
-            for campo, valor in payload.items()
-            if campo not in CAMPOS_DO_RETRATO
-        }
-        if isinstance(payload, dict)
-        else payload
-    )
+    entrada = _entrada_sem_retrato(acao.payload, CAMPOS_DO_RETRATO)
     try:
         dados = RescheduleProposal.model_validate(entrada)
     except ValidationError:
@@ -752,6 +822,102 @@ def _confirmar_reagendamento(
     acao.decided_at = clock()
     session.flush()
     return Executada(acao, missao)
+
+
+def _confirmar_plano(
+    session: Session,
+    user_id: int,
+    acao: TutorAction,
+    operation_id: str,
+    clock: Clock,
+) -> ResultadoDaConfirmacao:
+    """Executa `propose_plan` criando ou replanejando na mesma transacao."""
+    entrada = _entrada_sem_retrato(acao.payload, CAMPOS_DO_RETRATO_DO_PLANO)
+    try:
+        dados = PlanCreate.model_validate(entrada)
+    except ValidationError:
+        return _falhar_por_proposta_invalida(session, acao, operation_id, clock())
+
+    diarias = [
+        NovaDiaria(
+            instructions=dia.instructions,
+            completion_criterion=dia.completion_criterion,
+            difficulty=dia.difficulty,
+            estimated_minutes=dia.estimated_minutes,
+        )
+        for dia in dados.days
+    ]
+    especial = NovaEspecial(
+        instructions=dados.bonus.instructions,
+        completion_criterion=dados.bonus.completion_criterion,
+        estimated_minutes=dados.bonus.estimated_minutes,
+    )
+
+    try:
+        plano_existente = session.scalar(
+            select(WeeklyPlan.id)
+            .where(
+                WeeklyPlan.user_id == user_id,
+                WeeklyPlan.week_start == dados.week_start,
+            )
+            .with_for_update()
+        )
+        if plano_existente is not None:
+            plano_lido = replanejar_plano(
+                session,
+                user_id=user_id,
+                semana=dados.week_start,
+                diarias=diarias,
+                especial=especial,
+                clock=clock,
+            )
+        else:
+            try:
+                with session.begin_nested():
+                    plano_lido = criar_plano(
+                        session,
+                        user_id=user_id,
+                        semana=dados.week_start,
+                        diarias=diarias,
+                        especial=especial,
+                        clock=clock,
+                    )
+            except PlanoExistenteError:
+                plano_lido = replanejar_plano(
+                    session,
+                    user_id=user_id,
+                    semana=dados.week_start,
+                    diarias=diarias,
+                    especial=especial,
+                    clock=clock,
+                )
+    except SemanaEncerradaError:
+        _gravar_falha(acao, SEMANA_ENCERRADA, operation_id, clock())
+        session.flush()
+        return SemanaEncerrada(acao)
+    except SemanaDistanteError:
+        _gravar_falha(acao, SEMANA_DISTANTE, operation_id, clock())
+        session.flush()
+        return SemanaDistante(acao)
+    except PlanoNaoReplanejavelError:
+        _gravar_falha(acao, PLANO_NAO_REPLANEJAVEL, operation_id, clock())
+        session.flush()
+        return PlanoNaoReplanejavel(acao)
+
+    plano_id = session.scalar(
+        select(WeeklyPlan.id).where(
+            WeeklyPlan.user_id == user_id,
+            WeeklyPlan.week_start == dados.week_start,
+        )
+    )
+    assert plano_id is not None
+    acao.state = EstadoDaAcao.EXECUTADA
+    acao.plan_id = plano_id
+    acao.mission_id = None
+    acao.operation_id = operation_id
+    acao.decided_at = clock()
+    session.flush()
+    return PlanoExecutado(acao, plano_lido)
 
 
 def _exigir_elo_da_kairya(session: Session, operation_id: str) -> None:
@@ -968,6 +1134,22 @@ def _completar(
                     created_at=agora,
                 )
             )
+        elif isinstance(dados, PlanCreate):
+            payload_plano = _payload_do_plano(session, resposta.user_id, dados, agora)
+            if payload_plano is None:
+                resposta.status = StatusDaMensagem.FALHOU
+                resposta.error_code = CodigoDoStream.PROPOSTA_INVALIDA
+                session.commit()
+                return _PreCondicaoRecusada()
+            session.add(
+                TutorAction(
+                    message_id=resposta.id,
+                    kind=TipoDeAcao.PROPOR_PLANO,
+                    payload=payload_plano,
+                    state=EstadoDaAcao.PROPOSTA,
+                    created_at=agora,
+                )
+            )
         elif dados is not None:
             session.add(
                 TutorAction(
@@ -988,6 +1170,78 @@ def _completar(
         session.refresh(resposta)
         session.commit()
         return resposta
+
+
+def _payload_do_plano(
+    session: Session, user_id: int, dados: PlanCreate, agora: datetime
+) -> dict[str, object] | None:
+    """Valida janela/editabilidade e grava snapshot fiel dos itens preservados."""
+    hoje = dia_de(agora)
+    segunda_atual = segunda_da_semana(hoje)
+    if (
+        dados.week_start > segunda_atual + timedelta(days=DIAS_DA_SEMANA)
+        or dados.week_start + timedelta(days=DIAS_DA_SEMANA - 1) < hoje
+    ):
+        return None
+    plano = session.scalar(
+        select(WeeklyPlan).where(
+            WeeklyPlan.user_id == user_id,
+            WeeklyPlan.week_start == dados.week_start,
+        )
+    )
+    if plano is None:
+        return dados.model_dump(mode="json") | {
+            "mode": "create",
+            "preserved_days": [],
+            "special_preserved": False,
+        }
+
+    diarias: dict[date, Mission] = {}
+    especiais: list[Mission] = []
+    for missao in session.scalars(select(Mission).where(Mission.plan_id == plano.id)):
+        if missao.mission_type is MissionType.DIARIA:
+            diarias[dia_da_diaria(missao)] = missao
+        else:
+            especiais.append(missao)
+    (especial,) = especiais
+
+    preserved_days: list[str] = []
+    days_payload: list[dict[str, object]] = []
+    for indice, nova in enumerate(dados.days):
+        dia = dados.week_start + timedelta(days=indice)
+        atual = diarias[dia]
+        if dia > hoje and atual.state is MissionState.PENDENTE:
+            days_payload.append(nova.model_dump(mode="json"))
+        else:
+            preserved_days.append(dia.isoformat())
+            days_payload.append(
+                {
+                    "instructions": atual.instructions,
+                    "completion_criterion": atual.completion_criterion,
+                    "difficulty": atual.difficulty,
+                    "estimated_minutes": atual.estimated_minutes,
+                }
+            )
+    if especial.state is MissionState.PENDENTE:
+        special_preserved = False
+        bonus_payload: dict[str, object] = dados.bonus.model_dump(mode="json")
+    else:
+        special_preserved = True
+        bonus_payload = {
+            "instructions": especial.instructions,
+            "completion_criterion": especial.completion_criterion,
+            "estimated_minutes": especial.estimated_minutes,
+        }
+    if len(preserved_days) == DIAS_DA_SEMANA and special_preserved:
+        return None
+    return {
+        "week_start": dados.week_start.isoformat(),
+        "days": days_payload,
+        "bonus": bonus_payload,
+        "mode": "replan",
+        "preserved_days": preserved_days,
+        "special_preserved": special_preserved,
+    }
 
 
 def _payload_do_reagendamento(
@@ -1038,15 +1292,28 @@ def _buscar_acao(session: Session, user_id: int, action_id: int) -> TutorAction:
     return acao
 
 
-def _resultado_anterior(session: Session, acao: TutorAction) -> ResultadoDaConfirmacao:
+def _resultado_anterior(
+    session: Session, acao: TutorAction, agora: datetime
+) -> ResultadoDaConfirmacao:
     """O que a confirmacao com esta chave produziu da primeira vez. So
     `executada` e `falhou` (prazo expirado ou reagendamento invalido) gravam
     `operation_id`. Os limites da avulsa (pendencia 26) e a proposta que nao
     passa mais no esquema (pendencia 47) tambem gravam."""
     if acao.state is EstadoDaAcao.EXECUTADA:
+        if acao.kind is TipoDeAcao.PROPOR_PLANO:
+            assert acao.plan_id is not None
+            return PlanoExecutado(
+                acao, ler_plano_por_id(session, acao.plan_id, clock=lambda: agora)
+            )
         missao = session.get(Mission, acao.mission_id)
         assert missao is not None
         return Executada(acao, missao)
+    if acao.error_code == SEMANA_ENCERRADA:
+        return SemanaEncerrada(acao)
+    if acao.error_code == SEMANA_DISTANTE:
+        return SemanaDistante(acao)
+    if acao.error_code == PLANO_NAO_REPLANEJAVEL:
+        return PlanoNaoReplanejavel(acao)
     if acao.error_code == REAGENDAMENTO_INVALIDO:
         return ReagendamentoInvalido(acao)
     if acao.error_code in (ESTIMATIVA_FORA_DO_LIMITE, PRAZO_FORA_DO_LIMITE):

@@ -1,0 +1,263 @@
+import { fireEvent, screen, within } from '@testing-library/react'
+import { createRef } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { renderWithI18n } from '../../test/i18n'
+import { applyShortcut } from './shortcuts'
+import { TutorConversation } from './TutorConversation'
+import { describeQuestionLength } from './questionLimit'
+import type { UseTutorConversationResult } from './useTutorConversation'
+
+function makeConversation(
+  overrides: Partial<UseTutorConversationResult> = {},
+): UseTutorConversationResult {
+  const draft = overrides.draft ?? ''
+  return {
+    history: { status: 'loaded', messages: [] },
+    messages: [],
+    send: { status: 'idle', answer: null },
+    draft,
+    setDraft: vi.fn(),
+    length: describeQuestionLength(draft),
+    canSubmit: draft.trim() !== '',
+    submit: vi.fn(),
+    retryTarget: null,
+    retry: vi.fn(),
+    reloadHistory: vi.fn(),
+    updateAction: vi.fn(),
+    ...overrides,
+  }
+}
+
+const SHORTCUTS_PT = [
+  'Não entendi',
+  'Quero uma pista',
+  'Divida esta missão',
+  'Estou sem tempo',
+  'Replaneje minha semana',
+] as const
+
+const SHORTCUTS_EN = [
+  "I didn't understand",
+  'I want a hint',
+  'Split this mission',
+  "I'm short on time",
+  'Replan my week',
+] as const
+
+describe('applyShortcut', () => {
+  it('substitui quando o rascunho esta vazio ou so espacos', () => {
+    expect(applyShortcut('', 'Quero uma pista', SHORTCUTS_PT)).toBe('Quero uma pista')
+    expect(applyShortcut('   \n  ', 'Quero uma pista', SHORTCUTS_PT)).toBe('Quero uma pista')
+  })
+
+  it('substitui quando o rascunho atual e igual a outro atalho (com ou sem espacos)', () => {
+    expect(applyShortcut('Não entendi', 'Estou sem tempo', SHORTCUTS_PT)).toBe('Estou sem tempo')
+    expect(applyShortcut('  Divida esta missão  ', 'Replaneje minha semana', SHORTCUTS_PT)).toBe(
+      'Replaneje minha semana',
+    )
+  })
+
+  it('anexa em nova linha quando ha texto proprio do estudante', () => {
+    expect(applyShortcut('Estou travado no exercicio 3   ', 'Quero uma pista', SHORTCUTS_PT)).toBe(
+      'Estou travado no exercicio 3\nQuero uma pista',
+    )
+  })
+})
+
+describe('TutorConversation: 5 atalhos rapidos', () => {
+  it('renderiza os 5 botoes em grupo acessivel acima do textarea com min-h-11', () => {
+    renderWithI18n(
+      <TutorConversation
+        conversation={makeConversation()}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+      />,
+    )
+
+    const group = screen.getByRole('group', { name: 'Atalhos de pedido' })
+    const buttons = within(group).getAllByRole('button')
+    expect(buttons).toHaveLength(5)
+    expect(buttons.map((b) => b.textContent)).toEqual([...SHORTCUTS_PT])
+    for (const button of buttons) {
+      expect(button).toHaveAttribute('type', 'button')
+      expect(button).toHaveClass('min-h-11', 'rounded-pill')
+      expect(button).toBeEnabled()
+    }
+    const input = screen.getByTestId('tutor-input')
+    expect(group.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('em ingles, exibe os 5 atalhos traduzidos', () => {
+    renderWithI18n(
+      <TutorConversation
+        conversation={makeConversation()}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+      />,
+      { locale: 'en' },
+    )
+
+    const group = screen.getByRole('group', { name: 'Quick shortcuts' })
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual([...SHORTCUTS_EN])
+  })
+
+  it('clique com campo vazio preenche, foca o textarea e nao envia', () => {
+    const setDraft = vi.fn()
+    const submit = vi.fn()
+    const refObj = createRef<HTMLTextAreaElement>()
+    renderWithI18n(
+      <TutorConversation
+        conversation={makeConversation({ draft: '', setDraft, submit })}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+        inputRef={refObj}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Não entendi' }))
+    expect(setDraft).toHaveBeenCalledWith('Não entendi')
+    expect(submit).not.toHaveBeenCalled()
+    expect(screen.getByTestId('tutor-input')).toHaveFocus()
+    expect(refObj.current).toBe(screen.getByTestId('tutor-input'))
+  })
+
+  it('clique com outro atalho substitui; com texto proprio anexa e move o cursor para o fim', () => {
+    let currentDraft = 'Não entendi'
+    const setDraft = vi.fn((value: string) => {
+      currentDraft = value
+    })
+    const callbackRef = vi.fn()
+    const base = makeConversation({ draft: currentDraft, setDraft })
+    const { rerender } = renderWithI18n(
+      <TutorConversation
+        conversation={base}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+        inputRef={callbackRef}
+      />,
+    )
+
+    expect(callbackRef).toHaveBeenCalledWith(screen.getByTestId('tutor-input'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quero uma pista' }))
+    expect(setDraft).toHaveBeenLastCalledWith('Quero uma pista')
+
+    // Atualiza para texto proprio e clica no atalho: anexa e coloca cursor no fim.
+    currentDraft = 'Meu rascunho'
+    rerender(
+      <TutorConversation
+        conversation={makeConversation({ draft: currentDraft, setDraft })}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+        inputRef={callbackRef}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Replaneje minha semana' }))
+    const expected = 'Meu rascunho\nReplaneje minha semana'
+    expect(setDraft).toHaveBeenLastCalledWith(expected)
+
+    rerender(
+      <TutorConversation
+        conversation={makeConversation({ draft: expected, setDraft })}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+        inputRef={callbackRef}
+      />,
+    )
+    const textarea = screen.getByTestId('tutor-input') as HTMLTextAreaElement
+    expect(textarea).toHaveFocus()
+    expect(textarea.selectionStart).toBe(expected.length)
+    expect(textarea.selectionEnd).toBe(expected.length)
+
+    // Clicar novamente no mesmo campo ja preenchido nao altera a selecao de erro
+    fireEvent.click(screen.getByRole('button', { name: 'Replaneje minha semana' }))
+    expect(textarea).toHaveFocus()
+  })
+
+  it('clicar novamente no mesmo atalho mantem foco e cursor no fim', () => {
+    const setDraft = vi.fn()
+    renderWithI18n(
+      <TutorConversation
+        conversation={makeConversation({ draft: 'Estou sem tempo', setDraft })}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Estou sem tempo' }))
+    expect(setDraft).not.toHaveBeenCalled()
+    const textarea = screen.getByTestId('tutor-input') as HTMLTextAreaElement
+    expect(textarea).toHaveFocus()
+    expect(textarea.selectionStart).toBe('Estou sem tempo'.length)
+  })
+
+  it.each([
+    ['unavailable', { status: 'unavailable' as const }, makeConversation()],
+    [
+      'status error',
+      { status: 'error' as const, failure: { kind: 'unexpected' as const } },
+      makeConversation(),
+    ],
+    [
+      'dailyLimitReached',
+      { status: 'available' as const },
+      makeConversation({
+        send: {
+          status: 'failed',
+          failure: {
+            action: 'daily-limit',
+            message: 'tutoring.messageFailure.dailyLimit.message',
+            recovery: 'tutoring.messageFailure.dailyLimit.backTomorrow',
+          },
+          pending: { clientMessageId: 'c1', content: 'Oi' },
+          question: null,
+          partial: '',
+        },
+      }),
+    ],
+    [
+      'sending',
+      { status: 'available' as const },
+      makeConversation({
+        send: { status: 'sending', pending: { clientMessageId: 'c1', content: 'Oi' } },
+      }),
+    ],
+    [
+      'writing',
+      { status: 'available' as const },
+      makeConversation({
+        send: {
+          status: 'writing',
+          pending: { clientMessageId: 'c1', content: 'Oi' },
+          question: null,
+          partial: 'Oi',
+        },
+      }),
+    ],
+  ])('desabilita os 5 atalhos quando %s', (_case, status, conversation) => {
+    renderWithI18n(
+      <TutorConversation
+        conversation={conversation}
+        status={status}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+      />,
+    )
+
+    const group = screen.getByRole('group', { name: 'Atalhos de pedido' })
+    for (const button of within(group).getAllByRole('button')) {
+      expect(button).toBeDisabled()
+    }
+  })
+})

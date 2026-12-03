@@ -417,7 +417,9 @@ for (const ambiente of AMBIENTES) {
       }
 
       test('vazio: sem plano na semana, a trilha passa no axe', async ({ page }) => {
-        await page.route('**/api/plans/current', (rota) => rota.fulfill({ json: { plan: null } }))
+        await page.route('**/api/plans/current', (rota) =>
+          rota.fulfill({ json: { plan: null, streak: 0, days_to_milestone: 7 } }),
+        )
         await abrirCampanhas(page)
 
         await expect(page.getByTestId('trail-no-plan')).toBeVisible()
@@ -429,7 +431,9 @@ for (const ambiente of AMBIENTES) {
       }) => {
         let falhar = false
         await page.route('**/api/plans/current', (rota) =>
-          falhar ? rota.fulfill(RESPOSTA_503) : rota.fulfill({ json: { plan: planoDaSemana() } }),
+          falhar
+            ? rota.fulfill(RESPOSTA_503)
+            : rota.fulfill({ json: { plan: planoDaSemana(), streak: 0, days_to_milestone: 7 } }),
         )
         await abrirCampanhas(page)
         await expect(page.getByTestId('trail-week')).toBeVisible()

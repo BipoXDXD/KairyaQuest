@@ -36,10 +36,16 @@ from focusquest.modules.tutoring.tool_definitions import (
     DESCRICAO_DA_FERRAMENTA as DESCRICAO_DA_FERRAMENTA,
 )
 from focusquest.modules.tutoring.tool_definitions import (
+    DESCRICAO_DO_PLANO as DESCRICAO_DO_PLANO,
+)
+from focusquest.modules.tutoring.tool_definitions import (
     DESCRICAO_DO_REAGENDAMENTO as DESCRICAO_DO_REAGENDAMENTO,
 )
 from focusquest.modules.tutoring.tool_definitions import (
     esquema_da_proposta as esquema_da_proposta,
+)
+from focusquest.modules.tutoring.tool_definitions import (
+    esquema_do_plano as esquema_do_plano,
 )
 from focusquest.modules.tutoring.tool_definitions import (
     esquema_do_reagendamento as esquema_do_reagendamento,
@@ -206,6 +212,11 @@ class ProvedorGroq:
                 TipoDeAcao.REAGENDAR_MISSAO.value,
                 DESCRICAO_DO_REAGENDAMENTO,
                 esquema_do_reagendamento(),
+            ),
+            Ferramenta(
+                TipoDeAcao.PROPOR_PLANO.value,
+                DESCRICAO_DO_PLANO,
+                esquema_do_plano(),
             ),
         ]
         yield from self._eventos(turno, ferramentas, self._max_tokens, strict=False)

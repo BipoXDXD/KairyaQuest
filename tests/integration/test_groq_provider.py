@@ -139,10 +139,15 @@ def test_a_requisicao_leva_o_que_a_spec_manda(falso: ServidorGroqFalso) -> None:
         {"role": "system", "content": "SISTEMA\n\nCONTEXTO"},
         {"role": "user", "content": "oi"},
     ]
-    criar, reagendar = corpo["tools"]
-    assert [criar["function"]["name"], reagendar["function"]["name"]] == [
+    criar, reagendar, propor = corpo["tools"]
+    assert [
+        criar["function"]["name"],
+        reagendar["function"]["name"],
+        propor["function"]["name"],
+    ] == [
         "create_mission",
         "reschedule_mission",
+        "propose_plan",
     ]
     esquema = criar["function"]["parameters"]
     assert "description" not in esquema
@@ -278,7 +283,7 @@ def test_o_esquema_do_reagendamento_vai_sem_a_docstring(
 ) -> None:
     falso.roteiro = Roteiro(blocos=(Texto(("ok",)),))
     _todos(falso)
-    _, reagendar = falso.recebidas[0].corpo["tools"]
+    _, reagendar, _ = falso.recebidas[0].corpo["tools"]
     esquema = reagendar["function"]["parameters"]
     assert "description" not in esquema and "title" not in esquema
     assert set(esquema["required"]) == {"mission_id", "new_deadline", "reason"}

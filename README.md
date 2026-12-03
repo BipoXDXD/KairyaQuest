@@ -113,7 +113,7 @@ Ligue a conversa aos objetivos, missões e progresso. Kairya deve entender o obj
 - **Avaliar:** usar evidências e rubricas explícitas; distinguir verificação automática, interpretação do modelo e autodeclaração.
 - **Recompensar:** conceder XP, conquistas e itens cosméticos após validação do backend; não inventar progresso.
 
-Conecte pedidos como “não entendi”, “quero uma pista”, “divida esta missão”, “estou sem tempo” e “replaneje minha semana” a funcionalidades reais, não botões decorativos.
+Conecte pedidos como “não entendi”, “quero uma pista”, “divida esta missão”, “estou sem tempo” e “replaneje minha semana” a funcionalidades reais, não botões decorativos. Na interface da tutoria, os cinco atalhos rápidos pré-preenchem a entrada preservando rascunho próprio e ligam o chat a pistas graduais, criação/reagendamento de avulsas (`create_mission`, `reschedule_mission`) e planejamento/replanejamento parcial seguro do ciclo semanal (`propose_plan`).
 
 A personalidade será acolhedora, enérgica e assertiva. Permita ajustar intensidade, frequência e horários das cobranças, incluindo pausa. Não use culpa, ameaças, vigilância fictícia ou perda destrutiva de progresso por faltar um dia. A sequência de dias do ciclo diário é um contador de hábito, não progresso: faltar a missão do dia a zera, mas nunca remove XP, conclusões nem nada que o usuário conquistou.
 
@@ -135,7 +135,7 @@ mostrar indisponibilidade.
 
 Mantenha chamadas e credenciais no backend, com limites, timeouts e modelo configuráveis. Não envie chaves ao navegador nem repita chamadas indefinidamente. Falhas não podem duplicar missões ou recompensas.
 
-Projete `get_study_context`, `propose_plan`, `create_mission`, `submit_activity`, `reschedule_mission` e `request_reward_evaluation`. Implemente apenas ferramentas do primeiro fluxo; documente as demais, sem endpoints fictícios.
+Projete `get_study_context`, `propose_plan`, `create_mission`, `submit_activity`, `reschedule_mission` e `request_reward_evaluation`. No estado atual estão implementadas `create_mission`, `reschedule_mission`, `propose_plan` (criação e replanejamento parcial seguro do plano semanal) e a avaliação de entregas (`record_evaluation`), com o contexto completo do ciclo enviado ao modelo; `submit_activity` e `request_reward_evaluation` permanecem documentadas sem endpoints fictícios.
 
 O modelo solicita; o backend autoriza e executa. Valide esquema, identidade, propriedade, permissões e pré-condições. Nunca execute SQL, shell ou Python arbitrário gerado pelo modelo.
 
@@ -277,7 +277,7 @@ Registre o handoff de cada PR num arquivo próprio em `docs/handoff/` (regras em
 
 ## 14. Entrega verificável
 
-Entregue uma fatia pequena: API com liveness e readiness real do banco, migração útil, persistência testada, dashboard e chat ligados a um caso de uso. Com `FOCUSQUEST_GROQ_API_KEY` configurada (ver [docs/GROQ.md](docs/GROQ.md)), Kairya propõe uma missão e a cria após confirmação. Sem ela, teste o contrato e mostre indisponibilidade; não simule tutoria real com dados fixos.
+Entregue uma fatia pequena: API com liveness e readiness real do banco, migração útil, persistência testada, dashboard e chat ligados a um caso de uso. Com `FOCUSQUEST_GROQ_API_KEY` configurada (ver [docs/GROQ.md](docs/GROQ.md)), Kairya propõe missões avulsas, reagendamentos e planos semanais (`propose_plan`) e os executa após confirmação. Sem ela, teste o contrato e mostre indisponibilidade; não simule tutoria real com dados fixos.
 
 Entregue Dockerfile, Compose e comandos de setup, diagnóstico, execução, migração, formatação, testes e cobertura. Documente arquitetura, operação do Groq Free ([docs/GROQ.md](docs/GROQ.md)), sistema visual e PyCharm. Mostre a estrutura final, o que foi reaproveitado no frontend e a justificativa das reorganizações. Confirme que não criou configurações ou dependências duplicadas.
 

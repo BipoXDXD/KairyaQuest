@@ -20,7 +20,7 @@ from focusquest.modules.missions.cycle_service import (
     NovaEspecial,
     criar_plano,
     ler_ciclo,
-    ler_plano_atual,
+    ler_plano_atual_com_sequencia,
 )
 
 router = APIRouter(prefix="/api", tags=["cycle"])
@@ -58,8 +58,9 @@ def criar(dados: PlanCreate, session: SessaoDaRequisicao, clock: Relogio) -> Pla
 
 @router.get("/plans/current")
 def atual(session: SessaoDaRequisicao, clock: Relogio) -> CurrentPlanRead:
-    plano = ler_plano_atual(session, USUARIO_UNICO, clock=clock)
-    return CurrentPlanRead(plan=None if plano is None else PlanRead.da_leitura(plano))
+    return CurrentPlanRead.da_leitura(
+        ler_plano_atual_com_sequencia(session, USUARIO_UNICO, clock=clock)
+    )
 
 
 @router.get("/cycle")

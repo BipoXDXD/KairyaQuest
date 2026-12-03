@@ -42,10 +42,16 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from focusquest.modules.evaluation.service import ResultadoDaAvaliacao, avaliar_missao
-from focusquest.modules.missions.domain import EstadoDaAvaliacao, Veredito
+from focusquest.modules.missions.cycle_service import (
+    NovaDiaria,
+    NovaEspecial,
+    criar_plano,
+)
+from focusquest.modules.missions.domain import EstadoDaAvaliacao, MissionType, Veredito
 from focusquest.modules.missions.models import (
     Mission,
     MissionEvaluation,
+    WeeklyPlan,
 )
 from focusquest.modules.missions.service import (
     NovaEvidencia,
@@ -617,3 +623,141 @@ def test_conclusao_espera_o_usuario_ja_segurando_a_propria_missao(
         (cenario.avaliada, FONTE_BONUS, XP_DO_BONUS),
         (cenario.outra, FONTE_CONCLUSAO, XP_DA_CONCLUSAO),
     ]
+
+
+def test_confirmacao_propor_plano_respeita_ordem_acao_plano_missao(
+    banco_migrado: Engine,
+    fabrica: sessionmaker[Session],
+) -> None:
+    """Ordem global: `tutor_actions -> weekly_plans -> missions` sem deadlock."""
+    segunda = AGORA.date() - timedelta(days=AGORA.date().weekday())
+    with Session(bind=banco_migrado, expire_on_commit=False) as setup:
+        criar_plano(
+            setup,
+            user_id=ESTUDANTE,
+            semana=segunda,
+            diarias=[NovaDiaria(f"D{i}", f"C{i}", 2, 30) for i in range(7)],
+            especial=NovaEspecial("Esp", "Crit", 60),
+            clock=lambda: AGORA,
+        )
+        diaria = setup.scalars(
+            select(Mission).where(
+                Mission.mission_type == MissionType.DIARIA,
+                Mission.day == AGORA.date(),
+            )
+        ).one()
+        plano = setup.scalars(
+            select(WeeklyPlan).where(WeeklyPlan.week_start == segunda)
+        ).one()
+        concluir_missao(
+            setup,
+            ESTUDANTE,
+            diaria.id,
+            f"op-lock-plan-{diaria.id}",
+            clock=lambda: AGORA,
+            evidencia=NovaEvidencia("Resumo", None),
+        )
+        pergunta = TutorMessage(
+            user_id=ESTUDANTE,
+            role=Papel.USUARIO,
+            content="Ajusta a semana",
+            status=StatusDaMensagem.COMPLETA,
+            client_message_id=f"lock-plan-{diaria.id}",
+            created_at=AGORA,
+        )
+        setup.add(pergunta)
+        setup.flush()
+        resposta = TutorMessage(
+            user_id=ESTUDANTE,
+            role=Papel.TUTORA,
+            content="Ajustado.",
+            status=StatusDaMensagem.COMPLETA,
+            reply_to_id=pergunta.id,
+            created_at=AGORA,
+        )
+        setup.add(resposta)
+        setup.flush()
+        acao = TutorAction(
+            message_id=resposta.id,
+            kind=TipoDeAcao.PROPOR_PLANO,
+            payload={
+                "week_start": segunda.isoformat(),
+                "days": [
+                    {
+                        "instructions": f"Nova {i}",
+                        "completion_criterion": f"Novo C{i}",
+                        "difficulty": 3,
+                        "estimated_minutes": 30,
+                    }
+                    for i in range(7)
+                ],
+                "bonus": {
+                    "instructions": "Novo esp",
+                    "completion_criterion": "Novo crit",
+                    "estimated_minutes": 60,
+                },
+                "mode": "replan",
+                "preserved_days": [],
+                "special_preserved": False,
+            },
+            state=EstadoDaAcao.PROPOSTA,
+            created_at=AGORA,
+        )
+        setup.add(acao)
+        setup.commit()
+        diaria_id, plano_id, acao_id = diaria.id, plano.id, acao.id
+
+    avaliacao = AvaliacaoControlada(banco_migrado, segurar_commit=True)
+    pid_kairya: list[int] = []
+    try:
+        with (
+            ThreadPoolExecutor(max_workers=2) as executor,
+            banco_migrado.connect() as observador,
+            Session(bind=banco_migrado) as sonda,
+        ):
+            tarefa = avaliacao.iniciar(executor, diaria_id)
+            try:
+                _aguardar(avaliacao.entrou_modelo.is_set, [tarefa], "entrada no modelo")
+                avaliacao.devolver_resposta.set()
+                _aguardar(avaliacao.tx2_pronta.is_set, [tarefa], "commit tx2")
+                assert avaliacao.pid_tx2 is not None
+
+                confirmacao: Future[ResultadoDaConfirmacao] = executor.submit(
+                    _com_pid,
+                    fabrica,
+                    pid_kairya,
+                    lambda s: confirmar_acao(
+                        s,
+                        ESTUDANTE,
+                        acao_id,
+                        f"op-lock-conf-{acao_id}",
+                        clock=lambda: AGORA,
+                    ),
+                )
+                tarefas: list[Future[Any]] = [tarefa, confirmacao]
+                _aguardar(lambda: bool(pid_kairya), tarefas, "PID confirmacao")
+                _esperar_bloqueio(
+                    observador, avaliacao.pid_tx2, pid_kairya[0], tarefas, "missions"
+                )
+
+                # Esperando a missao do plano, a confirmacao JA segura acao e plano.
+                _recusa(sonda, _acao(acao_id))
+                _recusa(
+                    sonda,
+                    select(WeeklyPlan.id)
+                    .where(WeeklyPlan.id == plano_id)
+                    .with_for_update(read=True, nowait=True),
+                )
+
+                avaliacao.liberar_commit.set()
+                tarefa.result(timeout=SEGUNDOS_LIMITE)
+                confirmacao.result(timeout=SEGUNDOS_LIMITE)
+            finally:
+                avaliacao.soltar_tudo()
+                sonda.rollback()
+    finally:
+        with Session(bind=banco_migrado) as limpeza:
+            limpeza.execute(delete(TutorMessage).where(TutorMessage.id == pergunta.id))
+            limpeza.execute(delete(Mission).where(Mission.plan_id == plano_id))
+            limpeza.execute(delete(WeeklyPlan).where(WeeklyPlan.id == plano_id))
+            limpeza.commit()

@@ -49,6 +49,7 @@ class TipoDeAcao(StrEnum):
 
     CRIAR_MISSAO = "create_mission"
     REAGENDAR_MISSAO = "reschedule_mission"
+    PROPOR_PLANO = "propose_plan"
 
 
 class CodigoDoStream(StrEnum):
@@ -104,6 +105,13 @@ PROPOSTA_INVALIDA = "proposta_invalida"
 # reaproveita, e a acao gravada diz o mesmo que a resposta HTTP.
 ESTIMATIVA_FORA_DO_LIMITE = "estimativa_fora_do_limite"
 PRAZO_FORA_DO_LIMITE = "prazo_fora_do_limite"
+
+# Os `error_code` de uma proposta de plano semanal (`propose_plan`) recusada na
+# confirmacao porque a semana ja encerrou, esta alem do limite de planejamento
+# (proxima semana), ou o plano existente nao tem itens editaveis (pendencia 202).
+SEMANA_ENCERRADA = "semana_encerrada"
+SEMANA_DISTANTE = "semana_distante"
+PLANO_NAO_REPLANEJAVEL = "plano_nao_replanejavel"
 
 
 _TRANSICOES_DA_ACAO: dict[EstadoDaAcao, frozenset[EstadoDaAcao]] = {

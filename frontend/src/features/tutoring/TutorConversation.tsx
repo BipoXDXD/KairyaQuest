@@ -1,7 +1,16 @@
-import { Fragment, useId, type ReactElement, type Ref } from 'react'
+import {
+  Fragment,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  type ReactElement,
+  type Ref,
+} from 'react'
 import { unansweredNote } from './answerOutcome'
 import { latestAnswerTo } from './conversationHistory'
 import { UNKNOWN_RESULT } from './messageFailure'
+import { applyShortcut, SHORTCUT_KEYS } from './shortcuts'
 import type { ActionRead, MessageRead, MessageStatus } from './types'
 import type { UseTutorConversationResult } from './useTutorConversation'
 import type { TutorStatus } from './useTutorStatus'
@@ -49,6 +58,8 @@ function proposalLine(message: MessageRead): MessageKey | null {
       return 'tutoring.proposal.line.create'
     case 'reschedule_mission':
       return 'tutoring.proposal.line.reschedule'
+    case 'propose_plan':
+      return 'tutoring.proposal.line.plan'
     default:
       return null
   }
@@ -288,6 +299,8 @@ export function TutorConversation({
 }) {
   const t = useT()
   const counterId = useId()
+  const localInputRef = useRef<HTMLTextAreaElement | null>(null)
+  const pendingSelection = useRef<number | null>(null)
   const { send, length } = conversation
   const unavailable =
     status.status === 'unavailable' ||
@@ -295,6 +308,30 @@ export function TutorConversation({
   const dailyLimitReached = send.status === 'failed' && send.failure.action === 'daily-limit'
   const inputDisabled = unavailable || dailyLimitReached || status.status !== 'available'
   const busy = send.status === 'sending' || send.status === 'writing'
+  const shortcutTexts = SHORTCUT_KEYS.map((key) => t(key))
+
+  useImperativeHandle(inputRef, () => localInputRef.current!, [])
+
+  useLayoutEffect(() => {
+    if (pendingSelection.current !== null) {
+      const pos = pendingSelection.current
+      pendingSelection.current = null
+      localInputRef.current!.setSelectionRange(pos, pos)
+    }
+  }, [conversation.draft])
+
+  const handleShortcut = (shortcutText: string) => {
+    const next = applyShortcut(conversation.draft, shortcutText, shortcutTexts)
+    const field = localInputRef.current!
+    if (next === conversation.draft) {
+      field.focus()
+      field.setSelectionRange(next.length, next.length)
+    } else {
+      pendingSelection.current = next.length
+      conversation.setDraft(next)
+      field.focus()
+    }
+  }
 
   return (
     <div className="tutor-conversation flex min-h-0 min-w-0 flex-1 flex-col gap-3">
@@ -342,6 +379,27 @@ export function TutorConversation({
           conversation.submit()
         }}
       >
+        <div
+          role="group"
+          aria-label={t('tutoring.shortcuts.label')}
+          data-testid="tutor-shortcuts"
+          className="flex flex-wrap gap-2"
+        >
+          {SHORTCUT_KEYS.map((key) => {
+            const label = t(key)
+            return (
+              <button
+                key={key}
+                type="button"
+                disabled={inputDisabled || busy}
+                onClick={() => handleShortcut(label)}
+                className="min-h-11 rounded-pill border border-border-strong bg-bg-raised px-3 py-2 text-sm text-text-primary hover:border-action-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60 motion-safe:transition-colors motion-safe:duration-150"
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
         <label
           htmlFor={`${counterId}-input`}
           className="font-body text-base font-bold text-text-primary"
@@ -350,7 +408,7 @@ export function TutorConversation({
         </label>
         <textarea
           id={`${counterId}-input`}
-          ref={inputRef}
+          ref={localInputRef}
           data-testid="tutor-input"
           rows={3}
           value={conversation.draft}

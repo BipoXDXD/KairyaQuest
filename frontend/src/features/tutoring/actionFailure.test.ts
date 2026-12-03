@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, ApiTimeoutError } from '../../shared/api/client'
 import { ptBR } from '../../shared/i18n/messages/pt-BR'
-import { ACTION_FAILURE_BY_CODE, describeActionFailure, failedActionText } from './actionFailure'
+import {
+  ACTION_FAILURE_BY_CODE,
+  describeActionFailure,
+  failedActionText,
+  recordedErrorCode,
+} from './actionFailure'
 
 const FAILED = {
   message: 'tutoring.actionFailure.failed.message',
@@ -15,6 +20,21 @@ const EXPIRED = {
 
 const INVALIDATED = {
   message: 'tutoring.actionFailure.rescheduleInvalid.message',
+  recovery: 'tutoring.actionFailure.askNewProposal',
+}
+
+const WEEK_ENDED = {
+  message: 'tutoring.actionFailure.weekEnded.message',
+  recovery: 'tutoring.actionFailure.askNewProposal',
+}
+
+const WEEK_TOO_FAR = {
+  message: 'tutoring.actionFailure.weekTooFar.message',
+  recovery: 'tutoring.actionFailure.askNewProposal',
+}
+
+const PLAN_NOT_REPLANNABLE = {
+  message: 'tutoring.actionFailure.planNotReplannable.message',
   recovery: 'tutoring.actionFailure.askNewProposal',
 }
 
@@ -68,6 +88,9 @@ describe('describeActionFailure', () => {
     ['prazo_fora_do_limite', 422, { ...DEADLINE_OUT_OF_BOUNDS, action: 'out-of-bounds' }],
     // Pendencia 47: a acao foi gravada falhou; o texto e o generico.
     ['proposta_invalida', 422, { ...FAILED, action: 'invalidated' }],
+    ['semana_encerrada', 409, { ...WEEK_ENDED, action: 'invalidated' }],
+    ['semana_distante', 409, { ...WEEK_TOO_FAR, action: 'invalidated' }],
+    ['plano_nao_replanejavel', 409, { ...PLAN_NOT_REPLANNABLE, action: 'invalidated' }],
   ])('traduz %s', (code, status, esperado) => {
     for (const attempted of ['confirm', 'reject'] as const) {
       for (const kind of ['create_mission', 'reschedule_mission'] as const) {
@@ -210,6 +233,37 @@ describe('describeActionFailure', () => {
     ).toEqual(UNCONFIRMED_REJECT)
   })
 
+  it('confirmar um plano sem resposta diz que o plano nao muda duas vezes', () => {
+    expect(describeActionFailure(new ApiError('x', 500, null), 'confirm', 'propose_plan')).toEqual({
+      message: 'tutoring.actionFailure.unconfirmedPlan.message',
+      recovery: 'tutoring.actionFailure.unconfirmedPlan.recovery',
+      action: 'retry',
+    })
+  })
+
+  it.each([
+    [
+      'rede fora',
+      new ApiError('x', null, null),
+      'tutoring.actionFailure.unconfirmedPlan.network',
+      'Não foi possível confirmar o plano: sem conexão. Tentar de novo é seguro: nada será duplicado.',
+    ],
+    [
+      'prazo',
+      new ApiTimeoutError(),
+      'tutoring.actionFailure.unconfirmedPlan.timeout',
+      'Não foi possível confirmar o plano: o servidor demorou demais. Tentar de novo é seguro: nada será duplicado.',
+    ],
+  ])('%s: confirmar um plano abre com a acao e a causa', (_caso, error, message, textoPt) => {
+    const failure = describeActionFailure(error, 'confirm', 'propose_plan')
+    expect(failure).toEqual({
+      message,
+      recovery: 'tutoring.actionFailure.unconfirmedPlan.recovery',
+      action: 'retry',
+    })
+    expect(`${ptBR[failure.message]} ${ptBR[failure.recovery]}`).toBe(textoPt)
+  })
+
   it('o code conhecido vale para os dois tipos de acao', () => {
     expect(
       describeActionFailure(
@@ -228,6 +282,9 @@ describe('failedActionText', () => {
     ['estimativa_fora_do_limite', ESTIMATE_OUT_OF_BOUNDS],
     ['prazo_fora_do_limite', DEADLINE_OUT_OF_BOUNDS],
     ['proposta_invalida', FAILED],
+    ['semana_encerrada', WEEK_ENDED],
+    ['semana_distante', WEEK_TOO_FAR],
+    ['plano_nao_replanejavel', PLAN_NOT_REPLANNABLE],
     // Um code que existe no mapa mas nao e gravado na acao cai no generico.
     ['transicao_ilegal', FAILED],
     ['toString', FAILED],
@@ -235,6 +292,13 @@ describe('failedActionText', () => {
   ])('a acao gravada falhou com %s', (code, text) => {
     expect(failedActionText(code)).toEqual(text)
   })
+
+  it.each(['semana_encerrada', 'semana_distante', 'plano_nao_replanejavel'] as const)(
+    'recordedErrorCode preserva %s como acao gravada',
+    (code) => {
+      expect(recordedErrorCode(new ApiError('x', 409, code))).toBe(code)
+    },
+  )
 
   it('o texto generico tem as chaves no catalogo', () => {
     expect(Object.hasOwn(ptBR, FAILED.message)).toBe(true)

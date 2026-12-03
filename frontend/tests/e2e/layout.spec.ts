@@ -231,8 +231,13 @@ for (const viewport of [
     await composerFits()
     await page.getByTestId('nav-campaigns').click()
     await expect(page.getByTestId('campaigns')).toBeVisible()
-    await expect(page.getByTestId('tutor-panel')).toBeHidden()
+    await expect(page.getByTestId('tutor-panel')).toBeVisible()
     await expect(page.getByTestId('headquarters')).toBeHidden()
+    await expect(input).toHaveValue(draft)
+    await expect(page.getByTestId('trail-streak')).toBeVisible()
+    await expect(page.getByTestId('trail-milestone')).toBeVisible()
+    await noHorizontalOverflow(page)
+    await accessible(page)
     await page.getByTestId('nav-headquarters').click()
     await expect(input).toHaveValue(draft)
     await composerFits()
@@ -321,6 +326,8 @@ for (const width of [320, 375]) {
             mission: { ...daily, mission_type: 'especial', day: null },
           },
         },
+        streak: 0,
+        days_to_milestone: 7,
       }
       await layoutData(page, [], [], plan)
       await page.goto('/')

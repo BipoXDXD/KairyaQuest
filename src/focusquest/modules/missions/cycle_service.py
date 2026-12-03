@@ -11,6 +11,7 @@ mesma funcao, e e isso que impede a leitura e a conclusao de discordarem
 sobre o que existe (decisao P6 do plano do B).
 """
 
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -23,6 +24,7 @@ from focusquest.core.clock import Clock
 from focusquest.core.errors import (
     MissaoNaoEncontradaError,
     PlanoExistenteError,
+    PlanoNaoReplanejavelError,
     SemanaDistanteError,
     SemanaEncerradaError,
 )
@@ -113,6 +115,50 @@ class PlanoLido:
     semana: date
     dias: list[DiaLido]
     especial: EspecialLida
+
+
+@dataclass(frozen=True)
+class PlanoAtualLido:
+    """Plano da semana atual acompanhado da sequencia atual do ciclo."""
+
+    plano: PlanoLido | None
+    sequencia: int
+    dias_para_o_marco: int
+
+
+@dataclass(frozen=True)
+class DiaContexto:
+    """Resumo de um dia de plano semanal para o contexto da Kairya."""
+
+    dia: date
+    state: MissionState
+    availability: Availability
+    editable: bool
+    instructions: str
+    completion_criterion: str
+    difficulty: int
+    estimated_minutes: int
+
+
+@dataclass(frozen=True)
+class EspecialContexto:
+    """Resumo da missao especial de um plano para o contexto da Kairya."""
+
+    state: MissionState
+    availability: Availability
+    editable: bool
+    instructions: str
+    completion_criterion: str
+    estimated_minutes: int
+
+
+@dataclass(frozen=True)
+class PlanoContexto:
+    """Visao do plano semanal (atual ou proximo) para o contexto da Kairya."""
+
+    semana: date
+    dias: tuple[DiaContexto, ...]
+    especial: EspecialContexto
 
 
 @dataclass(frozen=True)
@@ -239,6 +285,17 @@ def ler_missao(session: Session, missao: Mission, agora: datetime) -> MissaoLida
     return _ler_especial(missao, marco, agora)
 
 
+def _validar_alcance_da_semana(semana: date, hoje: date) -> None:
+    """Valida limites da semana antes de qualquer aritmetica sobre `semana`."""
+    segunda_atual = segunda_da_semana(hoje)
+    if semana > segunda_atual + timedelta(days=DIAS_DA_SEMANA):
+        raise SemanaDistanteError(
+            f"a semana de {semana} fica alem da seguinte a atual ({segunda_atual})"
+        )
+    if semana + timedelta(days=DIAS_DA_SEMANA - 1) < hoje:
+        raise SemanaEncerradaError(f"a semana de {semana} ja terminou")
+
+
 def criar_plano(
     session: Session,
     *,
@@ -260,13 +317,7 @@ def criar_plano(
         )
     agora = clock()
     hoje = dia_de(agora)
-    segunda_atual = segunda_da_semana(hoje)
-    if semana > segunda_atual + timedelta(days=DIAS_DA_SEMANA):
-        raise SemanaDistanteError(
-            f"a semana de {semana} fica alem da seguinte a atual ({segunda_atual})"
-        )
-    if semana + timedelta(days=DIAS_DA_SEMANA - 1) < hoje:
-        raise SemanaEncerradaError(f"a semana de {semana} ja terminou")
+    _validar_alcance_da_semana(semana, hoje)
 
     plano = WeeklyPlan(user_id=user_id, week_start=semana, created_at=agora)
     session.add(plano)
@@ -312,7 +363,9 @@ def criar_plano(
     return _ler_plano(session, plano, agora)
 
 
-def _ler_plano(session: Session, plano: WeeklyPlan, agora: datetime) -> PlanoLido:
+def _ler_plano_com_sequencia(
+    session: Session, plano: WeeklyPlan, agora: datetime
+) -> tuple[PlanoLido, int, int]:
     hoje = dia_de(agora)
     diarias: dict[date, Mission] = {}
     especiais: list[Mission] = []
@@ -342,20 +395,35 @@ def _ler_plano(session: Session, plano: WeeklyPlan, agora: datetime) -> PlanoLid
         dias.append(DiaLido(dia, lida.availability, lida))
 
     historico = carregar_historico(session, plano.user_id)
-    progresso = sequencia(historico, hoje) % DIAS_POR_MARCO
+    atual = sequencia(historico, hoje)
+    progresso = atual % DIAS_POR_MARCO
     marco = marco_da_semana(historico, plano.week_start)
     if marco is None:
-        return PlanoLido(
+        plano_lido = PlanoLido(
             plano.week_start,
             dias,
             EspecialLida(Availability.BLOQUEADA, progresso, None),
         )
-    lida_especial = _ler_especial(especial, marco, agora)
-    return PlanoLido(
-        plano.week_start,
-        dias,
-        EspecialLida(lida_especial.availability, progresso, lida_especial),
-    )
+    else:
+        lida_especial = _ler_especial(especial, marco, agora)
+        plano_lido = PlanoLido(
+            plano.week_start,
+            dias,
+            EspecialLida(lida_especial.availability, progresso, lida_especial),
+        )
+    return plano_lido, atual, dias_para_o_marco(atual)
+
+
+def _ler_plano(session: Session, plano: WeeklyPlan, agora: datetime) -> PlanoLido:
+    plano_lido, _, _ = _ler_plano_com_sequencia(session, plano, agora)
+    return plano_lido
+
+
+def ler_plano_por_id(session: Session, plan_id: int, *, clock: Clock) -> PlanoLido:
+    """Le um plano existente pelo identificador, para reenvio idempotente."""
+    plano = session.get(WeeklyPlan, plan_id)
+    assert plano is not None
+    return _ler_plano(session, plano, clock())
 
 
 def ler_plano_atual(
@@ -371,6 +439,213 @@ def ler_plano_atual(
     )
     if plano is None:
         return None
+    return _ler_plano(session, plano, agora)
+
+
+def ler_plano_atual_com_sequencia(
+    session: Session, user_id: int, *, clock: Clock
+) -> PlanoAtualLido:
+    """Plano da semana atual com `sequencia` e `dias_para_o_marco` sem query extra."""
+    agora = clock()
+    hoje = dia_de(agora)
+    plano = session.scalar(
+        select(WeeklyPlan).where(
+            WeeklyPlan.user_id == user_id,
+            WeeklyPlan.week_start == segunda_da_semana(hoje),
+        )
+    )
+    if plano is None:
+        atual = sequencia(carregar_historico(session, user_id), hoje)
+        return PlanoAtualLido(
+            plano=None,
+            sequencia=atual,
+            dias_para_o_marco=dias_para_o_marco(atual),
+        )
+    plano_lido, atual, faltam = _ler_plano_com_sequencia(session, plano, agora)
+    return PlanoAtualLido(
+        plano=plano_lido,
+        sequencia=atual,
+        dias_para_o_marco=faltam,
+    )
+
+
+def _disponibilidade_especial_contexto(
+    especial: Mission, marco: date | None, agora: datetime
+) -> Availability:
+    disp = disponibilidade_da_especial(
+        marco, especial.state is MissionState.CONCLUIDA, agora
+    )
+    if marco is None:
+        return disp
+    return com_inicio_a_tempo(
+        disp, fim_da_janela_da_especial(marco), especial.started_at, agora
+    )
+
+
+def _montar_dia_contexto(
+    missao: Mission, criado_em: date, hoje: date, agora: datetime
+) -> DiaContexto:
+    dia = dia_da_diaria(missao)
+    estado = DiaDoPlano(
+        concluida=missao.state is MissionState.CONCLUIDA,
+        plano_criado_em=criado_em,
+    )
+    disp = com_inicio_a_tempo(
+        disponibilidade_da_diaria(dia, estado, hoje),
+        fim_do_dia(dia),
+        missao.started_at,
+        agora,
+    )
+    return DiaContexto(
+        dia=dia,
+        state=missao.state,
+        availability=disp,
+        editable=dia > hoje and missao.state is MissionState.PENDENTE,
+        instructions=missao.instructions,
+        completion_criterion=missao.completion_criterion,
+        difficulty=missao.difficulty,
+        estimated_minutes=missao.estimated_minutes,
+    )
+
+
+def _montar_plano_contexto(
+    plano: WeeklyPlan,
+    missoes: Sequence[Mission],
+    historico: Historico,
+    agora: datetime,
+    hoje: date,
+) -> PlanoContexto:
+    diarias: dict[date, Mission] = {}
+    especiais: list[Mission] = []
+    for missao in missoes:
+        if missao.mission_type is MissionType.DIARIA:
+            diarias[dia_da_diaria(missao)] = missao
+        else:
+            especiais.append(missao)
+    (especial,) = especiais
+    criado_em = dia_de(plano.created_at)
+    dias = tuple(
+        _montar_dia_contexto(diarias[dia], criado_em, hoje, agora)
+        for dia in dias_da_semana(plano.week_start)
+    )
+    marco = marco_da_semana(historico, plano.week_start)
+    return PlanoContexto(
+        semana=plano.week_start,
+        dias=dias,
+        especial=EspecialContexto(
+            state=especial.state,
+            availability=_disponibilidade_especial_contexto(especial, marco, agora),
+            editable=especial.state is MissionState.PENDENTE,
+            instructions=especial.instructions,
+            completion_criterion=especial.completion_criterion,
+            estimated_minutes=especial.estimated_minutes,
+        ),
+    )
+
+
+def ler_planos_para_contexto(
+    session: Session, user_id: int, *, clock: Clock
+) -> tuple[PlanoContexto | None, PlanoContexto | None]:
+    """Le planos da semana atual e da proxima para montar o contexto da Kairya."""
+    agora = clock()
+    hoje = dia_de(agora)
+    segunda_atual = segunda_da_semana(hoje)
+    proxima_segunda = segunda_atual + timedelta(days=DIAS_DA_SEMANA)
+    planos = list(
+        session.scalars(
+            select(WeeklyPlan).where(
+                WeeklyPlan.user_id == user_id,
+                WeeklyPlan.week_start.in_((segunda_atual, proxima_segunda)),
+            )
+        )
+    )
+    if not planos:
+        return (None, None)
+    por_semana = {p.week_start: p for p in planos}
+    missoes_por_plano: dict[int | None, list[Mission]] = defaultdict(list)
+    for missao in session.scalars(
+        select(Mission).where(Mission.plan_id.in_([p.id for p in planos]))
+    ):
+        missoes_por_plano[missao.plan_id].append(missao)
+    historico = carregar_historico(session, user_id)
+    atual = por_semana.get(segunda_atual)
+    proxima = por_semana.get(proxima_segunda)
+    return (
+        None
+        if atual is None
+        else _montar_plano_contexto(
+            atual, missoes_por_plano[atual.id], historico, agora, hoje
+        ),
+        None
+        if proxima is None
+        else _montar_plano_contexto(
+            proxima, missoes_por_plano[proxima.id], historico, agora, hoje
+        ),
+    )
+
+
+def replanejar_plano(
+    session: Session,
+    *,
+    user_id: int,
+    semana: date,
+    diarias: Sequence[NovaDiaria],
+    especial: NovaEspecial,
+    clock: Clock,
+) -> PlanoLido:
+    """Atualiza diarias futuras (`day > hoje` e `pendente`) e especial `pendente`."""
+    if len(diarias) != DIAS_DA_SEMANA:
+        raise ValueError(
+            f"o plano precisa de {DIAS_DA_SEMANA} diarias, recebeu {len(diarias)}"
+        )
+    agora = clock()
+    hoje = dia_de(agora)
+    _validar_alcance_da_semana(semana, hoje)
+
+    plano = session.scalar(
+        select(WeeklyPlan)
+        .where(WeeklyPlan.user_id == user_id, WeeklyPlan.week_start == semana)
+        .with_for_update()
+    )
+    if plano is None:
+        raise PlanoNaoReplanejavelError(
+            f"nao existe plano para a semana de {semana} replanejar"
+        )
+
+    missoes = list(
+        session.scalars(
+            select(Mission)
+            .where(Mission.plan_id == plano.id)
+            .order_by(Mission.id)
+            .with_for_update()
+        )
+    )
+    diarias_por_dia = {
+        semana + timedelta(days=indice): nova for indice, nova in enumerate(diarias)
+    }
+    editadas = 0
+    for missao in missoes:
+        if missao.mission_type is MissionType.DIARIA:
+            dia = dia_da_diaria(missao)
+            if dia > hoje and missao.state is MissionState.PENDENTE:
+                nova = diarias_por_dia[dia]
+                missao.instructions = nova.instructions
+                missao.completion_criterion = nova.completion_criterion
+                missao.difficulty = nova.difficulty
+                missao.estimated_minutes = nova.estimated_minutes
+                editadas += 1
+        elif missao.state is MissionState.PENDENTE:
+            missao.instructions = especial.instructions
+            missao.completion_criterion = especial.completion_criterion
+            missao.estimated_minutes = especial.estimated_minutes
+            editadas += 1
+
+    if editadas == 0:
+        raise PlanoNaoReplanejavelError(
+            f"o plano da semana de {semana} nao possui itens editaveis"
+        )
+
+    session.flush()
     return _ler_plano(session, plano, agora)
 
 

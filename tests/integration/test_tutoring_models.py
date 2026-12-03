@@ -202,7 +202,7 @@ _VIOLACOES: list[tuple[str, Caso]] = [
         ),
     ),
     (
-        "ck_tutor_actions_missao_so_quando_executada",
+        "ck_tutor_actions_alvo_quando_executada",
         lambda s: _acao(
             s,
             _resposta(s, _pergunta(s)),
@@ -211,7 +211,7 @@ _VIOLACOES: list[tuple[str, Caso]] = [
         ),
     ),
     (
-        "ck_tutor_actions_missao_so_quando_executada",
+        "ck_tutor_actions_alvo_quando_executada",
         lambda s: _acao(s, _resposta(s, _pergunta(s)), mission_id=_missao(s).id),
     ),
     (
@@ -334,7 +334,7 @@ def test_o_modelo_descreve_os_mesmos_checks_que_a_migracao(
     """O mesmo espelho de `test_missions_models.py`: o PostgreSQL descreve a
     tabela do modelo e a da migracao, e as duas descricoes tem de bater."""
     metadados = MetaData()
-    for alvo in ("users", "missions", "tutor_messages"):
+    for alvo in ("users", "missions", "weekly_plans", "tutor_messages"):
         TutorMessage.metadata.tables[alvo].to_metadata(metadados)
     espelho = TutorMessage.metadata.tables[tabela].to_metadata(
         metadados, name=f"espelho_{tabela}"

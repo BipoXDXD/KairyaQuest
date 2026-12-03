@@ -21,6 +21,7 @@ from focusquest.modules.missions.cycle_service import (
     CicloLido,
     DiaLido,
     EspecialLida,
+    PlanoAtualLido,
     PlanoLido,
 )
 from focusquest.modules.missions.schemas import (
@@ -135,9 +136,21 @@ class PlanRead(BaseModel):
 
 
 class CurrentPlanRead(BaseModel):
-    """ "Sem plano" e estado, nao erro: `{"plan": null}` com 200."""
+    """ "Sem plano" e estado, nao erro:
+    `{"plan": null, "streak": ..., "days_to_milestone": ...}` com 200.
+    """
 
     plan: PlanRead | None
+    streak: int
+    days_to_milestone: int
+
+    @classmethod
+    def da_leitura(cls, lido: PlanoAtualLido) -> CurrentPlanRead:
+        return cls(
+            plan=None if lido.plano is None else PlanRead.da_leitura(lido.plano),
+            streak=lido.sequencia,
+            days_to_milestone=lido.dias_para_o_marco,
+        )
 
 
 class CycleRead(BaseModel):

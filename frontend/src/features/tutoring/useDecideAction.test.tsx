@@ -315,6 +315,9 @@ describe('useDecideAction', () => {
 
   it.each([
     [409, 'reagendamento_invalido'],
+    [409, 'semana_encerrada'],
+    [409, 'semana_distante'],
+    [409, 'plano_nao_replanejavel'],
     [422, 'proposta_invalida'],
   ])('D10 %i %s marca a acao como falhou com esse code, e solta a chave', async (status, code) => {
     const fetchMock = routeFetch({ [CONFIRM]: withCode(status, code) })

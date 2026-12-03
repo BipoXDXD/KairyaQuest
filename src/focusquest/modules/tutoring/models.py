@@ -120,6 +120,10 @@ class TutorAction(Base):
     mission_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("missions.id"), default=None
     )
+    # Sem `ondelete`: o plano criado por uma acao executada nao pode sumir por baixo.
+    plan_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("weekly_plans.id"), default=None
+    )
     operation_id: Mapped[str | None] = mapped_column(Text, default=None)
     error_code: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -135,8 +139,15 @@ class TutorAction(Base):
             f"state IN ({_lista_sql(EstadoDaAcao)})", name="ck_tutor_actions_state"
         ),
         CheckConstraint(
-            "(state = 'executada') = (mission_id IS NOT NULL)",
-            name="ck_tutor_actions_missao_so_quando_executada",
+            "CASE state "
+            "WHEN 'executada' THEN "
+            "CASE kind "
+            "WHEN 'propose_plan' THEN plan_id IS NOT NULL AND mission_id IS NULL "
+            "ELSE mission_id IS NOT NULL AND plan_id IS NULL "
+            "END "
+            "ELSE mission_id IS NULL AND plan_id IS NULL "
+            "END",
+            name="ck_tutor_actions_alvo_quando_executada",
         ),
         CheckConstraint(
             "(state = 'proposta') = (decided_at IS NULL)",
@@ -144,4 +155,5 @@ class TutorAction(Base):
         ),
         UniqueConstraint("operation_id", name="uq_tutor_actions_operation_id"),
         Index("ix_tutor_actions_message_id", "message_id"),
+        Index("ix_tutor_actions_plan_id", "plan_id"),
     )

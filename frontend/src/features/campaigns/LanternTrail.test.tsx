@@ -1,11 +1,12 @@
+import { createRef } from 'react'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeAudio, memoryStorage, type FakeAudio } from '../../test/audioDoubles'
-import { routeFetch } from '../../test/fetchRoutes'
+import { requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { flushPendingEffects } from '../../test/flushEffects'
 import { HTTP_FAILURE_TEXT, renderWithI18n } from '../../test/i18n'
 import type { Availability, Mission } from '../../shared/types/mission'
-import { LanternTrail } from './LanternTrail'
+import { LanternTrail, type LanternTrailHandle } from './index'
 import { LANTERN_REVEAL_KEY } from './lanternReveal'
 import type { Plan, PlanDay, PlanSpecial } from './types'
 
@@ -89,8 +90,12 @@ function plano(
   return { week_start: '2026-09-21', days: semana(disponibilidades, reveladosAte), special }
 }
 
+function currentPlanJson(plan: Plan | null, streak = 0, daysToMilestone = 7): Response {
+  return Response.json({ plan, streak, days_to_milestone: daysToMilestone })
+}
+
 function servir(plan: Plan | null) {
-  return routeFetch({ 'GET /api/plans/current': () => Response.json({ plan }) })
+  return routeFetch({ 'GET /api/plans/current': () => currentPlanJson(plan) })
 }
 
 async function diasDaTrilha(): Promise<HTMLElement[]> {
@@ -133,7 +138,7 @@ describe('LanternTrail', () => {
   it('no erro, avisa com a mensagem e o Tentar novamente busca de novo', async () => {
     const fetchMock = routeFetch({
       'GET /api/plans/current': (_init, call) =>
-        call === 1 ? new Response(null, { status: 503 }) : Response.json({ plan: plano() }),
+        call === 1 ? new Response(null, { status: 503 }) : currentPlanJson(plano()),
     })
     renderWithI18n(<LanternTrail />)
 
@@ -155,7 +160,7 @@ describe('LanternTrail', () => {
             resolverInicial = resolve
           })
         if (call === 2) return new Response(null, { status: 503 })
-        return Response.json({ plan: plano() })
+        return currentPlanJson(plano())
       },
     })
     renderWithI18n(<LanternTrail />)
@@ -468,9 +473,9 @@ describe('LanternTrail', () => {
   it('a aba que volta a ficar visivel atualiza em silencio; se o GET falhar, a trilha fica com o aviso trail-stale', async () => {
     const fetchMock = routeFetch({
       'GET /api/plans/current': (_init, call) => {
-        if (call === 1) return Response.json({ plan: plano() })
+        if (call === 1) return currentPlanJson(plano())
         if (call === 2) return new Response(null, { status: 500 })
-        return Response.json({ plan: plano() })
+        return currentPlanJson(plano())
       },
     })
     renderWithI18n(<LanternTrail />)
@@ -503,6 +508,62 @@ describe('LanternTrail', () => {
     await diasDaTrilha()
     const regiao = screen.getByTestId('campaign-trail')
     expect(regiao.innerHTML).not.toMatch(/animate-|transition|duration-/)
+  })
+
+  it.each([
+    [0, 7, 'Sequência: 0 dias seguidos', 'Próximo marco: faltam 7 dias'],
+    [1, 1, 'Sequência: 1 dia seguido', 'Próximo marco: falta 1 dia'],
+    [7, 0, 'Sequência: 7 dias seguidos', 'Próximo marco: marco alcançado'],
+  ])(
+    'sem plano, exibe resumo de sequencia=%i e marco=%i sem chamar /api/cycle',
+    async (streak, daysToMilestone, expectedStreak, expectedMilestone) => {
+      const fetchMock = routeFetch({
+        'GET /api/plans/current': () => currentPlanJson(null, streak, daysToMilestone),
+      })
+
+      renderWithI18n(<LanternTrail />)
+
+      expect(await screen.findByTestId('trail-no-plan')).toBeInTheDocument()
+      expect(screen.getByTestId('trail-streak')).toHaveTextContent(expectedStreak)
+      expect(screen.getByTestId('trail-milestone')).toHaveTextContent(expectedMilestone)
+      expect(requestsTo(fetchMock, 'GET /api/cycle')).toHaveLength(0)
+    },
+  )
+
+  it('com plano carregado, exibe resumo de sequencia e marco no topo sem chamar /api/cycle', async () => {
+    const fetchMock = routeFetch({
+      'GET /api/plans/current': () => currentPlanJson(plano(), 3, 4),
+    })
+
+    renderWithI18n(<LanternTrail />)
+
+    expect(await screen.findByTestId('trail-week')).toBeInTheDocument()
+    expect(screen.getByTestId('trail-streak')).toHaveTextContent('Sequência: 3 dias seguidos')
+    expect(screen.getByTestId('trail-milestone')).toHaveTextContent('Próximo marco: faltam 4 dias')
+    expect(requestsTo(fetchMock, 'GET /api/cycle')).toHaveLength(0)
+  })
+
+  it('expoe LanternTrailHandle.refresh() para atualizar sem mostrar skeleton', async () => {
+    let sequencia = 1
+    const fetchMock = routeFetch({
+      'GET /api/plans/current': () => currentPlanJson(plano(), sequencia, 7 - sequencia),
+    })
+    const ref = createRef<LanternTrailHandle>()
+
+    renderWithI18n(<LanternTrail ref={ref} />)
+    expect(await screen.findByTestId('trail-streak')).toHaveTextContent('Sequência: 1 dia seguido')
+
+    sequencia = 2
+    act(() => {
+      ref.current?.refresh()
+    })
+
+    expect(screen.queryByTestId('trail-loading')).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByTestId('trail-streak')).toHaveTextContent('Sequência: 2 dias seguidos')
+    })
+    expect(screen.getByTestId('trail-milestone')).toHaveTextContent('Próximo marco: faltam 5 dias')
+    expect(requestsTo(fetchMock, 'GET /api/plans/current')).toHaveLength(2)
   })
 })
 
@@ -537,11 +598,13 @@ describe('LanternTrail em ingles', () => {
   })
 
   it('sem plano: o texto do estado proprio', async () => {
-    servir(null)
+    routeFetch({ 'GET /api/plans/current': () => currentPlanJson(null, 2, 5) })
     renderWithI18n(<LanternTrail />, { locale: 'en' })
     expect(await screen.findByTestId('trail-no-plan')).toHaveTextContent(
       "No plan this week. A day without a plan doesn't break your streak",
     )
+    expect(screen.getByTestId('trail-streak')).toHaveTextContent('Streak: 2 days in a row')
+    expect(screen.getByTestId('trail-milestone')).toHaveTextContent('Next milestone: 5 days left')
   })
 
   it('a semana, os dias, o hoje, os estados e o resumo em ingles', async () => {
@@ -606,7 +669,7 @@ describe('LanternTrail em ingles', () => {
   it('o botao e o aviso de trilha desatualizada em ingles', async () => {
     routeFetch({
       'GET /api/plans/current': (_init, call) =>
-        call === 1 ? Response.json({ plan: plano() }) : new Response(null, { status: 500 }),
+        call === 1 ? currentPlanJson(plano()) : new Response(null, { status: 500 }),
     })
     renderWithI18n(<LanternTrail onOpenHeadquarters={() => undefined} />, { locale: 'en' })
     await diasDaTrilha()

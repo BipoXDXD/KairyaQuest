@@ -17,8 +17,20 @@ import type { CurrentPlan, Plan } from './types'
 export type CurrentPlanState =
   | { status: 'loading' }
   | { status: 'error'; failure: LoadFailure }
-  | { status: 'no-plan' }
-  | { status: 'loaded'; plan: Plan; refreshFailed: boolean }
+  | { status: 'no-plan'; streak: number; days_to_milestone: number }
+  | {
+      status: 'loaded'
+      plan: Plan
+      streak: number
+      days_to_milestone: number
+      refreshFailed: boolean
+    }
+
+function currentPlanStateFrom({ plan, streak, days_to_milestone }: CurrentPlan): CurrentPlanState {
+  return plan === null
+    ? { status: 'no-plan', streak, days_to_milestone }
+    : { status: 'loaded', plan, streak, days_to_milestone, refreshFailed: false }
+}
 
 export interface UseCurrentPlanResult {
   state: CurrentPlanState
@@ -66,13 +78,11 @@ export function useCurrentPlan(): UseCurrentPlanResult {
     const id = (requestId.current += 1)
     const controller = new AbortController()
     requestJson<CurrentPlan>('/plans/current', controller.signal)
-      .then(({ plan }) => {
+      .then((dados) => {
         if (requestId.current !== id) {
           return
         }
-        setState(
-          plan === null ? { status: 'no-plan' } : { status: 'loaded', plan, refreshFailed: false },
-        )
+        setState(currentPlanStateFrom(dados))
       })
       .catch((error: unknown) => {
         // Um pedido que NOS cancelamos (StrictMode, troca de tela) nao e falha
@@ -91,13 +101,11 @@ export function useCurrentPlan(): UseCurrentPlanResult {
   const refresh = useCallback(() => {
     const id = (requestId.current += 1)
     requestJson<CurrentPlan>('/plans/current')
-      .then(({ plan }) => {
+      .then((dados) => {
         if (requestId.current !== id) {
           return
         }
-        setState(
-          plan === null ? { status: 'no-plan' } : { status: 'loaded', plan, refreshFailed: false },
-        )
+        setState(currentPlanStateFrom(dados))
       })
       .catch((error: unknown) => {
         if (requestId.current !== id) {

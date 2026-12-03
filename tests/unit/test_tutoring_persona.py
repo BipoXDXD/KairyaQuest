@@ -212,4 +212,28 @@ def test_cada_ferramenta_fica_na_sua_secao_pelo_valor_do_dominio(
     arquivos acompanham o valor do dominio, cada um na secao da sua regra."""
     secao = secoes(persona_do_idioma(idioma))
     assert TipoDeAcao.CRIAR_MISSAO.value in secao["4"]
+    assert TipoDeAcao.PROPOR_PLANO.value in secao["4"]
     assert TipoDeAcao.REAGENDAR_MISSAO.value in secao["5"]
+
+
+@pytest.mark.parametrize("idioma", list(Idioma))
+def test_os_cinco_pedidos_rapidos_estao_cobertos_na_persona(idioma: Idioma) -> None:
+    texto = persona_do_idioma(idioma).lower()
+    if idioma is Idioma.PT_BR:
+        termos = (
+            "não entendi",
+            "quero uma pista",
+            "divida esta missão",
+            "estou sem tempo",
+            "replaneje minha semana",
+        )
+    else:
+        termos = (
+            "didn't understand",
+            "want a hint",
+            "split this mission",
+            "short on time",
+            "replan my week",
+        )
+    for termo in termos:
+        assert termo in texto

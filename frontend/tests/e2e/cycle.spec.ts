@@ -386,8 +386,7 @@ test.describe('celular', () => {
     await expect(nav).toBeVisible()
     await expect.poll(async () => semRolagemHorizontal(page)).toBe(true)
 
-    // "Falar com a Kairya" so existe no Quartel-General (Campanhas nao tem
-    // painel da Kairya), e e ai que o pouso da pagina comeca.
+    // "Falar com a Kairya" segue visivel tanto no QG quanto em Campanhas.
     const kairya = page.getByTestId('tutor-sheet-open')
     await expect(kairya).toBeVisible()
     const caixaKairya = await kairya.boundingBox()
@@ -403,14 +402,19 @@ test.describe('celular', () => {
     await afirmarAlvosDoSeletorDeIdioma(page)
 
     // A mesma checagem na area de Campanhas: sem rolagem horizontal la
-    // tambem, e a navegacao continua visivel no topo.
+    // tambem, navegacao e "Falar com a Kairya" visiveis sem cobrir os dias da trilha.
     await page.getByTestId('nav-campaigns').click()
     await expect(page.getByTestId('campaigns')).toBeVisible()
     await expect(nav).toBeVisible()
+    await expect(kairya).toBeVisible()
     // A trilha precisa ter CARREGADO antes da medida: com "Consultando a
     // trilha..." na tela, a medida seria da pagina quase vazia, e uma trilha
     // que estourasse a largura passaria.
     await expect(page.getByTestId('trail-day')).toHaveCount(7)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const boxKairyaCampanhas = await kairya.boundingBox()
+    const caixaEspecial = await page.getByTestId('trail-special').boundingBox()
+    expect(caixasSeSobrepoem(boxKairyaCampanhas, caixaEspecial)).toBe(false)
     await expect.poll(async () => semRolagemHorizontal(page)).toBe(true)
   })
 })

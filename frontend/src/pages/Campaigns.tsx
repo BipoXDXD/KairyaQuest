@@ -1,4 +1,5 @@
-import { LanternTrail } from '../features/campaigns'
+import type { Ref } from 'react'
+import { LanternTrail, type LanternTrailHandle } from '../features/campaigns'
 import { useT } from '../shared/i18n/useT'
 import { AreaHero } from './AreaHero'
 import { CAMPAIGNS_HEADING_ID } from './headings'
@@ -13,27 +14,26 @@ import { CAMPAIGNS_HEADING_ID } from './headings'
  * `onOpenHeadquarters` e opcional e so atravessa: quem decide a navegacao e o
  * `App`, nao esta pagina; Campanhas repassa o callback, e a trilha decide
  * mostrar o botao "Ir ao Quartel-General" so quando ele existe e ha lanterna
- * pronta. Por isso Campanhas recebe uma prop, e a fronteira da pagina (so
- * compoe o `main`, o titulo e a trilha) continua a mesma.
+ * pronta. `ref` encaminha `LanternTrailHandle` para sincronizacao apos acoes
+ * confirmadas da Kairya.
  */
 export function Campaigns({
+  ref,
   onOpenHeadquarters,
 }: {
+  ref?: Ref<LanternTrailHandle>
   onOpenHeadquarters?: () => void
 } = {}) {
   const t = useT()
   return (
-    <main
-      data-testid="campaigns"
-      className="area-main campaigns-main mx-auto w-full min-w-0 px-4 py-8 lg:px-6 xl:p-8"
-    >
+    <section data-testid="campaigns" className="campaigns-main">
       <AreaHero
         scene="campaigns"
         headingId={CAMPAIGNS_HEADING_ID}
         title={t('campaigns.page.title')}
         note={t('campaigns.page.subtitle')}
       />
-      <LanternTrail onOpenHeadquarters={onOpenHeadquarters} />
-    </main>
+      <LanternTrail ref={ref} onOpenHeadquarters={onOpenHeadquarters} />
+    </section>
   )
 }

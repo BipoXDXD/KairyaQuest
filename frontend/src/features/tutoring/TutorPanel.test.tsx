@@ -1318,6 +1318,11 @@ describe('TutorPanel: a proposta de missao', () => {
     type('Mensagem')
     sendButton().tabIndex = -1
     link.tabIndex = -1
+    for (const shortcut of within(dialog)
+      .getByTestId('tutor-shortcuts')
+      .querySelectorAll('button')) {
+      shortcut.tabIndex = -1
+    }
     close.focus()
     fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
     expect(history).toHaveFocus()
@@ -1443,6 +1448,32 @@ describe('TutorPanel: a proposta sem texto da Kairya', () => {
     error_code: null,
   }
 
+  const planProposal: ActionRead = {
+    id: 7,
+    kind: 'propose_plan',
+    state: 'proposta',
+    payload: {
+      week_start: '2026-09-21',
+      days: Array.from({ length: 7 }, (_, i) => ({
+        instructions: `Treino ${String(i + 1)}`,
+        completion_criterion: 'Feito',
+        difficulty: 2,
+        estimated_minutes: 30,
+      })),
+      bonus: {
+        instructions: 'Simulado',
+        completion_criterion: 'Corrigido',
+        estimated_minutes: 45,
+      },
+      mode: 'create',
+      preserved_days: [],
+      special_preserved: false,
+    },
+    mission_id: null,
+    plan_id: null,
+    error_code: null,
+  }
+
   /** A resposta da Kairya que so chamou a ferramenta: texto `content`, uma acao. */
   const historyOf = (content: string, action: unknown) => () =>
     Response.json([
@@ -1473,6 +1504,13 @@ describe('TutorPanel: a proposta sem texto da Kairya', () => {
       reschedule,
       "I've left a new deadline proposal for you to review.",
     ],
+    [
+      'pt-BR',
+      'propose_plan',
+      planProposal,
+      'Deixei uma proposta de plano semanal para você revisar.',
+    ],
+    ['en', 'propose_plan', planProposal, "I've left a weekly plan proposal for you to review."],
   ] as const)(
     'S1 texto vazio com proposta (%s, %s): a bolha diz a frase padrao e o cartao continua',
     async (locale, _kind, action, line) => {
@@ -1485,12 +1523,18 @@ describe('TutorPanel: a proposta sem texto da Kairya', () => {
           locale,
           action.kind === 'create_mission'
             ? 'tutoring.proposal.line.create'
-            : 'tutoring.proposal.line.reschedule',
+            : action.kind === 'reschedule_mission'
+              ? 'tutoring.proposal.line.reschedule'
+              : 'tutoring.proposal.line.plan',
         ),
       )
       expect(
         within(bubble).getByTestId(
-          action.kind === 'create_mission' ? 'tutor-proposal' : 'tutor-reschedule-proposal',
+          action.kind === 'create_mission'
+            ? 'tutor-proposal'
+            : action.kind === 'reschedule_mission'
+              ? 'tutor-reschedule-proposal'
+              : 'tutor-plan-proposal',
         ),
       ).toBeInTheDocument()
     },
@@ -2204,5 +2248,150 @@ describe('TutorPanel: a expressao da Kairya durante o chat', () => {
     expect(await screen.findByTestId('tutor-unavailable')).toBeInTheDocument()
     expectFace('neutral')
     expect(screen.queryByText(OFFLINE_LINE)).not.toBeInTheDocument()
+  })
+
+  it('confirmar propose_plan fala weekPlanCreated, chama onActionConfirmed e navega para Campanhas', async () => {
+    const planProposal: ActionRead = {
+      id: 77,
+      kind: 'propose_plan',
+      state: 'proposta',
+      payload: {
+        week_start: '2026-09-21',
+        days: Array.from({ length: 7 }, (_, i) => ({
+          instructions: `Treino ${String(i + 1)}`,
+          completion_criterion: 'Feito',
+          difficulty: 2,
+          estimated_minutes: 30,
+        })),
+        bonus: {
+          instructions: 'Simulado',
+          completion_criterion: 'Corrigido',
+          estimated_minutes: 45,
+        },
+        mode: 'create',
+        preserved_days: [],
+        special_preserved: false,
+      },
+      mission_id: null,
+      plan_id: null,
+      error_code: null,
+    }
+    const onActionConfirmed = vi.fn()
+    const onGoToCampaigns = vi.fn()
+    stubViewport('desktop')
+    routeFetch({
+      [STATUS]: () => Response.json({ available: true }),
+      [HISTORY]: () =>
+        Response.json([
+          question(1, 'Replaneja minha semana', 'c1'),
+          { ...answer(2, 1, 'Aqui vai.'), actions: [planProposal] },
+        ]),
+      'POST /api/tutoring/actions/77/confirm': () =>
+        Response.json({
+          action: { ...planProposal, state: 'executada', plan_id: 9 },
+          mission: null,
+          plan: { week_start: '2026-09-21' },
+        }),
+    })
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <TutorPanel
+          boardHref={BOARD_HREF}
+          campaignsHref="#campaigns"
+          onActionConfirmed={onActionConfirmed}
+          onGoToCampaigns={onGoToCampaigns}
+        />
+      </>,
+    )
+
+    const card = await screen.findByTestId('tutor-plan-proposal')
+    fireEvent.click(within(card).getByTestId('proposal-confirm'))
+    expect(await screen.findByText('Plano feito. Agora é um dia de cada vez.')).toBeInTheDocument()
+    expect(onActionConfirmed).toHaveBeenCalledWith('propose_plan')
+
+    fireEvent.click(screen.getByTestId('proposal-campaigns-link'))
+    expect(onGoToCampaigns).toHaveBeenCalledTimes(1)
+  })
+
+  it('desktop e mobile: onGoToBoard e onGoToCampaigns fecham a folha no mobile e navegam no desktop', async () => {
+    const proposal: ActionRead = {
+      id: 5,
+      kind: 'create_mission',
+      state: 'executada',
+      payload: {
+        instructions: 'Estudar grafos',
+        completion_criterion: 'Resumo',
+        difficulty: 2,
+        estimated_minutes: 30,
+        deadline: '2027-02-15T21:00:00-03:00',
+      },
+      mission_id: 40,
+      error_code: null,
+    }
+    const planExecuted: ActionRead = {
+      id: 8,
+      kind: 'propose_plan',
+      state: 'executada',
+      payload: {
+        week_start: '2026-09-21',
+        days: Array.from({ length: 7 }, (_, i) => ({
+          instructions: `Treino ${String(i + 1)}`,
+          completion_criterion: 'Feito',
+          difficulty: 2,
+          estimated_minutes: 30,
+        })),
+        bonus: {
+          instructions: 'Simulado',
+          completion_criterion: 'Corrigido',
+          estimated_minutes: 45,
+        },
+        mode: 'create',
+        preserved_days: [],
+        special_preserved: false,
+      },
+      mission_id: null,
+      plan_id: 10,
+      error_code: null,
+    }
+    const onGoToBoard = vi.fn()
+    const onGoToCampaigns = vi.fn()
+    routeFetch({
+      [STATUS]: () => Response.json({ available: true }),
+      [HISTORY]: () =>
+        Response.json([
+          question(1, 'Oi', 'c1'),
+          { ...answer(2, 1, 'Ok'), actions: [proposal, planExecuted] },
+        ]),
+    })
+
+    // Desktop sem callbacks usa href direto, com callbacks navega via callback
+    stubViewport('desktop')
+    const plain = renderWithI18n(<TutorPanel boardHref={BOARD_HREF} />)
+    expect(await screen.findByTestId('proposal-campaigns-link')).toHaveAttribute(
+      'href',
+      '#campaigns',
+    )
+    plain.unmount()
+
+    const { unmount } = renderWithI18n(
+      <TutorPanel
+        boardHref={BOARD_HREF}
+        onGoToBoard={onGoToBoard}
+        onGoToCampaigns={onGoToCampaigns}
+      />,
+    )
+    fireEvent.click(await screen.findByTestId('proposal-board-link'))
+    expect(onGoToBoard).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByTestId('proposal-campaigns-link'))
+    expect(onGoToCampaigns).toHaveBeenCalledTimes(1)
+    unmount()
+
+    // Mobile sem onGoToCampaigns: fecha a folha ao clicar no link de Campanhas
+    stubViewport('mobile')
+    renderWithI18n(<TutorPanel boardHref={BOARD_HREF} />)
+    fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+    fireEvent.click(await screen.findByTestId('proposal-campaigns-link'))
+    expect(screen.queryByTestId('tutor-sheet')).toBeNull()
   })
 })

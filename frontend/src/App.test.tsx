@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import type { Cycle } from './features/missions'
 import type { Progress } from './features/progression'
+import type { ActionRead, MessageRead } from './features/tutoring'
+import { CAMPAIGNS_HEADING_ID, HEADQUARTERS_HEADING_ID } from './pages/headings'
 import type { Mission } from './shared/types/mission'
 import { controlledStream, sseFrame } from './test/sse'
-import { requestsTo, routeFetch } from './test/fetchRoutes'
+import { requestsTo, routeFetch, type Route } from './test/fetchRoutes'
 import { fakeAudio, memoryStorage, type FakeAudio } from './test/audioDoubles'
 import { flushPendingEffects } from './test/flushEffects'
 import { renderWithI18n } from './test/i18n'
@@ -34,7 +36,7 @@ function stubPage(plan: unknown = null) {
     'GET /api/missions': () => Response.json([]),
     'GET /api/tutoring/status': () => Response.json({ available: true }),
     'GET /api/tutoring/messages': () => Response.json([]),
-    'GET /api/plans/current': () => Response.json({ plan }),
+    'GET /api/plans/current': () => Response.json({ plan, streak: 0, days_to_milestone: 7 }),
     'GET /api/progress': () =>
       Response.json({
         xp_total: 20,
@@ -356,6 +358,8 @@ const oldPlan = {
     })),
     special: { availability: 'bloqueada', progress: 3, mission: null },
   },
+  streak: 3,
+  days_to_milestone: 4,
 }
 const progressAt = (xp: number): Progress => ({
   xp_total: xp,
@@ -522,5 +526,300 @@ describe('App: retorno ao Quartel-General', () => {
     expect(screen.getByTestId('tutor-live')).toHaveTextContent('Kairya terminou de responder.')
     expect(requestsTo(fetchMock, 'GET /api/tutoring/messages')).toHaveLength(1)
     expect(screen.getByText('Diária de 2026-10-05')).toBeVisible()
+  })
+})
+
+describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const createProposal: ActionRead = {
+    id: 5,
+    kind: 'create_mission',
+    state: 'proposta',
+    payload: {
+      instructions: 'Estudar grafos por 40 minutos',
+      completion_criterion: 'Resumo de uma pagina',
+      difficulty: 2,
+      estimated_minutes: 40,
+      deadline: '2027-02-15T21:00:00-03:00',
+    },
+    mission_id: null,
+    error_code: null,
+  }
+
+  const planProposal: ActionRead = {
+    id: 77,
+    kind: 'propose_plan',
+    state: 'proposta',
+    payload: {
+      week_start: '2026-09-21',
+      days: Array.from({ length: 7 }, (_, i) => ({
+        instructions: `Treino dia ${String(i + 1)}`,
+        completion_criterion: 'Feito',
+        difficulty: 2,
+        estimated_minutes: 30,
+      })),
+      bonus: {
+        instructions: 'Simulado final',
+        completion_criterion: 'Corrigido',
+        estimated_minutes: 45,
+      },
+      mode: 'create',
+      preserved_days: [],
+      special_preserved: false,
+    },
+    mission_id: null,
+    plan_id: null,
+    error_code: null,
+  }
+
+  const tutorHistory = (actions: ActionRead[]): MessageRead[] => [
+    {
+      id: 1,
+      role: 'user',
+      content: 'Me ajuda',
+      status: 'completa',
+      client_message_id: 'c1',
+      reply_to_id: null,
+      error_code: null,
+      fallback_model: null,
+      created_at: '2026-09-22T12:00:00Z',
+      actions: [],
+    },
+    {
+      id: 2,
+      role: 'tutor',
+      content: 'Aqui está minha proposta.',
+      status: 'completa',
+      client_message_id: null,
+      reply_to_id: 1,
+      error_code: null,
+      fallback_model: null,
+      created_at: '2026-09-22T12:00:01Z',
+      actions,
+    },
+  ]
+
+  const pendente: Mission = {
+    id: 7,
+    instructions: 'Ler o capitulo 3 de algoritmos',
+    completion_criterion: 'Resumo de uma pagina entregue',
+    difficulty: 3,
+    estimated_minutes: 45,
+    mission_type: 'avulsa',
+    day: null,
+    deadline: '2026-09-20T13:00:00Z',
+    state: 'pendente',
+    availability: 'disponivel',
+    started_at: null,
+    completed_at: null,
+    xp: 100,
+    actual_duration_minutes: null,
+    verification: null,
+    evidence: null,
+    evaluation: null,
+    reschedules: [],
+  }
+
+  it('mantém main, tutor-panel, bolha e anúncio únicos e visíveis entre QG e Campanhas', async () => {
+    stubPage()
+    renderWithI18n(<App />)
+    await settleHeadquarters()
+
+    expect(screen.getAllByRole('main')).toHaveLength(1)
+    expect(screen.getAllByTestId('tutor-panel')).toHaveLength(1)
+    expect(screen.getAllByTestId('kairya-bubble-anchor')).toHaveLength(1)
+    expect(screen.getAllByTestId('kairya-announcement')).toHaveLength(1)
+    expect(screen.getByTestId('tutor-panel')).toBeVisible()
+
+    fireEvent.change(screen.getByTestId('tutor-input'), {
+      target: { value: 'Rascunho em Campanhas' },
+    })
+    fireEvent.click(screen.getByTestId('nav-campaigns'))
+    await screen.findByTestId('trail-no-plan')
+
+    expect(screen.getAllByRole('main')).toHaveLength(1)
+    expect(screen.getAllByTestId('tutor-panel')).toHaveLength(1)
+    expect(screen.getAllByTestId('kairya-bubble-anchor')).toHaveLength(1)
+    expect(screen.getAllByTestId('kairya-announcement')).toHaveLength(1)
+    expect(screen.getByTestId('tutor-panel')).toBeVisible()
+    expect(screen.getByTestId('tutor-input')).toHaveValue('Rascunho em Campanhas')
+    expect(screen.getByTestId('tutor-input')).toBeEnabled()
+  })
+
+  it('Q1 confirmar uma proposta da Kairya recarrega o quadro', async () => {
+    stubViewport('desktop')
+    const confirmed: Route = () =>
+      Response.json({
+        action: { ...createProposal, state: 'executada', mission_id: 40 },
+        mission: { id: 40, instructions: createProposal.payload.instructions },
+      })
+    const fetchMock = routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () => Response.json(progressAt(20)),
+      'GET /api/tutoring/status': () => Response.json({ available: true }),
+      'GET /api/tutoring/messages': () => Response.json(tutorHistory([createProposal])),
+      'POST /api/tutoring/actions/5/confirm': confirmed,
+    })
+
+    renderWithI18n(<App />)
+    await screen.findByTestId('missions-empty')
+
+    fireEvent.click(await screen.findByTestId('proposal-confirm'))
+
+    await screen.findByTestId('proposal-created')
+    await waitFor(() => {
+      expect(requestsTo(fetchMock, 'GET /api/missions')).toHaveLength(2)
+    })
+    expect(requestsTo(fetchMock, 'GET /api/plans/current')).toHaveLength(0)
+  })
+
+  it('Q2 com uma conclusão em voo, a recarga pedida pela Kairya espera', async () => {
+    stubViewport('desktop')
+    let resolver!: (response: Response) => void
+    const post = new Promise<Response>((resolve) => {
+      resolver = resolve
+    })
+    const fetchMock = routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () => Response.json([pendente]),
+      'GET /api/progress': () => Response.json(progressAt(20)),
+      'GET /api/tutoring/status': () => Response.json({ available: true }),
+      'GET /api/tutoring/messages': () => Response.json(tutorHistory([createProposal])),
+      'POST /api/tutoring/actions/5/confirm': () =>
+        Response.json({
+          action: { ...createProposal, state: 'executada', mission_id: 40 },
+          mission: { id: 40, instructions: createProposal.payload.instructions },
+        }),
+      'POST /api/missions/7/complete': () => post,
+    })
+
+    renderWithI18n(<App />)
+    fireEvent.click(await screen.findByTestId('mission-complete'))
+    fireEvent.click(await screen.findByTestId('proposal-confirm'))
+
+    await screen.findByTestId('proposal-created')
+    expect(requestsTo(fetchMock, 'GET /api/missions')).toHaveLength(1)
+    expect(screen.getByTestId('missions-reload-status')).toHaveTextContent(
+      'Aguardando o pedido em andamento para atualizar o quadro.',
+    )
+
+    await act(async () => {
+      resolver(Response.json({ ...pendente, state: 'concluida', verification: 'autodeclarada' }))
+      await post
+    })
+
+    await waitFor(() => {
+      expect(requestsTo(fetchMock, 'GET /api/missions')).toHaveLength(2)
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('missions-reload-status')).toBeEmptyDOMElement()
+    })
+  })
+
+  it('confirmar propose_plan no QG atualiza ciclo/quadro/progresso, fala weekPlanCreated e link leva a Campanhas com foco', async () => {
+    stubViewport('desktop')
+    let hasPlan = false
+    const fetchMock = routeFetch({
+      'GET /api/cycle': () => Response.json(hasPlan ? newCycle : { ...newCycle, mission: null }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () => Response.json(progressAt(20)),
+      'GET /api/tutoring/status': () => Response.json({ available: true }),
+      'GET /api/tutoring/messages': () => Response.json(tutorHistory([planProposal])),
+      'GET /api/plans/current': () => Response.json(oldPlan),
+      'POST /api/tutoring/actions/77/confirm': () => {
+        hasPlan = true
+        return Response.json({
+          action: { ...planProposal, state: 'executada', plan_id: 9 },
+          mission: null,
+          plan: { week_start: '2026-09-21' },
+        })
+      },
+    })
+
+    renderWithI18n(<App />)
+    await screen.findByTestId('cycle-no-plan')
+
+    fireEvent.click(await screen.findByTestId('proposal-confirm'))
+
+    expect(await screen.findByText('Diária de 2026-10-05')).toBeVisible()
+    expect(await screen.findByRole('figure', { name: 'Kairya' })).toHaveTextContent(
+      'Plano feito. Agora é um dia de cada vez.',
+    )
+    expect(requestsTo(fetchMock, 'GET /api/missions')).toHaveLength(2)
+    expect(requestsTo(fetchMock, 'GET /api/progress')).toHaveLength(2)
+
+    fireEvent.click(screen.getByTestId('proposal-campaigns-link'))
+    expect(screen.getByRole('heading', { level: 1, name: 'Campanhas — planos de estudo' })).toBe(
+      document.getElementById(CAMPAIGNS_HEADING_ID),
+    )
+    expect(document.getElementById(CAMPAIGNS_HEADING_ID)).toHaveFocus()
+    await screen.findAllByTestId('trail-day')
+  })
+
+  it('confirmar propose_plan em Campanhas atualiza a trilha e confirmar create_mission leva ao QG', async () => {
+    stubViewport('desktop')
+    let planCreated = false
+    const fetchMock = routeFetch({
+      'GET /api/cycle': () => Response.json({ ...newCycle, mission: null }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () => Response.json(progressAt(20)),
+      'GET /api/tutoring/status': () => Response.json({ available: true }),
+      'GET /api/tutoring/messages': () =>
+        Response.json(tutorHistory([planProposal, createProposal])),
+      'GET /api/plans/current': () =>
+        Response.json(planCreated ? oldPlan : { plan: null, streak: 0, days_to_milestone: 7 }),
+      'POST /api/tutoring/actions/77/confirm': () => {
+        planCreated = true
+        return Response.json({
+          action: { ...planProposal, state: 'executada', plan_id: 9 },
+          mission: null,
+          plan: { week_start: '2026-09-21' },
+        })
+      },
+      'POST /api/tutoring/actions/5/confirm': () =>
+        Response.json({
+          action: { ...createProposal, state: 'executada', mission_id: 40 },
+          mission: { id: 40, instructions: createProposal.payload.instructions },
+        }),
+    })
+
+    renderWithI18n(<App />)
+    await screen.findByTestId('missions-empty')
+
+    fireEvent.click(screen.getByTestId('nav-campaigns'))
+    await screen.findByTestId('trail-no-plan')
+
+    const planCard = screen.getByTestId('tutor-plan-proposal')
+    fireEvent.click(within(planCard).getByTestId('proposal-confirm'))
+    await screen.findAllByTestId('trail-day')
+    expect(requestsTo(fetchMock, 'GET /api/plans/current')).toHaveLength(2)
+
+    const missionCard = screen.getByTestId('tutor-proposal')
+    fireEvent.click(within(missionCard).getByTestId('proposal-confirm'))
+    await screen.findByTestId('proposal-created')
+
+    fireEvent.click(screen.getByTestId('proposal-board-link'))
+    expect(document.getElementById(HEADQUARTERS_HEADING_ID)).toHaveFocus()
+    expect(screen.getByTestId('headquarters')).toBeVisible()
   })
 })

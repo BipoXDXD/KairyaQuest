@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from focusquest.core.validation import TextoPersistivel, rejeitar_nul
+from focusquest.modules.missions.cycle_schemas import PlanRead
 from focusquest.modules.missions.domain import MotivoDoReagendamento
 from focusquest.modules.missions.schemas import (
     MAIOR_INTEIRO_DA_COLUNA,
@@ -37,6 +38,11 @@ TAMANHO_MAXIMO_DA_PERGUNTA = 4000
 # Os campos do retrato de um reagendamento (F16): quem os escreve e o backend,
 # a partir da missao, nunca o modelo.
 CAMPOS_DO_RETRATO = ("instructions", "previous_deadline")
+
+# Os campos do retrato de uma proposta de plano semanal: gravados pelo backend
+# no `payload` de `propose_plan` para o cartao distinguir criacao x replanejamento
+# e mostrar quais dias/especial serao preservados.
+CAMPOS_DO_RETRATO_DO_PLANO = ("mode", "preserved_days", "special_preserved")
 
 
 def _prazo_em_texto(valor: object) -> object:
@@ -113,6 +119,7 @@ class ActionRead(BaseModel):
     state: EstadoDaAcao
     payload: dict[str, Any]
     mission_id: int | None
+    plan_id: int | None
     error_code: str | None
 
 
@@ -142,7 +149,8 @@ class ActionConfirm(BaseModel):
 
 class ConfirmRead(BaseModel):
     action: ActionRead
-    mission: MissionRead
+    mission: MissionRead | None = None
+    plan: PlanRead | None = None
 
 
 class RejectRead(BaseModel):
