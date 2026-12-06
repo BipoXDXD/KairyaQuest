@@ -28,3 +28,15 @@ export interface Progress {
   rank?: string
   achievements: Achievement[]
 }
+
+/** O resumo analítico de estudo e retenção publicado por `GET /api/progress/summary`. */
+export interface ProgressSummary {
+  focus_seconds_7d: number
+  focus_seconds_30d: number
+  missions_completed_7d: number
+  missions_completed_30d: number
+  streak: number
+  flashcards_due: number
+  flashcards_reviewed_7d: number
+  flashcards_retention_rate: number | null
+}

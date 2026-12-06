@@ -17,7 +17,7 @@ from kairyaquest.modules.users.auth_dependencies import (
 from kairyaquest.modules.users.auth_schemas import MeRead as AuthMeRead
 from kairyaquest.modules.users.auth_sessions import read_me
 from kairyaquest.modules.users.schemas import MeRead, MeUpdate
-from kairyaquest.modules.users.service import atualizar_idioma
+from kairyaquest.modules.users.service import atualizar_perfil
 
 # O tipo de erro do Pydantic para campo fora do modelo com `extra="forbid"`.
 EXTRA_PROIBIDO = "extra_forbidden"
@@ -69,13 +69,22 @@ def ler(
     dependencies=[Depends(require_auth_csrf)],
     responses={
         400: {"description": "Campo desconhecido no corpo (`campo_desconhecido`)."},
-        422: {"description": "Idioma fora da lista, ou corpo que nao e objeto."},
+        422: {
+            "description": (
+                "Idioma/nome invalido, payload vazio, ou corpo que nao e objeto."
+            )
+        },
     },
 )
 def atualizar(
     corpo: MeUpdate, account: Authenticated, session: SessaoDaRequisicao
 ) -> MeRead:
-    """Grava o idioma escolhido. Repetir o mesmo valor devolve o mesmo corpo."""
-    me = atualizar_idioma(session, account.user_id, corpo.locale)
+    """Grava idioma e/ou nome de exibicao. Repetir o mesmo valor e idempotente."""
+    me = atualizar_perfil(
+        session,
+        account.user_id,
+        locale=corpo.locale,
+        display_name=corpo.display_name,
+    )
     session.commit()
     return me

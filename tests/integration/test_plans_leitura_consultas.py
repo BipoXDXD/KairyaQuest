@@ -31,8 +31,8 @@ from kairyaquest.modules.missions.service import NovaEvidencia, concluir_missao
 
 SEGUNDA = date(2026, 9, 21)
 ESTUDANTE = 1
-# Plano, missoes, historico e uma consulta por relacao (entrega/avaliacao/prazos).
-CONSULTAS_DA_TRILHA = 6
+# Plano, missoes, historico e uma consulta por relacao (entrega/avaliacao/prazos/foco).
+CONSULTAS_DA_TRILHA = 7
 
 
 def _meio_dia(dia: date) -> datetime:

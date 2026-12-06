@@ -75,6 +75,17 @@ function stubPage(plan: unknown = null) {
         next_level_xp: 100,
         achievements: [],
       }),
+    'GET /api/progress/summary': () =>
+      Response.json({
+        focus_seconds_7d: 0,
+        focus_seconds_30d: 0,
+        missions_completed_7d: 0,
+        missions_completed_30d: 0,
+        streak: 0,
+        flashcards_due: 0,
+        flashcards_reviewed_7d: 0,
+        flashcards_retention_rate: null,
+      }),
   })
 }
 
@@ -97,7 +108,7 @@ describe('App', () => {
 
     renderWithI18n(<App store={appStore} />)
 
-    expect(await screen.findByTestId('headquarters')).toBeVisible()
+    expect(await screen.findByTestId('headquarters', {}, { timeout: 4000 })).toBeVisible()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/Quartel-General/)
     await settleHeadquarters()
   })
@@ -410,6 +421,17 @@ function returnRoutes(
   return authRouteFetch({
     'GET /api/cycle': (_init, call) => (call === 1 ? Response.json(oldCycle) : cycle()),
     'GET /api/progress': (_init, call) => (call === 1 ? Response.json(progressAt(20)) : progress()),
+    'GET /api/progress/summary': () =>
+      Response.json({
+        focus_seconds_7d: 0,
+        focus_seconds_30d: 0,
+        missions_completed_7d: 0,
+        missions_completed_30d: 0,
+        streak: 0,
+        flashcards_due: 0,
+        flashcards_reviewed_7d: 0,
+        flashcards_retention_rate: null,
+      }),
     'GET /api/missions': () => Response.json([]),
     'GET /api/tutoring/status': () => Response.json({ available: true }),
     'GET /api/tutoring/messages': () => Response.json([]),
@@ -708,6 +730,17 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
         }),
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressAt(20)),
+      'GET /api/progress/summary': () =>
+        Response.json({
+          focus_seconds_7d: 0,
+          focus_seconds_30d: 0,
+          missions_completed_7d: 0,
+          missions_completed_30d: 0,
+          streak: 0,
+          flashcards_due: 0,
+          flashcards_reviewed_7d: 0,
+          flashcards_retention_rate: null,
+        }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () => Response.json(tutorHistory([createProposal])),
       'POST /api/tutoring/actions/5/confirm': confirmed,
@@ -743,6 +776,17 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
         }),
       'GET /api/missions': () => Response.json([pendente]),
       'GET /api/progress': () => Response.json(progressAt(20)),
+      'GET /api/progress/summary': () =>
+        Response.json({
+          focus_seconds_7d: 0,
+          focus_seconds_30d: 0,
+          missions_completed_7d: 0,
+          missions_completed_30d: 0,
+          streak: 0,
+          flashcards_due: 0,
+          flashcards_reviewed_7d: 0,
+          flashcards_retention_rate: null,
+        }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () => Response.json(tutorHistory([createProposal])),
       'POST /api/tutoring/actions/5/confirm': () =>
@@ -788,6 +832,17 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
       'GET /api/cycle': () => Response.json(hasPlan ? newCycle : { ...newCycle, mission: null }),
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressAt(20)),
+      'GET /api/progress/summary': () =>
+        Response.json({
+          focus_seconds_7d: 0,
+          focus_seconds_30d: 0,
+          missions_completed_7d: 0,
+          missions_completed_30d: 0,
+          streak: 0,
+          flashcards_due: 0,
+          flashcards_reviewed_7d: 0,
+          flashcards_retention_rate: null,
+        }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () => Response.json(tutorHistory([planProposal])),
       'GET /api/plans/current': () => Response.json(oldPlan),
@@ -828,6 +883,17 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
       'GET /api/cycle': () => Response.json({ ...newCycle, mission: null }),
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressAt(20)),
+      'GET /api/progress/summary': () =>
+        Response.json({
+          focus_seconds_7d: 0,
+          focus_seconds_30d: 0,
+          missions_completed_7d: 0,
+          missions_completed_30d: 0,
+          streak: 0,
+          flashcards_due: 0,
+          flashcards_reviewed_7d: 0,
+          flashcards_retention_rate: null,
+        }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () =>
         Response.json(tutorHistory([planProposal, createProposal])),

@@ -19,6 +19,7 @@ import {
 import type { CompletionRegistry } from './useCompletionRegistry'
 import { useRescheduleMission, type RescheduleState } from './useRescheduleMission'
 import { useStartMission, type StartState } from './useStartMission'
+import { useFocusTimer, type FocusControlStatus, type FocusFailure } from './useFocusTimer'
 import { useActivity, useFlightActivity } from '../../shared/activity/useActivity'
 import { useAudio } from '../../shared/audio/useAudio'
 import { FailureMessage } from '../../shared/i18n/FailureMessage'
@@ -408,6 +409,141 @@ function StartControls({
   )
 }
 
+function focusBadgeTone(
+  state: 'running' | 'paused' | 'completed',
+): 'action' | 'neutral' | 'success' {
+  if (state === 'running') return 'action'
+  return state === 'completed' ? 'success' : 'neutral'
+}
+
+function focusBadgeLabel(state: 'running' | 'paused' | 'completed'): MessageKey {
+  if (state === 'running') return 'missions.focus.state.running'
+  return state === 'completed' ? 'missions.focus.state.completed' : 'missions.focus.state.paused'
+}
+
+function focusLiveKey(status: FocusControlStatus): MessageKey | null {
+  if (status === 'paused') return 'missions.focus.pausedStatus'
+  return status === 'resumed' ? 'missions.focus.resumedStatus' : null
+}
+
+function focusButtonLabel(
+  state: 'running' | 'paused',
+  submitting: boolean,
+  failure: FocusFailure | null,
+): MessageKey {
+  if (submitting) {
+    return state === 'running' ? 'missions.focus.pausing' : 'missions.focus.resuming'
+  }
+  if (failure?.action === 'retry') {
+    return 'missions.focus.retry'
+  }
+  return state === 'running' ? 'missions.focus.pause' : 'missions.focus.resume'
+}
+
+function FocusControls({
+  mission,
+  formattedDuration,
+  submitting,
+  status,
+  failure,
+  otherInFlight,
+  onPause,
+  onResume,
+  onReload,
+  reloadWaiting,
+  reloadLabel,
+}: {
+  mission: Mission
+  formattedDuration: string
+  submitting: boolean
+  status: FocusControlStatus
+  failure: FocusFailure | null
+  otherInFlight: boolean
+  onPause: () => void
+  onResume: () => void
+  onReload: () => void
+  reloadWaiting: boolean
+  reloadLabel: MessageKey
+}) {
+  const t = useT()
+  const focus = mission.focus
+  if (
+    focus === undefined ||
+    (focus.state === 'idle' && focus.accumulated_seconds === 0) ||
+    (focus.state === 'completed' && focus.accumulated_seconds === 0)
+  ) {
+    return null
+  }
+  const activeState = focus.state === 'running' || focus.state === 'paused' ? focus.state : null
+  const badgeState = activeState ?? 'completed'
+  const liveKey = focusLiveKey(status)
+
+  return (
+    <div
+      data-testid="mission-focus"
+      className="mt-3 flex flex-col gap-2 rounded-ui border border-border-subtle bg-bg-raised p-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-text-muted">{t('missions.focus.label')}</span>
+          <span
+            data-testid="mission-focus-timer"
+            className="text-base font-bold tabular-nums text-text-primary"
+          >
+            {formattedDuration}
+          </span>
+          <Badge tone={focusBadgeTone(badgeState)} data-testid="mission-focus-badge">
+            {t(focusBadgeLabel(badgeState))}
+          </Badge>
+        </div>
+
+        {mission.state !== 'concluida' && activeState !== null && failure?.action !== 'refresh' && (
+          <Button
+            variant="secondary"
+            data-testid={activeState === 'running' ? 'mission-focus-pause' : 'mission-focus-resume'}
+            loading={submitting}
+            disabled={otherInFlight}
+            onClick={activeState === 'running' ? onPause : onResume}
+          >
+            {t(focusButtonLabel(activeState, submitting, failure))}{' '}
+            <span className="sr-only">
+              {t('missions.card.whichMission', { instructions: mission.instructions })}
+            </span>
+          </Button>
+        )}
+      </div>
+
+      {mission.state !== 'concluida' && activeState !== null && failure?.action === 'refresh' && (
+        <div className="flex flex-wrap items-center gap-3">
+          <RefreshNotice
+            failure={failure}
+            testId="mission-focus"
+            instructions={mission.instructions}
+            onReload={onReload}
+            reloadWaiting={reloadWaiting}
+            reloadLabel={reloadLabel}
+          />
+        </div>
+      )}
+
+      {failure !== null && failure.action !== 'refresh' && (
+        <p role="alert" data-testid="mission-focus-error" className="text-sm text-feedback-danger">
+          {t(failure.message)}
+        </p>
+      )}
+
+      {activeState !== null && (
+        <StatusLine
+          tone={liveKey === null ? 'neutral' : 'success'}
+          data-testid="mission-focus-status"
+        >
+          {translateOrEmpty(liveKey, t)}
+        </StatusLine>
+      )}
+    </div>
+  )
+}
+
 export function MissionCard({
   mission: listed,
   registry,
@@ -497,20 +633,42 @@ export function MissionCard({
   // o "Atualizar", ou o "Tentar novamente" da lista -- monta cartoes novos.
   // Sem conclusao, vale a ultima devolvida pelo Iniciar ou pelo Reagendar
   // (incremento F), e so entao a listada.
-  const mission =
+  const baseMission =
     completion.status === 'completed'
       ? completion.mission
       : (latestFromActions(start, lastRescheduled) ?? listed)
+  const [focusOverride, setFocusOverride] = useState<{
+    base: Mission
+    mission: Mission
+  } | null>(null)
+  const mission =
+    completion.status === 'completed'
+      ? completion.mission
+      : focusOverride !== null && focusOverride.base === baseMission
+        ? focusOverride.mission
+        : baseMission
+  const focusTimer = useFocusTimer({
+    missionId: listed.id,
+    focus: mission.focus,
+    registry,
+    onMissionUpdated: (updated, action) => {
+      setFocusOverride({ base: baseMission, mission: updated })
+      playSfx('focus_chime')
+      dispatchAll([{ type: 'say', topic: action === 'pause' ? 'focusPaused' : 'focusResumed' }])
+    },
+  })
   // Um envio de cada vez no cartao: com o Iniciar em voo, um Concluir chegaria
   // ao servidor numa ordem que a tela nao controla (e vice-versa).
   const completing = completion.status === 'submitting'
   const starting = start.status === 'submitting'
   const rescheduling = reschedule.status === 'submitting'
+  const focusSubmitting = focusTimer.submitting
   const { port: activityPort, snapshot: activitySnapshot } = useActivity()
   const frozen = activitySnapshot.frozen
   const completeFlight = useFlightActivity(activityPort, completing)
   const startFlight = useFlightActivity(activityPort, starting)
   const rescheduleFlight = useFlightActivity(activityPort, rescheduling)
+  const focusFlight = useFlightActivity(activityPort, focusSubmitting)
   const HeadingTag = titleLevel === 4 ? 'h4' : 'h3'
   // Ao concluir, o Concluir (e o formulario) saem do documento, e o foco que
   // estava neles cairia no `body`: quem navega pelo teclado ou por leitor de
@@ -625,6 +783,26 @@ export function MissionCard({
           </p>
         )}
 
+        <FocusControls
+          mission={mission}
+          formattedDuration={focusTimer.formattedDuration}
+          submitting={focusSubmitting}
+          status={focusTimer.status}
+          failure={focusTimer.failure}
+          otherInFlight={completing || starting || rescheduling || frozen}
+          onPause={() => {
+            if (!focusFlight.begin()) return
+            if (!focusTimer.pause()) focusFlight.abort()
+          }}
+          onResume={() => {
+            if (!focusFlight.begin()) return
+            if (!focusTimer.resume()) focusFlight.abort()
+          }}
+          onReload={onReload}
+          reloadWaiting={reloadWaiting}
+          reloadLabel={reloadLabel}
+        />
+
         <RescheduleHistory reschedules={mission.reschedules} />
 
         {offersEvidence && (
@@ -655,7 +833,7 @@ export function MissionCard({
                 throw error
               }
             }}
-            otherInFlight={completing || rescheduling || frozen}
+            otherInFlight={completing || rescheduling || focusSubmitting || frozen}
             onReload={onReload}
             reloadWaiting={reloadWaiting}
             reloadLabel={reloadLabel}
@@ -680,13 +858,13 @@ export function MissionCard({
           onReload={onReload}
           reloadWaiting={reloadWaiting}
           reloadLabel={reloadLabel}
-          otherInFlight={starting || rescheduling || frozen}
+          otherInFlight={starting || rescheduling || focusSubmitting || frozen}
         />
 
         {offersReschedule && (
           <RescheduleForm
             mission={mission}
-            disabled={completing || starting || rescheduling || frozen}
+            disabled={completing || starting || rescheduling || focusSubmitting || frozen}
             failure={rescheduleFailure}
             onSubmit={(nextDraft) => {
               if (!rescheduleFlight.begin()) return

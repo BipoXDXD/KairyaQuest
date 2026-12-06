@@ -18,6 +18,7 @@ from kairyaquest.core.clock import Clock, get_clock
 from kairyaquest.core.database import SessaoDaRequisicao
 from kairyaquest.modules.missions.cycle_service import leitura_da_avulsa, ler_missao
 from kairyaquest.modules.missions.domain import OrigemDoReagendamento
+from kairyaquest.modules.missions.focus_service import pausar_foco, retomar_foco
 from kairyaquest.modules.missions.idempotency import (
     criar_com_chave,
     impressao_do_pedido,
@@ -29,6 +30,7 @@ from kairyaquest.modules.missions.schemas import (
     MissionComplete,
     MissionCompletionRead,
     MissionCreate,
+    MissionFocusCommand,
     MissionListQuery,
     MissionRead,
     MissionRescheduleIn,
@@ -233,6 +235,38 @@ def reagendar(
         motivo=dados.reason,
         origem=OrigemDoReagendamento.USUARIO,
         clock=clock,
+    )
+    session.commit()
+    return MissionRead.da_leitura(ler_missao(session, missao, clock()))
+
+
+@router.post("/{mission_id}/focus/pause", dependencies=[Depends(require_auth_csrf)])
+def pausar(
+    account: Authenticated,
+    mission_id: IdDaMissao,
+    dados: MissionFocusCommand,
+    session: SessaoDaRequisicao,
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> MissionRead:
+    """Pausa o cronometro de foco da missao de forma idempotente."""
+    missao = pausar_foco(
+        session, account.user_id, mission_id, dados.operation_id, clock=clock
+    )
+    session.commit()
+    return MissionRead.da_leitura(ler_missao(session, missao, clock()))
+
+
+@router.post("/{mission_id}/focus/resume", dependencies=[Depends(require_auth_csrf)])
+def retomar(
+    account: Authenticated,
+    mission_id: IdDaMissao,
+    dados: MissionFocusCommand,
+    session: SessaoDaRequisicao,
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> MissionRead:
+    """Retoma o cronometro de foco da missao de forma idempotente."""
+    missao = retomar_foco(
+        session, account.user_id, mission_id, dados.operation_id, clock=clock
     )
     session.commit()
     return MissionRead.da_leitura(ler_missao(session, missao, clock()))

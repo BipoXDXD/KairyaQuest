@@ -69,6 +69,16 @@ async function fixtures(
       next_level_xp: 100,
       achievements: [],
     },
+    '/api/progress/summary': {
+      focus_seconds_7d: 0,
+      focus_seconds_30d: 0,
+      missions_completed_7d: 0,
+      missions_completed_30d: 0,
+      streak: 0,
+      flashcards_due: 0,
+      flashcards_reviewed_7d: 0,
+      flashcards_retention_rate: null,
+    },
   }
   await page.route('**/api/**', async (route) => {
     const request = route.request()
@@ -1006,6 +1016,8 @@ test('fechar, backdrop e link do quadro liberam o teclado do fundo', async ({ pa
       await expect(page).toHaveURL(/#missions-heading$/)
       // O quadro atual tem controles E/F antes de Concluir: a folha
       // fechada deve liberar toda a sequência, sem pular nem conter o foco.
+      await page.keyboard.press('Tab')
+      await expect(page.getByTestId('create-mission-toggle')).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(page.getByTestId('evidence-toggle')).toBeFocused()
       await page.keyboard.press('Tab')

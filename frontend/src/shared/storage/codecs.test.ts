@@ -29,6 +29,7 @@ it.each([
   'weekly-plan',
   'card-editor',
   'card-suggestion',
+  'create-mission',
 ])('aceita tipo de editor registrado %s', (value) => expect(draftKind(value)).toBe(value))
 it('recusa editor desconhecido', () => expect(() => draftKind('outro')).toThrow())
 it.each([undefined, 1.1, 0])('recusa revisão inválida %s', (value) =>

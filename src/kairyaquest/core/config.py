@@ -26,10 +26,11 @@ NivelDeLog = Annotated[
     Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
     BeforeValidator(lambda valor: valor.upper() if isinstance(valor, str) else valor),
 ]
+FormatoDeLog = Literal["text", "json"]
 
 
 class ConfiguracaoDeLog(BaseSettings):
-    """O nivel de log, lido SEM exigir o resto da configuracao (pendencia 13).
+    """Nivel e formato de log, lidos SEM exigir o resto da configuracao (pendencia 13).
 
     Existe separada do `Settings` porque a partida configura o log antes de
     qualquer coisa tocar no banco, e o `/health` responde sem configuracao de
@@ -37,8 +38,9 @@ class ConfiguracaoDeLog(BaseSettings):
 
     `extra="ignore"` e so desta classe: o .env tem as outras chaves do
     projeto, e quem as recusa, se forem desconhecidas, e o `Settings` -- que
-    HERDA `log_level` daqui, para o campo ser declarado e validado num lugar
-    so (e para `KAIRYAQUEST_LOG_LEVEL` no .env nao virar `extra_forbidden`).
+    HERDA `log_level` e `log_format` daqui, para os campos serem declarados e
+    validados num lugar so (e para `KAIRYAQUEST_LOG_*` no .env nao virarem
+    `extra_forbidden`).
     """
 
     model_config = SettingsConfigDict(
@@ -51,6 +53,7 @@ class ConfiguracaoDeLog(BaseSettings):
     )
 
     log_level: NivelDeLog = "INFO"
+    log_format: FormatoDeLog = "text"
 
 
 def _recusar_booleano(valor: object) -> object:
@@ -245,3 +248,4 @@ class Settings(ConfiguracaoDeAuth, ConfiguracaoDeIA):
     db_lock_timeout_ms: int = Field(default=5_000, ge=1)
     db_statement_timeout_ms: int = Field(default=15_000, ge=1)
     db_idle_in_transaction_timeout_ms: int = Field(default=60_000, ge=1)
+    database_pool_timeout_seconds: InteiroPositivo = 10

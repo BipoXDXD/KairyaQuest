@@ -38,25 +38,38 @@ def ler_me(session: Session, user_id: int) -> MeRead:
     )
 
 
-def atualizar_idioma(session: Session, user_id: int, idioma: Idioma) -> MeRead:
-    """Grava o idioma num `UPDATE` atomico, sem ler antes.
-
-    Repetir o mesmo valor e sucesso (idempotente). Nenhuma linha afetada so
-    acontece com usuario inexistente, o que com usuario unico e defeito:
-    falha alto em vez de responder 200 sobre nada gravado.
-
-    A contagem vem do `RETURNING`, e nao de `rowcount`: o `Session.execute`
-    tipa o resultado como `Result`, que nao tem `rowcount`, e o `RETURNING`
-    ja traz o corpo da resposta sem uma segunda consulta.
-    """
+def atualizar_perfil(
+    session: Session,
+    user_id: int,
+    *,
+    locale: Idioma | None = None,
+    display_name: str | None = None,
+) -> MeRead:
+    """Grava `locale` e/ou `display_name` num `UPDATE` atomico."""
+    valores: dict[str, str] = {}
+    if locale is not None:
+        valores["locale"] = locale.value
+    if display_name is not None:
+        valores["display_name"] = display_name
+    if not valores:
+        raise ValueError("ao menos um campo deve ser informado")
     linhas = session.execute(
         update(User)
         .where(User.id == user_id)
-        .values(locale=idioma.value)
-        .returning(User.display_name)
+        .values(**valores)
+        .returning(User.display_name, User.locale)
     ).all()
     if len(linhas) != 1:
         raise RuntimeError(
             f"esperava 1 usuario com id {user_id}, o UPDATE afetou {len(linhas)}"
         )
-    return MeRead(display_name=linhas[0].display_name, locale=idioma)
+    nome_gravado, locale_gravado = linhas[0]
+    return MeRead(
+        display_name=nome_gravado,
+        locale=None if locale_gravado is None else Idioma(locale_gravado),
+    )
+
+
+def atualizar_idioma(session: Session, user_id: int, idioma: Idioma) -> MeRead:
+    """Grava o idioma num `UPDATE` atomico, sem ler antes."""
+    return atualizar_perfil(session, user_id, locale=idioma)

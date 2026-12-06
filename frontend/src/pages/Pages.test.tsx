@@ -1,11 +1,12 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setSessionContext } from '../shared/api/sessionContext'
 import { openLocalDatabase } from '../shared/storage/localDatabase'
 import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../shared/types/activity'
-import { routeFetch } from '../test/fetchRoutes'
+import { requestsTo, routeFetch } from '../test/fetchRoutes'
 import { renderWithI18n } from '../test/i18n'
 import {
   ForgotPasswordPage,
@@ -65,8 +66,11 @@ describe('Pages: Drafts e AccountPages', () => {
   })
 
   it('AccountPages renderizam paginas publicas de conta, SessionsPage e NotFoundPage com acessibilidade', async () => {
-    routeFetch({
+    setSessionContext({ scope: scopeA, csrfToken: 'csrf-pages' })
+    const fetchMock = routeFetch({
       'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
+      'POST /api/auth/password/change': () =>
+        Response.json({ status: 'ok', revoked_sessions: 1, csrf_token: 'csrf-pages-2' }),
     })
 
     const onNavigate = vi.fn()
@@ -115,6 +119,17 @@ describe('Pages: Drafts e AccountPages', () => {
     const sessions = renderWithI18n(<SessionsPage scope={scopeA} />)
     expect(screen.getByTestId('sessions-page')).toBeVisible()
     expect(await screen.findByText('Nenhuma sessão encontrada.')).toBeVisible()
+    fireEvent.change(screen.getByTestId('security-current-password'), {
+      target: { value: 'current-password-15' },
+    })
+    fireEvent.change(screen.getByTestId('security-new-password'), {
+      target: { value: 'new-password-15-chars' },
+    })
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('auth-password-change-form'))
+    })
+    expect(requestsTo(fetchMock, 'GET /api/auth/sessions').length).toBeGreaterThanOrEqual(2)
+    setSessionContext({ scope: null, csrfToken: null })
     sessions.unmount()
 
     const onNavigateHome = vi.fn()

@@ -68,12 +68,14 @@ const OPENING_CASES: [LineId, number | null, SfxName | null][] = [
   ['mission_done_1', 3, null],
 ]
 
-/** Ligados direto nos componentes (LanternTrail, TutorPanel), sem função pura. */
+/** Ligados direto nos componentes (LanternTrail, TutorPanel, FocusTimer, Flashcards), sem função pura. */
 const PAGE_WIRED: readonly SfxName[] = [
   'proposal_arrived',
   'panel_open',
   'weekly_trial_unlocked',
   'trail_step',
+  'card_flip',
+  'focus_chime',
 ]
 
 describe('sfxForCompletion', () => {

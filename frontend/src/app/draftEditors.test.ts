@@ -11,6 +11,7 @@ describe('composição de editores de rascunhos', () => {
       'weekly-plan',
       'card-editor',
       'card-suggestion',
+      'create-mission',
     ] as const
     const editors = Object.fromEntries(
       kinds.map((kind) => [
@@ -28,6 +29,7 @@ describe('composição de editores de rascunhos', () => {
       'weekly-plan:opaque',
       'card-editor:opaque',
       'card-suggestion:opaque',
+      'create-mission:opaque',
     ])
   })
   it('recusa editor ainda não integrado sem simular sucesso', async () => {

@@ -33,6 +33,7 @@ def client(legacy_account: None, session: Session) -> Iterator[TestClient]:
         "/api/plans/current",
         "/api/cycle",
         "/api/progress",
+        "/api/progress/summary",
         "/api/tutoring/messages",
     ],
 )

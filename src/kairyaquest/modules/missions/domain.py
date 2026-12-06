@@ -1,7 +1,10 @@
 """Regras da missao, independentes de framework e de persistencia."""
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from typing import Protocol
 
 
 class MissionState(StrEnum):
@@ -189,6 +192,100 @@ class TipoDeOperacao(StrEnum):
     CONCLUSAO = "complete"
     INICIO = "start"
     REAGENDAMENTO = "reschedule"
+    PAUSA_FOCO = "focus_pause"
+    RETOMADA_FOCO = "focus_resume"
+
+
+class FocusState(StrEnum):
+    """Estado derivado do cronometro de foco da missao."""
+
+    IDLE = "idle"
+    RUNNING = "running"
+    PAUSED = "paused"
+    COMPLETED = "completed"
+
+
+class FocusSegmentLike(Protocol):
+    """Segmento de foco estrutural, desacoplado do ORM."""
+
+    @property
+    def started_at(self) -> datetime: ...
+
+    @property
+    def ended_at(self) -> datetime | None: ...
+
+
+@dataclass(frozen=True)
+class FocusSegment:
+    """Segmento de tempo focado em uma missao."""
+
+    started_at: datetime
+    ended_at: datetime | None
+
+
+@dataclass(frozen=True)
+class FocusSummary:
+    """Resumo derivado do foco da missao."""
+
+    state: FocusState
+    accumulated_seconds: int
+    active_started_at: datetime | None
+
+
+def resumo_de_foco(
+    estado_da_missao: MissionState, segmentos: Sequence[FocusSegmentLike]
+) -> FocusSummary:
+    """Deriva estado, tempo acumulado (s inteiros) e inicio ativo do foco."""
+    ordenados = sorted(segmentos, key=lambda s: prazo_em_utc(s.started_at))
+    aberto: datetime | None = None
+    total = timedelta()
+    anterior_fim: datetime | None = None
+
+    for seg in ordenados:
+        inicio = prazo_em_utc(seg.started_at)
+        if aberto is not None:
+            if seg.ended_at is None:
+                raise ValueError("mais de um segmento de foco aberto na mesma missao")
+            raise ValueError("segmentos de foco sobrepostos")
+        if anterior_fim is not None and inicio < anterior_fim:
+            raise ValueError("segmentos de foco sobrepostos")
+        if seg.ended_at is None:
+            aberto = inicio
+            continue
+        fim = prazo_em_utc(seg.ended_at)
+        if fim < inicio:
+            raise ValueError("termino do segmento de foco anterior ao inicio")
+        total += fim - inicio
+        anterior_fim = fim
+
+    acumulado = int(total.total_seconds())
+    if estado_da_missao is MissionState.PENDENTE:
+        if ordenados:
+            raise ValueError("missao pendente nao pode ter segmentos de foco")
+        return FocusSummary(
+            state=FocusState.IDLE,
+            accumulated_seconds=0,
+            active_started_at=None,
+        )
+    if estado_da_missao is MissionState.CONCLUIDA:
+        if aberto is not None:
+            raise ValueError("missao concluida nao pode ter segmento de foco aberto")
+        return FocusSummary(
+            state=FocusState.COMPLETED,
+            accumulated_seconds=acumulado,
+            active_started_at=None,
+        )
+    if aberto is not None:
+        return FocusSummary(
+            state=FocusState.RUNNING,
+            accumulated_seconds=acumulado,
+            active_started_at=aberto,
+        )
+    return FocusSummary(
+        state=FocusState.PAUSED,
+        accumulated_seconds=acumulado,
+        active_started_at=None,
+    )
 
 
 class MotivoDoReagendamento(StrEnum):

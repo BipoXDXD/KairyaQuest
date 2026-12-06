@@ -218,6 +218,30 @@
       "file": "frontend/public/audio/pt-BR/farewell_2.mp3"
     },
     {
+      "id": "focus_paused_1",
+      "locale": "pt-BR",
+      "text": "Pausa feita. O bloco fica guardado até você voltar.",
+      "file": "frontend/public/audio/pt-BR/focus_paused_1.mp3"
+    },
+    {
+      "id": "focus_resumed_1",
+      "locale": "pt-BR",
+      "text": "De volta ao foco. Segue do ponto onde parou.",
+      "file": "frontend/public/audio/pt-BR/focus_resumed_1.mp3"
+    },
+    {
+      "id": "flashcards_done_1",
+      "locale": "pt-BR",
+      "text": "Revisão concluída. O que ficou firme hoje dura mais.",
+      "file": "frontend/public/audio/pt-BR/flashcards_done_1.mp3"
+    },
+    {
+      "id": "flashcards_done_2",
+      "locale": "pt-BR",
+      "text": "Cartas em dia. Amanhã você colhe o que revisou.",
+      "file": "frontend/public/audio/pt-BR/flashcards_done_2.mp3"
+    },
+    {
       "id": "greet_morning_1",
       "locale": "en",
       "text": "Good morning. What's today's first step?",
@@ -432,6 +456,30 @@
       "locale": "en",
       "text": "That's enough for today. We'll pick it up tomorrow.",
       "file": "frontend/public/audio/en/farewell_2.mp3"
+    },
+    {
+      "id": "focus_paused_1",
+      "locale": "en",
+      "text": "Paused cleanly. Your study block stays saved until you return.",
+      "file": "frontend/public/audio/en/focus_paused_1.mp3"
+    },
+    {
+      "id": "focus_resumed_1",
+      "locale": "en",
+      "text": "Back in focus. Pick up right where you paused.",
+      "file": "frontend/public/audio/en/focus_resumed_1.mp3"
+    },
+    {
+      "id": "flashcards_done_1",
+      "locale": "en",
+      "text": "Review finished. What settled today will stay longer.",
+      "file": "frontend/public/audio/en/flashcards_done_1.mp3"
+    },
+    {
+      "id": "flashcards_done_2",
+      "locale": "en",
+      "text": "Cards caught up. Tomorrow builds on what you reviewed.",
+      "file": "frontend/public/audio/en/flashcards_done_2.mp3"
     }
   ],
   "sfx": [
@@ -506,6 +554,18 @@
       "prompt": "Soft sliding paper door opening, gentle wooden glide, quiet",
       "seconds": 0.8,
       "file": "frontend/public/audio/sfx/panel_open.mp3"
+    },
+    {
+      "name": "card_flip",
+      "prompt": "Soft crisp paper index card turning over on a wooden desk, quiet",
+      "seconds": 0.5,
+      "file": "frontend/public/audio/sfx/card_flip.mp3"
+    },
+    {
+      "name": "focus_chime",
+      "prompt": "Gentle warm resonant singing bowl tap with soft wooden overtone, calm",
+      "seconds": 1,
+      "file": "frontend/public/audio/sfx/focus_chime.mp3"
     }
   ]
 }

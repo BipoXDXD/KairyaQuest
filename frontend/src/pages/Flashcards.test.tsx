@@ -147,19 +147,27 @@ describe('pages/Flashcards', () => {
         ),
     })
 
+    const onDueCountChange = vi.fn()
     const ref =
       createRef<NonNullable<FlashcardsPageProps['ref']> extends React.Ref<infer T> ? T : never>()
     const view = renderWithI18n(
-      <Flashcards ref={ref} scope={scope} now={() => '2026-12-04T11:00:00Z'} />,
+      <Flashcards
+        ref={ref}
+        scope={scope}
+        now={() => '2026-12-04T11:00:00Z'}
+        onDueCountChange={onDueCountChange}
+      />,
     )
 
     const heading = screen.getByRole('heading', { level: 1 })
     expect(heading).toHaveAttribute('id', FLASHCARDS_HEADING_ID)
     expect(heading).toHaveAttribute('tabindex', '-1')
+    expect(heading.closest('header')).toHaveClass('area-hero', 'area-hero--flashcards')
 
     await screen.findByText('Python Basico')
     await screen.findByText('Baralho Offline')
     expect(ref.current?.getStatus().sync.offline).toBe(false)
+    expect(onDueCountChange).toHaveBeenCalledWith(1)
 
     // Atualizar e carregar mais
     await act(async () => {
@@ -274,9 +282,11 @@ describe('pages/Flashcards', () => {
         }),
     })
 
-    const viewNormal = renderWithI18n(<Flashcards scope={scope} initialDeckId={1} />, {
-      locale: 'en',
-    })
+    const onDueCountChangeEn = vi.fn()
+    const viewNormal = renderWithI18n(
+      <Flashcards scope={scope} initialDeckId={1} onDueCountChange={onDueCountChangeEn} />,
+      { locale: 'en' },
+    )
     expect(await screen.findByText('Download this deck to study offline.')).toBeVisible()
     await act(async () => {
       fireEvent.click(

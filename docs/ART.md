@@ -44,8 +44,11 @@ Datas em UTC, no envio da tarefa. Bytes medidos com `ls -l` no repositório.
 | `empty/plan.webp` | 1600×1600 | 29.710 | Ainda sem uso no front; será ligado na Fase 5 (estados vazios, prova da semana) | `2c52d2a7-f981-4cdb-9bff-45f534658e7f` | 2026-11-10T09:52:23Z | seedream_v5, text-to-image | 5 |
 | `empty/campaign-new.webp` | 1600×1600 | 55.600 | Ainda sem uso no front; será ligado na Fase 5 (estados vazios, prova da semana) | `57e6a21e-c788-4ec3-a065-b5cb7cc82942` | 2026-11-10T09:53:00Z | seedream_v5, text-to-image | 5 |
 | `trial/weekly-trial.webp` | 1600×2133 | 146.342 | Ainda sem uso no front; será ligado na Fase 5 (estados vazios, prova da semana) | `1f8940df-3bb8-4f3d-b493-e80a425d522f` | 2026-11-10T09:54:25Z | seedream_v5, image-to-image | 5 |
+| `scenes/flashcards.webp` | 1600×900 | 193.548 | Hero da área de Flashcards (M1.1) | Higgsfield `95b71238-c485-4ef3-98b1-1fba20ec353e` (ref `scenes/hq.webp`) | 2026-12-06T05:07:22Z | nano_banana_pro (2k), text+image | 2 |
+| `empty/flashcards.webp` | 1600×1600 | 28.448 | Estado vazio da fila de Flashcards (M1.1) | Higgsfield `e10e4a97-0c9a-464d-93e8-3f787f1e04e0` (ref `empty/plan.webp`) | 2026-12-06T05:08:01Z | nano_banana_pro (2k), text+image | 2 |
+| `focus/lantern-still.webp` | 960×960 | 17.886 | Lanterna de Foco 3D estática / fallback `prefers-reduced-motion` (M1.3) | Hi3D OAuth `9527a0b41ccd410483373dd57a8e889e` (ref Higgsfield `4f92c638-1e07-42df-95b2-18bbe00b2e6b`) | 2026-12-06T05:10:02Z | hi3d v3.0 quality PBR + Blender 5.3 Cycles Metal | 45 pts Hi3D + 2 cr Higgsfield |
 
-Total: 13 arquivos, 960.220 bytes. O maior é `scenes/hq.webp` (q=80); os
+Total: 16 arquivos, 1.200.102 bytes. O maior é `scenes/hq.webp` (q=80); os
 demais saíram em q=85.
 
 As expressões (`neutral`, `listening`, `thinking`, `celebrating`,
@@ -195,6 +198,26 @@ Painterly semi-realistic illustration, warm lantern rim light, deep slate-blue n
 Scene and pose: one large lit paper lantern hangs behind her in the library-dojo, its warm amber light around her. Firm, grounded stance, shoulders back, one hand open toward the viewer, inviting. Confident, encouraging gaze, small determined smile.
 Avoid: long straight black hair, white tank top, suspenders, red eyes, leather gloves, glowing embroidery, weapons, fighting stance, text, logo, watermark.
 Original design, not based on any existing character or franchise.
+```
+
+### `scenes/flashcards.webp`
+
+```text
+Painterly semi-realistic illustration, warm lantern rim light, deep slate-blue night palette with amber and jade accents, calm. Wide landscape environment, 16:9, no people. Quiet study alcove inside the library-dojo at dusk: a long low dark walnut study table in the foreground with neat stacks of blank kraft-cream study flashcards and a warm glowing amber paper lantern casting soft light across the wooden grain. Wooden galleries with tall bookshelves and hanging warm paper lanterns softly blurred in the slate-blue background, tall windows overlooking the evening harbor sky, open uncluttered space in the center for UI text overlay. Match the painterly brushwork and palette of the reference image. Avoid: people, human figures, characters, readable text, letters, numbers, symbols, weapons, logo, watermark. Original design, not based on any existing character or franchise.
+```
+
+### `empty/flashcards.webp`
+
+```text
+Painterly semi-realistic illustration, warm lantern rim light, deep slate-blue night palette with amber and jade accents, calm. Simple spot illustration, square, one clear subject centered with plenty of empty space and a plain soft slate-blue background, bold readable shapes that stay clear at small size, no people. A low dark walnut study table with a neat stack of blank cream study flashcards tied loosely with a thin jade-green ribbon, resting beside a small shallow wooden tray, soft warm amber rim light along the table edge. Match the exact painterly style, camera angle, and quiet mood of the reference image. Avoid: people, human figures, characters, writing on the cards, text, letters, numbers, symbols, glowing flames, logo, watermark. Original design, not based on any existing character or franchise.
+```
+
+### `focus/lantern-still.webp`
+
+Referência 2D (Higgsfield `nano_banana_pro` 1k, job `4f92c638-1e07-42df-95b2-18bbe00b2e6b`, 2 créditos) convertida em malha 3D PBR via `hi3d-studio` OAuth (`quote_generation` / `create_generation`, `v3.0`, `model_type: "high_quality"`, `generation_type: "model_with_texture"`, `pbr: true`, task `9527a0b41ccd410483373dd57a8e889e`, 45 pontos da assinatura principal) e renderizada localmente em Blender 5.3.0 headless (Cycles Metal GPU, 64 amostras, fundo `#0C0B0A`, emissão âmbar `#F2B450` na cúpula de papel de arroz, 960×960, custo zero de nuvem, convertida com `cwebp -q 85 -m 6 -sharp_yuv -metadata none`).
+
+```text
+Clean 3D asset reference render, front three-quarter view, single isolated traditional Japanese study dojo desk lantern centered on a plain uniform neutral light-grey studio background, no table, no floor, no environment. Dark walnut wood frame with four vertical pillars, sturdy stepped dark wood base, warm cream rice-paper shade glowing softly with warm amber light from within, subtle matte brass top cap and suspension ring, a tiny jade bead accent on the latch. Crisp clear silhouette, symmetric craftsmanship, realistic PBR wood and paper textures, soft even studio lighting. Original design, not based on any existing character or franchise.
 ```
 
 ## Arte aposentada

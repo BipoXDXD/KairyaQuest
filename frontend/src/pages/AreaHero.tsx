@@ -6,6 +6,7 @@ export type AreaScene = keyof typeof ART.scenes
 const SCENE_CLASS: Record<AreaScene, string> = {
   hq: 'area-hero--hq',
   campaigns: 'area-hero--campaigns',
+  flashcards: 'area-hero--flashcards',
 }
 
 interface AreaHeroProps {

@@ -5,10 +5,16 @@ import {
   MissionList,
   type MissionListHandle,
 } from '../features/missions'
-import { ProgressPanel, type ProgressPanelHandle } from '../features/progression'
+import {
+  ProgressPanel,
+  type ProgressPanelHandle,
+  StudySummaryPanel,
+  type StudySummaryPanelHandle,
+} from '../features/progression'
 import { useT } from '../shared/i18n/useT'
 import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort } from '../shared/types/activity'
+import { ART, Panel } from '../shared/ui'
 import { AreaHero } from './AreaHero'
 import { HEADQUARTERS_HEADING_ID } from './headings'
 
@@ -45,15 +51,18 @@ export function Headquarters({
   const t = useT()
   const board = useRef<MissionListHandle>(null)
   const progress = useRef<ProgressPanelHandle>(null)
+  const studySummary = useRef<StudySummaryPanelHandle>(null)
   const cycle = useRef<CycleSectionHandle>(null)
   const wasHidden = useRef(hidden)
   const refreshProgress = useCallback(() => {
     progress.current!.refresh()
+    studySummary.current!.refresh()
   }, [])
   const refresh = useCallback(() => {
     board.current!.reload()
     cycle.current!.refresh()
     progress.current!.refresh()
+    studySummary.current!.refresh()
   }, [])
   useImperativeHandle(ref, () => ({ refresh }), [refresh])
   useEffect(() => {
@@ -81,12 +90,40 @@ export function Headquarters({
         activity={activity}
         onMissionCompleted={refreshProgress}
       />
-      <MissionList
-        ref={board}
-        scope={scope}
-        activity={activity}
-        onMissionCompleted={refreshProgress}
-      />
+      <div className="flex flex-col gap-2">
+        <div data-testid="hq-dojo-banner">
+          <Panel elevation="surface">
+            <div className="flex items-center gap-4">
+              <div
+                data-testid="hq-dojo-lantern-frame"
+                className="size-16 shrink-0 overflow-hidden rounded-ui border border-border-subtle bg-bg-canvas motion-safe:shadow-glow-lantern"
+              >
+                <img
+                  src={ART.focus.lanternStill}
+                  alt=""
+                  width={64}
+                  height={64}
+                  loading="lazy"
+                  className="size-full object-cover"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-display text-lg text-text-primary">
+                  {t('headquarters.dojo.title')}
+                </h2>
+                <p className="mt-1 text-sm text-text-muted">{t('headquarters.dojo.subtitle')}</p>
+              </div>
+            </div>
+          </Panel>
+        </div>
+        <StudySummaryPanel ref={studySummary} />
+        <MissionList
+          ref={board}
+          scope={scope}
+          activity={activity}
+          onMissionCompleted={refreshProgress}
+        />
+      </div>
     </section>
   )
 }

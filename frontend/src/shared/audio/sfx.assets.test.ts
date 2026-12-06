@@ -9,23 +9,23 @@ const SFX_MAX_BYTES = 20_000
 const SFX_MIN_BYTES = 1_000
 /** Teto do áudio inteiro do app (falas nos dois idiomas + efeitos), para o bundle estático não inchar. */
 const AUDIO_TOTAL_MAX_BYTES = 4_000_000
-/** 36 falas × 2 idiomas: o total abaixo não pode passar por vácuo. */
-const RECORDED_LINES = 72
+/** 40 falas × 2 idiomas: o total abaixo não pode passar por vácuo. */
+const RECORDED_LINES = 80
 const inPublic = (p: string) => `public${p}`
 const isVisible = (p: string) => !p.split('/').at(-1)?.startsWith('.')
 
 const expected = SFX_NAMES.map((name) => inPublic(sfxSrc(name)))
 
 describe('efeitos sonoros', () => {
-  test('há 12 efeitos esperados, sem repetição', () => {
-    expect(new Set(expected).size).toBe(12)
+  test('há 14 efeitos esperados, sem repetição', () => {
+    expect(new Set(expected).size).toBe(14)
   })
 
   test('todo efeito tem o seu mp3 em public/', () => {
     expect(expected.filter((p) => !sourceExists(p))).toEqual([])
   })
 
-  test('não há mp3 fora dos 12 nem arquivo de outro tipo', () => {
+  test('não há mp3 fora dos 14 nem arquivo de outro tipo', () => {
     expect(listSources('public/audio/sfx/*').filter(isVisible)).toEqual([...expected].sort())
   })
 

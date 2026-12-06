@@ -2,6 +2,7 @@ import {
   ApiError,
   deleteJson,
   MUTATION_TIMEOUT_MS,
+  patchJson,
   postJson,
   requestJson,
   type PostOptions,
@@ -12,9 +13,13 @@ import type {
   PendingRevocation,
   PendingRevocationRead,
   SessionRead,
+  SessionScope,
 } from '../../shared/types/account'
 export type LoginInput = { email: string; password: string }
 export type RegisterInput = LoginInput & { display_name: string }
+export type ProfileRead = { display_name: string; locale: 'pt-BR' | 'en' | null }
+export type PasswordChangeInput = { current_password: string; new_password: string }
+export type PasswordChangeRead = { status: 'ok'; revoked_sessions: number; csrf_token: string }
 type AcceptedRead = { status: 'accepted' }
 type OkRead = { status: 'ok' }
 function invalid(): never {
@@ -192,4 +197,46 @@ export async function dispatchPendingLogout(value: PendingRevocation): Promise<O
     ),
     'ok',
   )
+}
+export async function updateProfileDisplayName(
+  displayName: string,
+  scope?: SessionScope,
+): Promise<ProfileRead> {
+  const data = object(
+    await patchJson(
+      '/me',
+      { display_name: displayName },
+      { timeoutMs: MUTATION_TIMEOUT_MS, scope },
+    ),
+  )
+  if (data.locale !== 'pt-BR' && data.locale !== 'en' && data.locale !== null) return invalid()
+  return {
+    display_name: text(data.display_name),
+    locale: data.locale,
+  }
+}
+export async function changePassword(
+  input: PasswordChangeInput,
+  scope?: SessionScope,
+): Promise<PasswordChangeRead> {
+  const data = object(
+    await postJson(
+      '/auth/password/change',
+      { current_password: input.current_password, new_password: input.new_password },
+      { timeoutMs: MUTATION_TIMEOUT_MS, scope, skipUnauthorizedInvalidation: true },
+    ),
+  )
+  if (
+    data.status !== 'ok' ||
+    typeof data.revoked_sessions !== 'number' ||
+    !Number.isSafeInteger(data.revoked_sessions) ||
+    data.revoked_sessions < 0
+  ) {
+    return invalid()
+  }
+  return {
+    status: 'ok',
+    revoked_sessions: data.revoked_sessions,
+    csrf_token: text(data.csrf_token),
+  }
 }

@@ -33,6 +33,16 @@ export async function layoutData(
       next_level_xp: 100,
       achievements: [],
     },
+    '/api/progress/summary': {
+      focus_seconds_7d: 0,
+      focus_seconds_30d: 0,
+      missions_completed_7d: 0,
+      missions_completed_30d: 0,
+      streak: 0,
+      flashcards_due: 0,
+      flashcards_reviewed_7d: 0,
+      flashcards_retention_rate: null,
+    },
   }
   await page.route('**/api/**', (route) => {
     const pathname = new URL(route.request().url()).pathname

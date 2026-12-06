@@ -4,6 +4,7 @@ import {
   getSessionContext,
   subscribeSessionInvalidation,
   reportSessionObserverFailure,
+  updateCsrfToken,
   SessionChangedError,
   type SessionContext,
 } from '../../shared/api/sessionContext'
@@ -121,6 +122,30 @@ export class SessionStore {
   }
   invalidate(): void {
     this.invalidateMemory()
+  }
+  /** Atualiza `display_name` em memória na conta autenticada sem reiniciar a sessão. */
+  updateAccountDisplayName(displayName: string, expectedScope?: SessionScope): void {
+    const scope = this.state.scope
+    if (
+      scope === null ||
+      (expectedScope !== undefined &&
+        (scope.accountId !== expectedScope.accountId ||
+          scope.sessionId !== expectedScope.sessionId ||
+          scope.epoch !== expectedScope.epoch ||
+          scope.offlineUntil !== expectedScope.offlineUntil))
+    ) {
+      throw new SessionChangedError()
+    }
+    if (this.state.account === null) return
+    this.publish({
+      ...this.state,
+      account: Object.freeze({ ...this.state.account, display_name: displayName }),
+    })
+  }
+  /** Atualiza o token CSRF em memória após troca de senha sem invalidar a sessão corrente. */
+  rotateCsrfToken(csrfToken: string, expectedScope?: SessionScope): void {
+    const targetScope = expectedScope ?? this.state.scope ?? undefined
+    updateCsrfToken(csrfToken, targetScope)
   }
   async getLogoutSummary(): Promise<LocalLogoutSummary & Readonly<{ scope: SessionScope }>> {
     const scope = this.state.scope

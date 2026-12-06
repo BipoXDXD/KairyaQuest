@@ -39,10 +39,10 @@ from kairyaquest.modules.users.auth_domain import AuthenticatedAccount
 
 AGORA = datetime(2026, 9, 18, 15, 0, tzinfo=UTC)
 
-# Uma consulta das missoes, uma das evidencias, uma das avaliacoes e uma do
-# historico de prazos (o `reschedules` do Incremento F): o numero e fixo,
-# qualquer que seja o tamanho da lista.
-CONSULTAS_DA_LISTAGEM = 4
+# Uma consulta das missoes, uma das evidencias, uma das avaliacoes, uma do
+# historico de prazos (o `reschedules` do Incremento F) e uma das sessoes de
+# foco (B1.1): o numero e fixo, qualquer que seja o tamanho da lista.
+CONSULTAS_DA_LISTAGEM = 5
 
 
 @contextmanager

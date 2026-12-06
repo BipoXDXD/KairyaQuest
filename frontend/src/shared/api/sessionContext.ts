@@ -8,16 +8,32 @@ export type SessionInvalidation = Readonly<{
 type InvalidationListener = (event: SessionInvalidation) => void | Promise<void>
 export type SessionInvalidationOptions = { requiredForBlocking?: boolean }
 const invalidations = new WeakMap<SessionContext, Map<InvalidationListener, boolean>>()
-let current: SessionContext = Object.freeze({ scope: null, csrfToken: null })
+let currentCsrfToken: string | null = null
+let current: SessionContext = Object.freeze({
+  scope: null,
+  get csrfToken() {
+    return currentCsrfToken
+  },
+})
 export function getSessionContext(): SessionContext {
   return current
 }
 export function setSessionContext(context: SessionContext): void {
   invalidations.delete(current)
+  const nextScope = context.scope === null ? null : Object.freeze({ ...context.scope })
+  currentCsrfToken = context.csrfToken
   current = Object.freeze({
-    scope: context.scope === null ? null : Object.freeze({ ...context.scope }),
-    csrfToken: context.csrfToken,
+    scope: nextScope,
+    get csrfToken() {
+      return currentCsrfToken
+    },
   })
+}
+/** Atualiza o token CSRF da sessão ativa sem invalidar observadores já montados no mesmo escopo. */
+export function updateCsrfToken(csrfToken: string, expectedScope?: SessionScope): void {
+  if (current.scope === null) throw new SessionChangedError()
+  assertSessionContext(current, expectedScope)
+  currentCsrfToken = csrfToken
 }
 export class SessionChangedError extends Error {
   readonly code = 'session_changed'

@@ -11,15 +11,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import Select, select, tuple_
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from kairyaquest.core.clock import Clock
 from kairyaquest.core.errors import (
     EstimativaForaDoLimite,
     MissaoExpiradaError,
-    MissaoNaoEncontradaError,
-    NaoPertenceAoUsuarioError,
     OperacaoReutilizadaError,
     PrazoDerivadoError,
     PrazoExpiradoError,
@@ -40,34 +37,39 @@ from kairyaquest.modules.missions.domain import (
     validar_reagendamento,
     validar_transicao,
 )
+from kairyaquest.modules.missions.focus_service import (
+    abrir_foco_ao_iniciar,
+    fechar_foco_ao_concluir,
+)
 from kairyaquest.modules.missions.models import (
     Mission,
     MissionEvidence,
     MissionOperation,
     MissionReschedule,
 )
+from kairyaquest.modules.missions.operations import (
+    UNICIDADE_DA_OPERACAO as UNICIDADE_DA_OPERACAO,
+)
+from kairyaquest.modules.missions.operations import (
+    buscar_para_escrever as buscar_para_escrever,
+)
+from kairyaquest.modules.missions.operations import (
+    exigir_mesma_operacao as _exigir_mesma_operacao,
+)
+from kairyaquest.modules.missions.operations import (
+    gravar_operacao as _gravar_operacao,
+)
+from kairyaquest.modules.missions.operations import (
+    mensagem_de_reuso as _reuso,
+)
+from kairyaquest.modules.missions.operations import (
+    operacao_gravada as _operacao_gravada,
+)
 from kairyaquest.modules.progression.service import registrar_conclusao
 
-# O tipo da operacao registrada em `mission_operations.kind`: QUAL operacao
-# aquele identificador nomeou. O inicio e o reagendamento tambem gravam
-# aqui.
-#
-# A consulta de idempotencia NAO filtra por `kind`, e isso e deliberado. A
-# restricao UNIQUE do banco e sobre `(user_id, operation_id)`, entao uma chave
-# gasta num inicio ja esta gasta para a conclusao. Filtrar por tipo faria a
-# consulta nao enxergar essa chave, e o INSERT seguinte esbarraria na UNIQUE
-# assim mesmo -- trocando um erro de dominio explicado por uma violacao crua.
-# A consulta le todos os tipos e CONFERE o tipo depois; e o que mantem a regra
-# do banco e a do codigo falando da mesma coisa.
 CONCLUSAO = TipoDeOperacao.CONCLUSAO
 INICIO = TipoDeOperacao.INICIO
 REAGENDAMENTO = TipoDeOperacao.REAGENDAMENTO
-
-# O nome que a migracao deu a restricao unica. Serve para reconhecer QUAL
-# IntegrityError e o conflito de identificador: traduzir qualquer
-# IntegrityError faria uma violacao de chave estrangeira ser reportada ao
-# cliente como "chave reutilizada", que e mentira.
-UNICIDADE_DA_OPERACAO = "uq_mission_operations_operation_id"
 
 # Os limites de NEGOCIO da avulsa (pendencia 26), distintos do teto tecnico
 # `MAIOR_INTEIRO_DA_COLUNA` do schema, que so protege a coluna int4. A
@@ -214,6 +216,7 @@ def _avulsas_em_ordem(user_id: int) -> Select[Mission]:
             selectinload(Mission.evidence),
             selectinload(Mission.evaluation),
             selectinload(Mission.reschedules),
+            selectinload(Mission.focus_sessions),
         )
         .where(
             Mission.user_id == user_id,
@@ -336,6 +339,7 @@ def concluir_missao(
         )
     )
     _gravar_operacao(session, operation_id)
+    fechar_foco_ao_concluir(session, missao, agora)
 
     # O credito da progressao, na MESMA transacao (D3) e com a missao ja
     # travada. Depois do `flush` da operacao, e nao antes (decisao P1 do plano
@@ -343,29 +347,6 @@ def concluir_missao(
     # operacao FORA do `try` que traduz o reuso de chave.
     registrar_conclusao(session, missao, agora)
     return missao
-
-
-def _gravar_operacao(session: Session, operation_id: str) -> None:
-    """O `flush` da operacao, com a janela que a trava NAO fecha: duas missoes
-    diferentes com a mesma chave nao disputam trava, e quem recusa e a UNIQUE
-    -- a recusa sai com a mesma cara do caminho sequencial."""
-    try:
-        session.flush()
-    except IntegrityError as erro:
-        if UNICIDADE_DA_OPERACAO not in str(erro.orig):
-            raise
-        raise OperacaoReutilizadaError(_reuso(operation_id)) from erro
-
-
-def _operacao_gravada(
-    session: Session, user_id: int, operation_id: str
-) -> MissionOperation | None:
-    return session.scalar(
-        select(MissionOperation).where(
-            MissionOperation.user_id == user_id,
-            MissionOperation.operation_id == operation_id,
-        )
-    )
 
 
 def iniciar_missao(
@@ -405,6 +386,7 @@ def iniciar_missao(
         )
     )
     _gravar_operacao(session, operation_id)
+    abrir_foco_ao_iniciar(session, missao, agora)
     return missao
 
 
@@ -509,78 +491,4 @@ def missao_reagendavel(
         or missao.state is MissionState.CONCLUIDA
     ):
         return None
-    return missao
-
-
-def _reuso(operation_id: str) -> str:
-    """A mensagem do reuso de identificador, escrita uma vez so.
-
-    Ela explica o bloqueio (README s8) sem dizer NADA sobre a outra operacao:
-    nem o id da missao, nem o tipo. Quem pediu nao tem direito a saber que a
-    chave caiu numa missao especifica -- saber isso ja e informacao sobre um
-    recurso que nao foi autorizado a ver. O `operation_id` aparece porque foi
-    o proprio cliente que o enviou.
-    """
-    return (
-        f"o identificador de operacao '{operation_id}' ja pertence a outra "
-        "operacao; envie um identificador novo"
-    )
-
-
-def _exigir_mesma_operacao(
-    ja_feita: MissionOperation, mission_id: int, operation_id: str, kind: str
-) -> None:
-    """Confere que a operacao encontrada e a MESMA que se esta pedindo.
-
-    Duas dimensoes, e as duas importam:
-
-    - **missao diferente**: a chave foi gasta em outra missao. Sem esta
-      conferencia, `concluir_missao(missao_b, chave_da_missao_a)` devolveria
-      a missao A como sucesso.
-    - **tipo diferente**: a chave foi gasta em outra operacao da mesma
-      missao. Sem esta conferencia, a chave do inicio reenviada na conclusao
-      devolveria como "concluida" uma missao que so foi iniciada. E um
-      registro de inicio, nao de conclusao.
-    """
-    if ja_feita.mission_id != mission_id or ja_feita.kind != kind:
-        raise OperacaoReutilizadaError(_reuso(operation_id))
-
-
-def buscar_para_escrever(
-    session: Session, user_id: int, mission_id: int, *, travar: bool = False
-) -> Mission:
-    """A missao do usuario, ou o erro que explica o bloqueio (README s8).
-
-    A propriedade é conferida sem trava antes de qualquer escrita.
-    Os erros de ausência e de outro dono preservam o mesmo 404 HTTP.
-
-    `travar=True` emite `SELECT ... FOR UPDATE`. Sob READ COMMITTED -- o
-    isolamento padrao do PostgreSQL -- uma leitura comum nunca espera por
-    ninguem, entao duas conexoes leem a mesma missao `pendente` e ambas
-    concluem: o UPDATE da segunda espera a primeira, mas depois segue em
-    frente sobre a versao nova da linha, sem erro nenhum. O resultado sao
-    duas conclusoes e dois registros de operacao. `FOR UPDATE` move a espera
-    para a LEITURA, que e onde a decisao e tomada.
-
-    Com a trava, `populate_existing` tambem: o `SELECT ... FOR UPDATE` sai de
-    qualquer jeito, mas, sem ele, uma missao que ja estava no identity map
-    desta sessao NAO e sobrescrita pela linha lida -- a decisao seria tomada
-    sobre o prazo e o estado de ANTES da espera (provado
-    por `test_a_missao_ja_carregada_na_sessao_e_relida_depois_da_trava`).
-    """
-    owner = session.scalar(select(Mission.user_id).where(Mission.id == mission_id))
-    if owner is None:
-        raise MissaoNaoEncontradaError(f"missao {mission_id} nao existe")
-    if owner != user_id:
-        raise NaoPertenceAoUsuarioError(
-            f"missao {mission_id} nao pertence ao usuario {user_id}"
-        )
-    query = select(Mission).where(Mission.id == mission_id, Mission.user_id == user_id)
-    if travar:
-        query = query.with_for_update().execution_options(populate_existing=True)
-    missao = session.scalar(query)
-    # A releitura também filtra o dono: remoção/troca durante a espera não
-    # autoriza a versão que estava no identity map antes da trava.
-    if missao is None:
-        raise MissaoNaoEncontradaError(f"missao {mission_id} nao existe")
     return missao

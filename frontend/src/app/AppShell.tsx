@@ -13,6 +13,7 @@ import { flushSync } from 'react-dom'
 import type { SessionStore } from '../features/auth'
 import type { LanternTrailHandle } from '../features/campaigns'
 import type { DraftEditorTarget } from '../features/drafts'
+import { countLocalDueCards } from '../features/flashcards'
 import { KairyaBubble } from '../features/kairya'
 import { TutorPanel, type TutorPanelHandle } from '../features/tutoring'
 import { Campaigns } from '../pages/Campaigns'
@@ -131,6 +132,21 @@ export function AppShell({
     undefined,
   )
   const [planResourceKey, setPlanResourceKey] = useState<string | undefined>(undefined)
+  const [dueFlashcardsCount, setDueFlashcardsCount] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    void countLocalDueCards(scope)
+      .then((count) => {
+        if (active) setDueFlashcardsCount(count)
+      })
+      .catch(() => {
+        if (active) setDueFlashcardsCount(0)
+      })
+    return () => {
+      active = false
+    }
+  }, [scope, activeArea])
 
   const activity = useMemo(() => new ActivityCoordinator(), [])
   const activitySnapshot = useSyncExternalStore(activity.subscribe, activity.getSnapshot)
@@ -255,6 +271,9 @@ export function AppShell({
           })
           navigateArea('flashcards', { clearDraftRouting: false })
         },
+        'create-mission': () => {
+          navigateArea('headquarters')
+        },
       }
       await openDraftEditor(target, editors)
     },
@@ -270,7 +289,11 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-bg-canvas text-text-primary lg:flex">
-      <SideNav active={activeArea} onNavigate={(area) => navigateArea(area)} />
+      <SideNav
+        active={activeArea}
+        onNavigate={(area) => navigateArea(area)}
+        dueFlashcardsCount={dueFlashcardsCount}
+      />
       <div className="headquarters-layout min-w-0 flex-1 lg:flex">
         <main className="area-main area-main--fab-clearance mx-auto w-full min-w-0 flex-1 px-4 pt-8 lg:px-6 lg:py-8 xl:p-8">
           {updateSlot.status === 'registered' && (
@@ -336,6 +359,7 @@ export function AppShell({
                 initialDeckId={route.deckId}
                 initialSection={flashcardsSection}
                 readOnly={activitySnapshot.frozen}
+                onDueCountChange={setDueFlashcardsCount}
               />
               <LazyRouteFocus
                 targetId={FLASHCARDS_HEADING_ID}
@@ -390,6 +414,7 @@ export function AppShell({
               <InstallNotice controller={installController} />
             </div>
           )}
+          <div aria-hidden="true" className="h-16 lg:hidden" />
         </main>
 
         <TutorPanel

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from kairyaquest.modules.progression.domain import ConquistaDoPainel, Rank
 from kairyaquest.modules.progression.service import Progresso, Recompensa
+from kairyaquest.modules.progression.summary import ResumoDeEstudo
 
 
 class AchievementRead(BaseModel):
@@ -77,4 +78,30 @@ class RewardRead(BaseModel):
                 UnlockedAchievementRead.da_conquista(c)
                 for c in recompensa.achievements_unlocked
             ],
+        )
+
+
+class ProgressSummaryRead(BaseModel):
+    """Resumo analitico de foco, missoes e retencao em flashcards."""
+
+    focus_seconds_7d: int
+    focus_seconds_30d: int
+    missions_completed_7d: int
+    missions_completed_30d: int
+    streak: int
+    flashcards_due: int
+    flashcards_reviewed_7d: int
+    flashcards_retention_rate: float | None
+
+    @classmethod
+    def do_resumo(cls, resumo: ResumoDeEstudo) -> ProgressSummaryRead:
+        return cls(
+            focus_seconds_7d=resumo.focus_seconds_7d,
+            focus_seconds_30d=resumo.focus_seconds_30d,
+            missions_completed_7d=resumo.missions_completed_7d,
+            missions_completed_30d=resumo.missions_completed_30d,
+            streak=resumo.streak,
+            flashcards_due=resumo.flashcards_due,
+            flashcards_reviewed_7d=resumo.flashcards_reviewed_7d,
+            flashcards_retention_rate=resumo.flashcards_retention_rate,
         )

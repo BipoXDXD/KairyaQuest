@@ -18,8 +18,19 @@ function progressBody(xp: number, level = 1, floor = 0, next = 100): Progress {
   return { xp_total: xp, level, level_floor_xp: floor, next_level_xp: next, achievements: [] }
 }
 
+const EMPTY_SUMMARY = {
+  focus_seconds_7d: 0,
+  focus_seconds_30d: 0,
+  missions_completed_7d: 0,
+  missions_completed_30d: 0,
+  streak: 0,
+  flashcards_due: 0,
+  flashcards_reviewed_7d: 0,
+  flashcards_retention_rate: null,
+}
+
 /**
- * A pagina busca tres recursos na montagem: ciclo, missoes e progresso.
+ * A pagina busca quatro recursos na montagem: ciclo, missoes, progresso e resumo de estudo.
  */
 function stubPage() {
   stubViewport('desktop')
@@ -35,6 +46,7 @@ function stubPage() {
       }),
     'GET /api/missions': () => Response.json([]),
     'GET /api/progress': () => Response.json(progressBody(20)),
+    'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
   })
 }
 
@@ -88,7 +100,8 @@ describe('Headquarters', () => {
     expect(requestsTo(fetchMock, 'GET /api/cycle')).toHaveLength(1)
     expect(requestsTo(fetchMock, 'GET /api/missions')).toHaveLength(1)
     expect(requestsTo(fetchMock, 'GET /api/progress')).toHaveLength(1)
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(requestsTo(fetchMock, 'GET /api/progress/summary')).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it('compoe a missao de hoje acima do quadro de avulsas', async () => {
@@ -202,6 +215,7 @@ describe('Headquarters', () => {
         }),
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressBody(xp)),
+      'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
     })
     const ref = createRef<HeadquartersHandle>()
     renderWithI18n(<Headquarters ref={ref} />)
@@ -310,6 +324,7 @@ describe('Headquarters', () => {
       'GET /api/missions': () => Response.json([avulsa]),
       'GET /api/progress': (_init, call) =>
         call === 1 ? Response.json(progressBody(20)) : segundoProgresso,
+      'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
       'POST /api/missions/21/complete': () => Response.json(completion),
     })
 
@@ -401,6 +416,7 @@ describe('Headquarters', () => {
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': (_init, call) =>
         Response.json(call === 1 ? progressBody(20) : progressBody(60)),
+      'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
       'POST /api/missions/22/complete': () => Response.json(completion),
     })
 
@@ -465,6 +481,7 @@ describe('Headquarters: a celebracao da Kairya', () => {
         }),
       'GET /api/missions': () => Response.json(missions),
       'GET /api/progress': () => Response.json(progressBody(20)),
+      'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
       ...extra,
     })
   }
@@ -595,6 +612,7 @@ describe('Headquarters: saudação do dia', () => {
         }),
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressBody(20)),
+      'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
     })
   }
 
@@ -741,6 +759,7 @@ describe('Headquarters: saudação do dia', () => {
         }),
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressBody(20)),
+      'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
       'POST /api/missions/22/complete': () => Response.json({ ...concluida, reward }),
     })
     const storage = memoryStorage()
@@ -838,5 +857,18 @@ describe('Headquarters: saudação do dia', () => {
     expect(await findGreeting()).toHaveTextContent('Bom dia.')
     expect(storage.getItem('kairyaquest.lastGreeting')).toBe('2026-11-10')
     await settle()
+  })
+
+  it('renderiza o banner dojo com lantern-still.webp e glow apenas sob motion-safe', async () => {
+    stubPage()
+    renderWithI18n(<Headquarters />)
+    await settle()
+
+    const banner = screen.getByTestId('hq-dojo-banner')
+    const img = within(banner).getByRole('presentation', { hidden: true })
+    expect(img).toHaveAttribute('src', '/art/focus/lantern-still.webp')
+    expect(within(banner).getByTestId('hq-dojo-lantern-frame')).toHaveClass(
+      'motion-safe:shadow-glow-lantern',
+    )
   })
 })

@@ -1,4 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/react'
+import axe from 'axe-core'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../test/i18n'
 import { APP_PATHS } from './routes'
@@ -103,5 +104,25 @@ describe('SideNav', () => {
     expect(
       switcher.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+  })
+
+  it('exibe badge de cartoes devidos em Flashcards apenas quando dueFlashcardsCount > 0 e passa axe', async () => {
+    const view = renderWithI18n(
+      <SideNav active="headquarters" onNavigate={vi.fn()} dueFlashcardsCount={0} />,
+    )
+    expect(screen.queryByTestId('nav-flashcards-due')).toBeNull()
+
+    view.rerender(<SideNav active="flashcards" onNavigate={vi.fn()} dueFlashcardsCount={4} />)
+    const badge = screen.getByTestId('nav-flashcards-due')
+    expect(badge).toHaveTextContent('4')
+    expect(screen.getByTestId('nav-flashcards')).toHaveAccessibleName('Flashcards, 4 para revisar')
+    expect(within(screen.getByRole('navigation')).getByRole('list')).toHaveClass(
+      'mobile-bottom-nav',
+    )
+    for (const link of screen.getAllByRole('link')) {
+      expect(link).toHaveClass('min-h-11')
+    }
+    const audit = await axe.run(view.container)
+    expect(audit.violations).toEqual([])
   })
 })

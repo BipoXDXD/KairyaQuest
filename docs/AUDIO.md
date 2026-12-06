@@ -31,11 +31,12 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 
 ### 2.1 Falas EN
 
-| Lote      | Modelo      | Voz       | Data       | Falas                               | Tomadas            | Créditos  |
-| --------- | ----------- | --------- | ---------- | ----------------------------------- | ------------------ | --------- |
-| Medição   | `eleven_v4` | Kairya EN | 10/11/2026 | `greet_morning_1`, `mission_done_1` | 2 por fala (A e B) | 170       |
-| Restante  | `eleven_v4` | Kairya EN | 10/11/2026 | as outras 34                        | 1 por fala         | 1.844     |
-| **Total** |             |           |            | **36**                              |                    | **2.014** |
+| Lote      | Modelo      | Voz       | Data       | Falas                                                                 | Tomadas            | Créditos  |
+| --------- | ----------- | --------- | ---------- | --------------------------------------------------------------------- | ------------------ | --------- |
+| Medição   | `eleven_v4` | Kairya EN | 10/11/2026 | `greet_morning_1`, `mission_done_1`                                   | 2 por fala (A e B) | 170       |
+| Restante  | `eleven_v4` | Kairya EN | 10/11/2026 | as outras 34                                                          | 1 por fala         | 1.844     |
+| M1.2      | `eleven_v4` | Kairya EN | 06/12/2026 | `focus_paused_1`, `focus_resumed_1`, `flashcards_done_1`, `flashcards_done_2` | 1 por fala | 251       |
+| **Total** |             |           |            | **40**                                                                |                    | **2.265** |
 
 - **Texto:** o de `kairya.lines.<id>` no catálogo EN, com a tag de direção
   `[warmly]` no início, que combina com a §6 de `docs/kairya/voz.md`. A tag
@@ -53,17 +54,19 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 
 ### 2.2 Falas PT
 
-| Lote      | Modelo      | Voz       | Data       | Falas                               | Tomadas    | Créditos  |
-| --------- | ----------- | --------- | ---------- | ----------------------------------- | ---------- | --------- |
-| Medição   | `eleven_v4` | Kairya PT | 10/11/2026 | `greet_morning_1`, `mission_done_1` | 1 por fala | 92        |
-| Restante  | `eleven_v4` | Kairya PT | 10/11/2026 | as outras 34                        | 1 por fala | 1.820     |
-| **Total** |             |           |            | **36**                              |            | **1.912** |
+| Lote      | Modelo      | Voz       | Data       | Falas                                                                 | Tomadas    | Créditos  |
+| --------- | ----------- | --------- | ---------- | --------------------------------------------------------------------- | ---------- | --------- |
+| Medição   | `eleven_v4` | Kairya PT | 10/11/2026 | `greet_morning_1`, `mission_done_1`                                   | 1 por fala | 92        |
+| Restante  | `eleven_v4` | Kairya PT | 10/11/2026 | as outras 34                                                          | 1 por fala | 1.820     |
+| M1.2      | `eleven_v4` | Kairya PT | 06/12/2026 | `focus_paused_1`, `focus_resumed_1`, `flashcards_done_1`, `flashcards_done_2` | 1 por fala | 232       |
+| **Total** |             |           |            | **40**                                                                |            | **2.144** |
 
 - **Texto:** o de `kairya.lines.<id>` no catálogo PT, com uma tag de direção no
   início. `[excited]` nas comemorações (`mission_done_*`,
-  `weekly_trial_done_*`, `level_up_*`, `achievement_*`, `streak_kept_*`), para
+  `weekly_trial_done_*`, `level_up_*`, `achievement_*`, `streak_kept_*`,
+  `flashcards_done_*`), para
   a empolgação real que o dono pediu na §6.2 de `docs/kairya/voz.md`;
-  `[warmly]` em todas as outras. A tag entra na contagem de caracteres cobrada.
+  `[warmly]` em todas as outras (`focus_paused_1`, `focus_resumed_1` inclusas). A tag entra na contagem de caracteres cobrada.
 - **Autorização:** o dono deu o OK da medição e do lote junto com a escolha da
   voz, com a condição de receber o custo real de cada um.
 - **Teto do lote:** 2.800 créditos, com refação seletiva só das falas que a QA
@@ -81,11 +84,12 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 
 ### 2.3 Efeitos
 
-| Lote      | Modelo                    | Data       | Efeitos        | Variações    | Créditos |
-| --------- | ------------------------- | ---------- | -------------- | ------------ | -------- |
-| Medição   | `eleven_text_to_sound_v2` | 11/11/2026 | `mission_done` | 2 (A e B)    | 34       |
-| Restante  | `eleven_text_to_sound_v2` | 11/11/2026 | os outros 11   | 2 por efeito | 374      |
-| **Total** |                           |            | **12**         |              | **408**  |
+| Lote      | Modelo                    | Data       | Efeitos                    | Variações    | Créditos |
+| --------- | ------------------------- | ---------- | -------------------------- | ------------ | -------- |
+| Medição   | `eleven_text_to_sound_v2` | 11/11/2026 | `mission_done`             | 2 (A e B)    | 34       |
+| Restante  | `eleven_text_to_sound_v2` | 11/11/2026 | os outros 11               | 2 por efeito | 374      |
+| M1.2      | `eleven_text_to_sound_v2` | 06/12/2026 | `card_flip`, `focus_chime` | 2 por efeito | 68       |
+| **Total** |                           |            | **14**                     |              | **476**  |
 
 Um arquivo por linha (o teste `sfx.assets.test.ts` confere que cada efeito está aqui):
 
@@ -103,18 +107,19 @@ Um arquivo por linha (o teste `sfx.assets.test.ts` confere que cada efeito está
 | frontend/public/audio/sfx/streak_kept.mp3           | streak_kept           | Single soft wooden clapper tap with a short warm chime, steady                           | 0.8             | eleven_text_to_sound_v2 | 11/11/2026 | 34                     | A        |
 | frontend/public/audio/sfx/trail_step.mp3            | trail_step            | Single soft footstep on a stone path at night, quiet                                     | 0.5             | eleven_text_to_sound_v2 | 11/11/2026 | 34                     | B        |
 | frontend/public/audio/sfx/panel_open.mp3            | panel_open            | Soft sliding paper door opening, gentle wooden glide, quiet                              | 0.8             | eleven_text_to_sound_v2 | 11/11/2026 | 34                     | B        |
+| frontend/public/audio/sfx/card_flip.mp3             | card_flip             | Soft crisp paper index card turning over on a wooden desk, quiet                         | 0.5             | eleven_text_to_sound_v2 | 06/12/2026 | 34                     | A        |
+| frontend/public/audio/sfx/focus_chime.mp3           | focus_chime           | Gentle warm resonant singing bowl tap with soft wooden overtone, calm                   | 1.0             | eleven_text_to_sound_v2 | 06/12/2026 | 34                     | B        |
 
 - **Prompt:** o de `SFX_GUIDE` em `frontend/src/features/kairya/recordingScript.ts`.
   O modelo não aceita duração: a do guia é alvo, e o aparo vem no pós-processo.
 - **Variação escolhida (QA automática):** a que tem o som inteiro, sem cauda
   longa de silêncio e dentro de ~2 s. B em `mission_done`, `proposal_arrived`,
-  `message_sent`, `trail_step` e `panel_open`; A nos outros sete. Descartadas:
-  `xp_tick` B (quase só silêncio) e `soft_error` B (5 s, longa demais).
+  `message_sent`, `trail_step`, `panel_open` e `focus_chime`; A nos outros oito. Descartadas:
+  `xp_tick` B (quase só silêncio), `soft_error` B (5 s, longa demais), `card_flip` B (1,67 s, longa para virar carta) e `focus_chime` A (0,52 s, curta demais).
 - **Pós-processo:** `scripts/encode-audio.sh <bruto> <saída> sfx trim`
   (loudnorm em -20 LUFS, mono, 44,1 kHz, mp3 CBR de 64 kbps, aparo das bordas).
-  Depois do loudnorm, `soft_error` e `xp_tick` ficaram com pico acima de 0 dBFS.
-  Os dois receberam -3 dB numa segunda passada (`volume=-3dB`, mesmo formato).
-  Todos ficam com pico ≤ -1,5 dBFS.
+  Depois do loudnorm, `soft_error`, `xp_tick` e `card_flip` ficaram com pico em 0 dBFS.
+  Receberam -3 dB numa segunda passada (`volume=-3dB`, mesmo formato), ficando com pico ≤ -1,5 dBFS (`card_flip`: -2,6 dBFS, 6.269 bytes; `focus_chime`: -8,7 dBFS, 16.300 bytes).
 - **Loudness medida (ebur128, aproximada):** `level_up` -20,4 LUFS;
   `lantern_lit` -22,3 LUFS; `soft_error` -25,5 LUFS depois do ajuste. Efeitos
   abaixo de 0,4 s, como `xp_tick`, ficam curtos demais para o integrado do
@@ -145,6 +150,6 @@ conquista, depois o efeito do tipo da missão (`lantern_lit` na diária,
 
 | Item     | Créditos |
 | -------- | -------- |
-| Falas EN | 2.014    |
-| Falas PT | 1.912    |
-| Efeitos  | 408      |
+| Falas EN | 2.265    |
+| Falas PT | 2.144    |
+| Efeitos  | 476      |

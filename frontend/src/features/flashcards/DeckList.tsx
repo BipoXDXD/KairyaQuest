@@ -128,7 +128,7 @@ export function DeckList({
           <Skeleton lines={3} label={t('flashcards.page.loading')} />
         ) : combined.length === 0 ? (
           <EmptyState
-            art="plan"
+            art="flashcards"
             headingLevel={3}
             title={t('flashcards.decks.emptyTitle')}
             body={t('flashcards.decks.emptyBody')}

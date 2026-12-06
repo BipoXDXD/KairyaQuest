@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Button, ConfirmDialog, Panel } from '../../shared/ui'
+import { Badge, Button, ConfirmDialog, EmptyState, Panel, Skeleton } from '../../shared/ui'
 import { useT } from '../../shared/i18n/useT'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useLocale } from '../../shared/i18n/useLocale'
@@ -48,7 +48,17 @@ const LABELS: Record<DraftKind, MessageKey> = {
   'weekly-plan': 'drafts.kind.weekly',
   'card-editor': 'drafts.kind.card',
   'card-suggestion': 'drafts.kind.suggestion',
+  'create-mission': 'drafts.kind.createMission',
 }
+const KIND_ORDER: readonly DraftKind[] = [
+  'tutor-message',
+  'evidence',
+  'reschedule',
+  'weekly-plan',
+  'card-editor',
+  'card-suggestion',
+  'create-mission',
+]
 const ERRORS: Partial<Record<LocalStorageError['code'], MessageKey>> = {
   quota_exceeded: 'drafts.error.quota',
   future_schema: 'drafts.error.schema',
@@ -94,6 +104,7 @@ function ScopedDraftsHub({ scope, onOpen, readOnly = false, tryStartAction }: Dr
   const [message, setMessage] = useState<MessageKey | null>(null)
   const [busy, setBusy] = useState(true)
   const [selection, setSelection] = useState<Selection | null>(null)
+  const [kindFilter, setKindFilter] = useState<'all' | DraftKind>('all')
   const [offline, setOffline] = useState(!navigator.onLine)
 
   const execute = useCallback(async (action: () => Promise<void>, release: () => void) => {
@@ -245,113 +256,215 @@ function ScopedDraftsHub({ scope, onOpen, readOnly = false, tryStartAction }: Dr
       if (active.current) await onOpen({ kind: operation.kind, resourceKey: operation.resourceKey })
     })
   }
+  const draftsList = data?.drafts ?? []
+  const kindCounts = new Map<DraftKind, number>()
+  for (const draft of draftsList) {
+    kindCounts.set(draft.kind, (kindCounts.get(draft.kind) ?? 0) + 1)
+  }
+  const filterKinds = KIND_ORDER.filter((kind) => kindCounts.has(kind) || kindFilter === kind)
+  const visibleDrafts =
+    kindFilter === 'all' ? draftsList : draftsList.filter((draft) => draft.kind === kindFilter)
+
   return (
     <section aria-labelledby={titleId} className="space-y-6 text-text-primary">
-      <header className="space-y-3">
-        <h2 ref={headingRef} id={titleId} tabIndex={-1} className="text-2xl">
-          {t('drafts.title')}
-        </h2>
-        <p className="text-text-muted">{t('drafts.intro')}</p>
-        <p className="text-text-muted">{t('drafts.expiry')}</p>
-        {offline && <p>{t('drafts.offline')}</p>}
-        {readOnly && <p>{t('drafts.readOnly')}</p>}
-        <Button
-          ref={refreshRef}
-          disabled={busy || readOnly}
-          onClick={() => {
-            void perform(load)
-          }}
-        >
-          {t('drafts.refresh')}
-        </Button>
-      </header>
+      <Panel elevation="surface">
+        <header className="space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-2">
+              <h2 ref={headingRef} id={titleId} tabIndex={-1} className="text-2xl">
+                {t('drafts.title')}
+              </h2>
+              <p className="max-w-prose text-text-muted">{t('drafts.intro')}</p>
+              <p className="max-w-prose text-sm text-text-muted">{t('drafts.expiry')}</p>
+            </div>
+            <Button
+              ref={refreshRef}
+              variant="secondary"
+              disabled={busy || readOnly}
+              onClick={() => {
+                void perform(load)
+              }}
+            >
+              {t('drafts.refresh')}
+            </Button>
+          </div>
+          {(offline || readOnly) && (
+            <div className="flex flex-col gap-2">
+              {offline && (
+                <p className="rounded-ui border border-border-subtle bg-bg-raised p-3 text-sm text-text-muted">
+                  {t('drafts.offline')}
+                </p>
+              )}
+              {readOnly && (
+                <p className="rounded-ui border border-border-strong bg-bg-raised p-3 text-sm text-feedback-danger">
+                  {t('drafts.readOnly')}
+                </p>
+              )}
+            </div>
+          )}
+        </header>
+      </Panel>
       <p role="status" className="text-feedback-success">
         {message === null ? '' : t(message)}
       </p>
       {error !== null && (
-        <p role="alert" className="text-feedback-danger">
-          {t(error)}
-        </p>
+        <Panel elevation="raised">
+          <p role="alert" className="text-sm text-feedback-danger">
+            {t(error)}
+          </p>
+        </Panel>
       )}
       {data === null ? (
-        error === null && <p>{t('drafts.loading')}</p>
+        error === null && (
+          <Panel>
+            <Skeleton lines={3} label={t('drafts.loading')} />
+          </Panel>
+        )
       ) : (
         <>
           <Panel>
-            <h3 className="text-xl">{t('drafts.available')}</h3>
-            {data.drafts.length === 0 ? (
-              <p className="mt-3 text-text-muted">{t('drafts.empty')}</p>
-            ) : (
-              <ul aria-label={t('drafts.available')} className="divide-y divide-border-subtle">
-                {data.drafts.map((draft, index) => (
-                  <li
-                    key={draft.resourceKey}
-                    className="flex flex-wrap items-center justify-between gap-3 py-4"
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xl">{t('drafts.available')}</h3>
+                {data.drafts.length > 0 && (
+                  <Badge tone="neutral">{String(data.drafts.length)}</Badge>
+                )}
+              </div>
+              {data.drafts.length > 0 && (
+                <div
+                  role="group"
+                  aria-label={t('drafts.filter.label')}
+                  data-testid="drafts-filter-bar"
+                  className="flex flex-wrap gap-2"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={kindFilter === 'all'}
+                    onClick={() => setKindFilter('all')}
+                    className={`min-h-11 rounded-pill border px-4 py-2 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
+                      kindFilter === 'all'
+                        ? 'border-transparent bg-action-primary text-text-on-action'
+                        : 'border-border-strong bg-bg-surface text-text-primary hover:bg-bg-raised'
+                    }`}
                   >
-                    <div className="min-w-0 space-y-1">
-                      <h4 className="text-lg">{t(LABELS[draft.kind])}</h4>
-                      <p className="text-text-muted">
-                        {t('drafts.updated', { date: formatDeadline(draft.updatedAt, locale) })}
-                      </p>
-                      <p className="text-text-muted">
-                        {t('drafts.expires', { date: formatDeadline(draft.expiresAt, locale) })}
-                      </p>
-                      <p className="text-feedback-success">{t('drafts.saved')}</p>
-                    </div>
-                    <div className="flex flex-wrap gap-3">
-                      <Button
-                        aria-label={`${t('drafts.openAction')}: ${t(LABELS[draft.kind])} (${index + 1})`}
-                        disabled={busy || readOnly}
-                        onClick={() => {
-                          void openDraft(draft)
-                        }}
+                    {t('drafts.filter.all', { count: data.drafts.length })}
+                  </button>
+                  {filterKinds.map((kind) => {
+                    const count = kindCounts.get(kind) ?? 0
+                    const selected = kindFilter === kind
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setKindFilter(kind)}
+                        className={`min-h-11 rounded-pill border px-4 py-2 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
+                          selected
+                            ? 'border-transparent bg-action-primary text-text-on-action'
+                            : 'border-border-strong bg-bg-surface text-text-primary hover:bg-bg-raised'
+                        }`}
                       >
-                        {t('drafts.openAction')}
-                      </Button>
-                      <Button
-                        variant="tertiary"
-                        aria-label={`${t('drafts.confirm')}: ${t(LABELS[draft.kind])} (${index + 1})`}
-                        disabled={busy || readOnly}
-                        onClick={(event) => {
-                          void select({ draft }, event.currentTarget)
-                        }}
-                      >
-                        {t('drafts.confirm')}
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+                        {`${t(LABELS[kind])} (${count})`}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              {data.drafts.length === 0 ? (
+                <EmptyState
+                  art="plan"
+                  headingLevel={3}
+                  title={t('drafts.emptyTitle')}
+                  body={t('drafts.empty')}
+                />
+              ) : visibleDrafts.length === 0 ? (
+                <div className="flex flex-col items-start gap-3 rounded-ui border border-border-subtle bg-bg-raised p-4">
+                  <p className="text-text-muted">{t('drafts.filter.empty')}</p>
+                  <Button variant="secondary" onClick={() => setKindFilter('all')}>
+                    {t('drafts.filter.clear')}
+                  </Button>
+                </div>
+              ) : (
+                <ul aria-label={t('drafts.available')} className="grid gap-4 sm:grid-cols-2">
+                  {visibleDrafts.map((draft, index) => (
+                    <li
+                      key={draft.resourceKey}
+                      className="flex flex-col justify-between gap-4 rounded-ui border border-border-subtle bg-bg-raised p-4"
+                    >
+                      <div className="min-w-0 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="text-lg">{t(LABELS[draft.kind])}</h4>
+                          <Badge tone="success">{t('drafts.saved')}</Badge>
+                        </div>
+                        <p className="text-sm text-text-muted">
+                          {t('drafts.updated', { date: formatDeadline(draft.updatedAt, locale) })}
+                        </p>
+                        <p className="text-sm text-text-muted">
+                          {t('drafts.expires', { date: formatDeadline(draft.expiresAt, locale) })}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-3">
+                        <Button
+                          aria-label={`${t('drafts.openAction')}: ${t(LABELS[draft.kind])} (${index + 1})`}
+                          disabled={busy || readOnly}
+                          onClick={() => {
+                            void openDraft(draft)
+                          }}
+                        >
+                          {t('drafts.openAction')}
+                        </Button>
+                        <Button
+                          variant="tertiary"
+                          aria-label={`${t('drafts.confirm')}: ${t(LABELS[draft.kind])} (${index + 1})`}
+                          disabled={busy || readOnly}
+                          onClick={(event) => {
+                            void select({ draft }, event.currentTarget)
+                          }}
+                        >
+                          {t('drafts.confirm')}
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </Panel>
           <Panel>
             <h3 className="text-xl">{t('drafts.operations')}</h3>
             <p className="mt-3 text-text-muted">{t('drafts.operationsHelp')}</p>
             {data.operations.length === 0 ? (
-              <p className="mt-3">{t('drafts.noOperations')}</p>
+              <p className="mt-3 text-text-muted">{t('drafts.noOperations')}</p>
             ) : (
-              <ul aria-label={t('drafts.operations')} className="divide-y divide-border-subtle">
+              <ul aria-label={t('drafts.operations')} className="mt-4 flex flex-col gap-4">
                 {operationGroups(data.operations).map((group, groupIndex) => (
                   <li
                     key={JSON.stringify([group.kind, group.resourceKey])}
-                    className="space-y-3 py-4"
+                    className="space-y-3 rounded-ui border border-border-subtle bg-bg-raised p-4"
                   >
                     <h4 className="text-lg">{t(LABELS[group.kind])}</h4>
                     <ul className="space-y-3">
                       {group.entries.map((operation, index) => (
-                        <li key={operation.operationId}>
-                          <p>
-                            {t('drafts.operation', {
-                              kind: t(LABELS[operation.kind]),
-                              number: index + 1,
-                            })}
-                          </p>
-                          <p>
-                            {t(
-                              operation.state === 'unknown' ? 'drafts.unknown' : 'drafts.prepared',
-                            )}
-                          </p>
-                          <p className="text-text-muted">
+                        <li
+                          key={operation.operationId}
+                          className="space-y-1 rounded-ui border border-border-subtle bg-bg-surface p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-bold">
+                              {t('drafts.operation', {
+                                kind: t(LABELS[operation.kind]),
+                                number: index + 1,
+                              })}
+                            </p>
+                            <Badge tone={operation.state === 'unknown' ? 'danger' : 'action'}>
+                              {t(
+                                operation.state === 'unknown'
+                                  ? 'drafts.unknown'
+                                  : 'drafts.prepared',
+                              )}
+                            </Badge>
+                          </div>
+                          <p className="text-sm text-text-muted">
                             {t('drafts.created', {
                               date: formatDeadline(operation.createdAt, locale),
                             })}

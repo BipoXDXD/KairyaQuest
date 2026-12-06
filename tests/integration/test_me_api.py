@@ -148,7 +148,6 @@ def test_patch_me_repetido_e_idempotente(client: TestClient, session: Session) -
 @pytest.mark.parametrize(
     "corpo",
     [
-        {"locale": "en", "display_name": "X"},
         {"locale": "en", "id": 2},
         {"locale": "en", "role": "admin"},
     ],
