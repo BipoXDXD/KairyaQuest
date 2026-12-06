@@ -553,9 +553,9 @@ def test_script_e2e_garante_variaveis_sinteticas_de_auth_quando_ausentes_ou_vazi
     }
 
 
-def test_e2e_app_liga_flashcards_ao_falso_e_aceita_opt_in_de_email_em_loopback() -> (
-    None
-):
+def test_e2e_app_liga_flashcards_ao_falso_e_aceita_opt_in_de_email_em_loopback(
+    tmp_path: Path,
+) -> None:
     """Flashcards usa o provedor falso; fake email so liga por opt-in sem Resend."""
     probe = """
 import json
@@ -607,12 +607,16 @@ print(json.dumps({
     environment.update(
         {
             "PYTHONPATH": str(SCRIPT.parent.parent / "tests"),
+            "KAIRYAQUEST_DATABASE_URL": (
+                "postgresql+psycopg://synthetic:synthetic@127.0.0.1:9/isolated_test"
+            ),
             "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
             "KAIRYAQUEST_E2E_FAKE_EMAIL": "1",
         }
     )
     resultado = subprocess.run(
         [sys.executable, "-B", "-c", probe],
+        cwd=tmp_path,
         env=environment,
         capture_output=True,
         text=True,
