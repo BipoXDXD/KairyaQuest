@@ -9,8 +9,14 @@ import {
 } from '../../src/shared/audio/audioPlayer'
 import { SOUND_STORAGE_KEY } from '../../src/shared/audio/soundPrefs'
 import { esperarAnimacoesFinitas } from './animacoes'
+import {
+  attachSession,
+  createApiWithClockContext,
+  fetchViaApi,
+  seedLegacyAccount,
+  type SeededAccount,
+} from './auth'
 import { definirRoteiro, reiniciar } from './falso'
-import { API_URL } from './servers'
 
 /**
  * O audio ponta a ponta (Fase 8): o convite, a preferencia, a voz e os efeitos
@@ -121,24 +127,34 @@ async function instalarRelogio(page: Page, instante: string): Promise<void> {
   await page.clock.install({ time: new Date(instante) })
 }
 
+let legacyAccount: SeededAccount
+
 test.beforeAll(async ({ playwright }) => {
-  api = await playwright.request.newContext({ baseURL: API_URL })
-  await fixarRelogioDaApi(manhaDoDia(DIA_PADRAO))
-  const plano = await api.post('/api/plans', {
-    data: {
-      week_start: SEGUNDA,
-      days: DIAS,
-      bonus: {
-        instructions: `Especial do audio (e2e ${EXECUCAO})`,
-        completion_criterion: `Criterio da especial (e2e ${EXECUCAO})`,
-        estimated_minutes: 120,
+  legacyAccount = await seedLegacyAccount()
+  api = await createApiWithClockContext(playwright, legacyAccount)
+  try {
+    await fixarRelogioDaApi(manhaDoDia(DIA_PADRAO))
+    const plano = await api.post('/api/plans', {
+      data: {
+        week_start: SEGUNDA,
+        days: DIAS,
+        bonus: {
+          instructions: `Especial do audio (e2e ${EXECUCAO})`,
+          completion_criterion: `Criterio da especial (e2e ${EXECUCAO})`,
+          estimated_minutes: 120,
+        },
       },
-    },
-  })
-  expect(plano.status(), await plano.text()).toBe(201)
+    })
+    expect(plano.status(), await plano.text()).toBe(201)
+  } catch (error) {
+    await api.delete('/_e2e/clock')
+    await api.dispose()
+    throw error
+  }
 })
 
-test.beforeEach(async () => {
+test.beforeEach(async ({ context }) => {
+  await attachSession(context, legacyAccount)
   await reiniciar()
 })
 
@@ -366,7 +382,7 @@ for (const falha of FALHAS) {
     // alternancia A, B, A vale. A prova aqui e a regra de nao repetir pedido,
     // nao a recompensa (coberta nos outros testes).
     await page.route('**/api/missions/*/complete', async (rota) => {
-      const resposta = await rota.fetch()
+      const resposta = await fetchViaApi(rota)
       const corpo = (await resposta.json()) as Record<string, unknown>
       await rota.fulfill({ response: resposta, json: { ...corpo, reward: null } })
     })
@@ -567,7 +583,7 @@ test('404 na fala de nivel e conquista (avulsa): a legenda aparece, nada quebra 
     Object.defineProperty(Math, 'random', { value: () => 0 })
   })
   await page.route('**/api/missions/*/complete', async (rota) => {
-    const resposta = await rota.fetch()
+    const resposta = await fetchViaApi(rota)
     const corpo = (await resposta.json()) as Record<string, unknown>
     await rota.fulfill({ response: resposta, json: { ...corpo, reward: RECOMPENSA_DE_NIVEL } })
   })

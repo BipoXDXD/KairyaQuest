@@ -30,6 +30,7 @@ ainda nao saiu do navegador.
 
 import asyncio
 import contextlib
+from collections.abc import Callable
 
 import httpx
 from fastapi import APIRouter, Response, status
@@ -106,7 +107,12 @@ class ContaPedidos:
             self._rastreador.sair()
 
 
-def roteador_do_reset(rastreador: RastreadorDePedidos, falso_url: str) -> APIRouter:
+def roteador_do_reset(
+    rastreador: RastreadorDePedidos,
+    falso_url: str,
+    *,
+    ao_resetar: Callable[[], None] | None = None,
+) -> APIRouter:
     """A rota que reinicia o E2E inteiro, na ordem do docstring do modulo."""
     router = APIRouter()
 
@@ -124,6 +130,8 @@ def roteador_do_reset(rastreador: RastreadorDePedidos, falso_url: str) -> APIRou
                     {"em_voo": restantes}, status_code=status.HTTP_409_CONFLICT
                 )
             (await falso.post("/_control/reset")).raise_for_status()
+            if ao_resetar is not None:
+                ao_resetar()
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return router

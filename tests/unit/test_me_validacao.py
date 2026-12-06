@@ -8,13 +8,20 @@ servico, e a sessao substituida nunca e usada.
 """
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 
 from kairyaquest.core.database import get_session
 from kairyaquest.main import app
+from kairyaquest.modules.users.auth_dependencies import (
+    get_authenticated_account,
+    require_auth_csrf,
+)
+from kairyaquest.modules.users.auth_domain import AuthenticatedAccount
 
 
 @pytest.fixture
@@ -22,9 +29,18 @@ def client() -> Iterator[TestClient]:
     """Sessao substituida por `None`: se a rota chegasse ao servico, o teste
     quebraria com `AttributeError`, e nao passaria calado."""
     app.dependency_overrides[get_session] = lambda: None
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.pop(get_session, None)
+    # Só a validação do PATCH; integração exercita a autenticação real.
+    app.dependency_overrides[get_authenticated_account] = lambda: AuthenticatedAccount(
+        1, UUID(int=1), UUID(int=2), datetime(2026, 12, 6, tzinfo=UTC)
+    )
+    app.dependency_overrides[require_auth_csrf] = lambda: None
+    try:
+        with TestClient(app) as c:
+            yield c
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(get_authenticated_account, None)
+        app.dependency_overrides.pop(require_auth_csrf, None)
 
 
 @pytest.mark.parametrize(

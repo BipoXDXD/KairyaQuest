@@ -403,6 +403,7 @@ def test_conflito_gravado_apos_a_consulta_vira_o_mesmo_erro_de_dominio(
         with Session(bind=banco_migrado) as intrusa:
             intrusa.add(
                 MissionOperation(
+                    user_id=ESTUDANTE,
                     operation_id="op-disputada",
                     mission_id=outra_missao_commitada,
                     kind="complete",

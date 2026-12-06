@@ -43,6 +43,7 @@ from sqlalchemy import Engine, delete, event, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from integration.authenticated_client import authenticated_client
 from integration.foto_do_banco import Foto, foto_do_banco
 from kairyaquest.core.clock import get_clock
 from kairyaquest.core.database import get_engine
@@ -309,7 +310,7 @@ def cenario(banco_migrado: Engine) -> Iterator[Cenario]:
 
 
 @pytest.fixture
-def cliente(banco_migrado: Engine) -> Iterator[TestClient]:
+def cliente(legacy_account: None, banco_migrado: Engine) -> Iterator[TestClient]:
     """A API com a sessao REAL da requisicao (`get_session` sobre a engine de
     teste): quem desfaz uma recusa e o fechamento dela, como em producao."""
     sobrepostos: dict[Callable[..., Any], Callable[..., Any]] = {
@@ -317,7 +318,7 @@ def cliente(banco_migrado: Engine) -> Iterator[TestClient]:
         get_clock: lambda: _relogio,
     }
     app.dependency_overrides.update(sobrepostos)
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     for chave in sobrepostos:
         app.dependency_overrides.pop(chave, None)

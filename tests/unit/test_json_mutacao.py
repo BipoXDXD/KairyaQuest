@@ -25,6 +25,7 @@ class SessaoSintetica:
         self.acao = TutorAction(
             id=7,
             message_id=10,
+            user_id=1,
             kind=TipoDeAcao.CRIAR_MISSAO,
             payload={},
             state=EstadoDaAcao.PROPOSTA,
@@ -35,14 +36,13 @@ class SessaoSintetica:
         self.mensagem = TutorMessage(id=10, user_id=1)
         self.commits = 0
 
-    def get(
-        self, modelo: type[Any], identificador: int, **opcoes: Any
-    ) -> TutorAction | TutorMessage | None:
-        if modelo is TutorAction and identificador == 7:
-            return self.acao
-        if modelo is TutorMessage and identificador == 10:
-            return self.mensagem
-        return None
+    def scalar(self, consulta: Any) -> TutorAction:
+        """O caso JSON usa somente a ação 7 do próprio usuário 1.
+
+        Autorização e consultas reais são exercitadas pela matriz A/B; este
+        dublê só permite observar o efeito da recusa e sua idempotência.
+        """
+        return self.acao
 
     def flush(self) -> None:
         pass
@@ -57,7 +57,9 @@ def sessao() -> SessaoSintetica:
 
 
 @pytest.fixture
-def cliente(sessao: SessaoSintetica) -> Iterator[TestClient]:
+def cliente(
+    authenticated_transport: None, sessao: SessaoSintetica
+) -> Iterator[TestClient]:
     anteriores = app.dependency_overrides.copy()
     app.dependency_overrides[get_session] = lambda: cast(Session, sessao)
     app.dependency_overrides[get_clock] = lambda: lambda: AGORA

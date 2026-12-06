@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, delete, text
 from sqlalchemy.orm import Session
 
+from integration.authenticated_client import authenticated_client
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 from kairyaquest.core.database import create_engine_from_url, get_engine
 from kairyaquest.main import app
@@ -55,7 +56,9 @@ def engine_com_pgtz(
 
 
 @pytest.fixture
-def cliente(engine_com_pgtz: Engine, banco_migrado: Engine) -> Iterator[TestClient]:
+def cliente(
+    legacy_account: None, engine_com_pgtz: Engine, banco_migrado: Engine
+) -> Iterator[TestClient]:
     """Cliente com a dependencia de sessao REAL sobre a engine com `PGTZ`.
 
     Real, e nao a sessao do teste: com uma sessao compartilhada, o GET
@@ -69,7 +72,7 @@ def cliente(engine_com_pgtz: Engine, banco_migrado: Engine) -> Iterator[TestClie
     """
     app.dependency_overrides[get_engine] = lambda: engine_com_pgtz
     try:
-        with TestClient(app) as c:
+        with authenticated_client(app) as c:
             yield c
     finally:
         app.dependency_overrides.pop(get_engine, None)

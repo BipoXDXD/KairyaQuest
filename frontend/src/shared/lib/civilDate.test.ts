@@ -113,4 +113,13 @@ describe('formatadores da data civil em cada idioma', () => {
     expect(formatEmKiritimati('2026-09-21', 'en')).toBe('Monday, 09/21')
     expect(weekdayEmKiritimati('2026-09-21', 'en')).toBe('Monday')
   })
+
+  it('nao remapeia anos baixos (0001..0099) para 1901..1999 e respeita bissexto valido', () => {
+    expect(formatCivilDate('0099-12-28', 'pt-BR')).toBe('segunda-feira, 28/12')
+    expect(civilWeekday('0099-12-28', 'pt-BR')).toBe('segunda-feira')
+    expect(civilWeekday('0099-12-28', 'en')).toBe('Monday')
+    expect(formatCivilDate('0004-02-29', 'pt-BR')).toBe('domingo, 29/02')
+    expect(civilWeekday('0004-02-29', 'en')).toBe('Sunday')
+    expect(formatCivilDate('0001-01-01', 'pt-BR')).toBe('segunda-feira, 01/01')
+  })
 })

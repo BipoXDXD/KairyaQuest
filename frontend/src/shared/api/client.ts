@@ -1,3 +1,10 @@
+import type { SessionScope } from '../types/account'
+import {
+  assertSessionContext,
+  getSessionContext,
+  notifySessionInvalidation,
+} from './sessionContext'
+
 /**
  * Cliente HTTP unico da aplicacao.
  *
@@ -185,14 +192,40 @@ async function readCode(response: Response): Promise<string | null> {
  * ler o corpo: os erros antes do stream (503, 409, 422) tem de sair iguais aos
  * de qualquer outro pedido, e o corpo de um 200 e lido em pedacos.
  */
+export interface HttpOptions {
+  /** Bootstrap explícito omite a identidade; capacidade também omite cookies e CSRF. */
+  auth?: 'context' | 'bootstrap' | 'capability'
+  scope?: SessionScope
+  csrfToken?: string
+}
+type ClientRequestInit = RequestInit & HttpOptions
 async function open(
   path: string,
-  init: RequestInit,
+  init: ClientRequestInit,
   onErrorStatus?: () => void,
-): Promise<Response> {
+): Promise<{ response: Response; assertCurrent: () => void }> {
+  const context = getSessionContext()
+  const { auth = 'context', csrfToken, scope, ...transport } = init
+  const headers = new Headers(transport.headers)
+  const assertCurrent = () => {
+    if (auth === 'context' && (context.scope !== null || scope !== undefined))
+      assertSessionContext(context, scope)
+  }
+  assertCurrent()
+  if (auth === 'context' && context.scope !== null)
+    headers.set('X-Session-ID', context.scope.sessionId)
+  if (auth !== 'capability' && transport.method !== undefined && transport.method !== 'GET') {
+    const token = csrfToken ?? context.csrfToken
+    if (token !== null) headers.set('X-CSRF-Token', token)
+  }
   let response: Response
   try {
-    response = await fetch(`${BASE_URL}${path}`, init)
+    response = await fetch(`${BASE_URL}${path}`, {
+      ...transport,
+      headers,
+      credentials: auth === 'capability' ? 'omit' : 'same-origin',
+      cache: 'no-store',
+    })
   } catch (cause) {
     throw new ApiError('Não foi possível falar com o servidor.', null, null, {
       cause,
@@ -200,11 +233,24 @@ async function open(
     })
   }
 
+  assertCurrent()
   if (!response.ok) {
     // O instante e lido ANTES do corpo: e o da chegada da resposta.
     const receivedAt = new Date()
     onErrorStatus?.()
     const code = await readCode(response)
+    assertCurrent()
+    const reason =
+      code === 'session_changed'
+        ? 'session_changed'
+        : response.status === 401
+          ? 'unauthorized'
+          : response.status === 403
+            ? 'forbidden'
+            : null
+    if (auth === 'context' && context.scope !== null && reason !== null) {
+      await notifySessionInvalidation(context, reason)
+    }
     throw new ApiError(`O servidor respondeu ${String(response.status)}.`, response.status, code, {
       kind: 'http',
       retryAfterSeconds: parseRetryAfterSeconds(response.headers.get('Retry-After')),
@@ -212,7 +258,7 @@ async function open(
     })
   }
 
-  return response
+  return { response, assertCurrent }
 }
 
 /**
@@ -223,9 +269,15 @@ async function open(
  * valida o formato do corpo. Validar aqui exigiria um schema por endpoint, e o
  * contrato ja e verificado do outro lado, pelos testes do backend.
  */
-async function send<T>(path: string, init: RequestInit, onErrorStatus?: () => void): Promise<T> {
-  const response = await open(path, init, onErrorStatus)
-  return (await readJsonBody(response)) as T
+async function send<T>(
+  path: string,
+  init: ClientRequestInit,
+  onErrorStatus?: () => void,
+): Promise<T> {
+  const { response, assertCurrent } = await open(path, init, onErrorStatus)
+  const body = await readJsonBody(response)
+  assertCurrent()
+  return body as T
 }
 
 /**
@@ -282,8 +334,17 @@ export const READ_TIMEOUT_MS = 20_000
  * chama continua abortando o pedido, e esse aborto NAO vira prazo: quem
  * cancelou sabe por que cancelou.
  */
-export async function requestJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return sendWithin<T>(path, { headers: { Accept: 'application/json' } }, READ_TIMEOUT_MS, signal)
+export async function requestJson<T>(
+  path: string,
+  signal?: AbortSignal,
+  options: HttpOptions = {},
+): Promise<T> {
+  return sendWithin<T>(
+    path,
+    { ...options, headers: { Accept: 'application/json' } },
+    READ_TIMEOUT_MS,
+    signal,
+  )
 }
 
 /**
@@ -345,7 +406,7 @@ export const EVALUATION_TIMEOUT_MS = 105_000
 export const ERROR_BODY_TIMEOUT_MS = 5_000
 
 /** As opcoes do `postJson`. */
-export interface PostOptions {
+export interface PostOptions extends HttpOptions {
   /**
    * Aborta o pedido depois desse tempo, e a falha sai como `ApiTimeoutError`
    * -- sem status e sem `code`, salvo quando o status ja tinha chegado (ver
@@ -400,12 +461,15 @@ export async function patchJson<T>(
 
 /** O corpo comum de `postJson` e `patchJson`: JSON, cabecalhos e prazo. */
 async function sendWithBody<T>(
-  method: 'POST' | 'PATCH',
+  method: 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body: unknown,
   options: PostOptions,
 ): Promise<T> {
-  const init: RequestInit = {
+  const init: ClientRequestInit = {
+    auth: options.auth,
+    scope: options.scope,
+    csrfToken: options.csrfToken,
     method,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -436,7 +500,7 @@ async function sendWithBody<T>(
  */
 async function sendWithin<T>(
   path: string,
-  init: RequestInit,
+  init: ClientRequestInit,
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<T> {
@@ -583,8 +647,10 @@ export async function* postStream(
   path: string,
   body: unknown,
   signal?: AbortSignal,
+  options: HttpOptions = {},
 ): AsyncGenerator<StreamEvent, void, undefined> {
-  const response = await open(path, {
+  const { response, assertCurrent } = await open(path, {
+    ...options,
     method: 'POST',
     headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -610,6 +676,7 @@ export async function* postStream(
           kind: 'interrupted',
         })
       }
+      assertCurrent()
       if (chunk.done) {
         // O que sobrou no buffer e um quadro que a rede cortou no meio: sem o
         // separador, nao ha evento para entregar.
@@ -629,6 +696,7 @@ export async function* postStream(
             kind: 'format',
           })
         }
+        assertCurrent()
         yield event
         end = buffer.indexOf(FRAME_SEPARATOR)
       }
@@ -638,4 +706,8 @@ export async function* postStream(
     // rejeita com o erro da queda -- que ja foi traduzido acima.
     await reader.cancel().catch(() => undefined)
   }
+}
+
+export function deleteJson<T>(path: string, options: PostOptions = {}): Promise<T> {
+  return sendWithBody<T>('DELETE', path, {}, options)
 }

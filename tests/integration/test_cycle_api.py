@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from integration.authenticated_client import authenticated_client
 from kairyaquest.core.clock import get_clock
 from kairyaquest.core.database import get_session
 from kairyaquest.core.errors import PlanoNaoReplanejavelError
@@ -36,11 +37,11 @@ def ao_meio_dia(dia: date) -> datetime:
 
 
 @pytest.fixture
-def client(session: Session) -> Iterator[TestClient]:
+def client(legacy_account: None, session: Session) -> Iterator[TestClient]:
     """Como em `test_missions_api.py`: a requisicao usa a sessao do teste, e a
     fixture remove a PROPRIA chave no teardown."""
     app.dependency_overrides[get_session] = lambda: session
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     app.dependency_overrides.pop(get_session, None)
 

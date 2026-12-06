@@ -4,7 +4,7 @@ import { test } from './saudacaoJaVista'
 import { randomUUID } from 'node:crypto'
 import { caixasSeSobrepoem } from './caixas'
 import { diaEMes, diasEntre, segundaDaSemana, somarDias } from './datas'
-import { API_URL } from './servers'
+import { createApiWithClockContext, seedLegacyAccount } from './auth'
 
 /**
  * O ciclo ponta a ponta: semear o plano da semana que a API diz ser a atual,
@@ -81,7 +81,7 @@ test.use({ timezoneId: 'America/Sao_Paulo' })
 test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async ({ playwright }) => {
-  const api = await playwright.request.newContext({ baseURL: API_URL })
+  const api = await createApiWithClockContext(playwright, await seedLegacyAccount())
   const ciclo = (await (await api.get('/api/cycle')).json()) as CicloDaApi
   hoje = ciclo.today
   const resposta = await api.post('/api/plans', {
@@ -127,14 +127,15 @@ test('a missao de hoje do plano semeado aparece com a data civil da API, e passa
 
 test('concluir a missao de hoje leva a sequencia a 1, no servidor, e a tela concluida passa no axe', async ({
   page,
+  request,
 }) => {
   const ciclo = await abrirCiclo(page)
 
   // P6: os numeros da recompensa vem da API, e nao de uma constante fixa --
   // outros arquivos do E2E tambem concluem missoes contra o mesmo usuario, e
   // um numero fixo quebraria com a ordem em que os arquivos rodam.
-  const antes = (await (await page.request.get('/api/progress')).json()) as { xp_total: number }
-  const xp = ((await (await page.request.get('/api/cycle')).json()) as { mission: { xp: number } })
+  const antes = (await (await request.get('/api/progress')).json()) as { xp_total: number }
+  const xp = ((await (await request.get('/api/cycle')).json()) as { mission: { xp: number } })
     .mission.xp
 
   await ciclo.getByRole('button', { name: `Concluir a missão: ${missaoDeHoje}` }).click()
@@ -239,6 +240,7 @@ test('Campanhas abre pela navegacao, com a trilha do plano semeado, e passa no a
   page,
 }) => {
   await page.goto('/')
+  await expect(page.getByTestId('side-nav')).toBeVisible()
   // Desktop (projeto chromium padrao): o seletor fica na coluna lateral.
   await afirmarAlvosDoSeletorDeIdioma(page)
   await page.getByTestId('nav-campaigns').click()
@@ -350,6 +352,7 @@ test('Campanhas abre pelo teclado: Tab pelo idioma e pelo som ate a navegacao, E
   page,
 }) => {
   await page.goto('/')
+  await expect(page.getByTestId('side-nav')).toBeVisible()
 
   // O seletor de idioma (PT, EN) fica no bloco da marca, antes das areas.
   const idiomas = seletorDeIdioma(page)
@@ -390,13 +393,14 @@ test.describe('celular', () => {
     const kairya = page.getByTestId('tutor-sheet-open')
     await expect(kairya).toBeVisible()
     const caixaKairya = await kairya.boundingBox()
-    // Os dois botoes das areas, os dois do seletor de idioma (PT/EN) e os dois
-    // de som, que ficam no bloco da marca, dentro da mesma nav: nenhum cobre a
-    // Kairya.
+    // Os links das areas (5) mais os botoes do seletor de idioma (PT/EN) e os
+    // dois de som ficam dentro da mesma nav: nenhum cobre a Kairya.
     const botoesNav = await nav.getByRole('button').all()
-    expect(botoesNav.length).toBe(6)
-    for (const botao of botoesNav) {
-      const caixaBotao = await botao.boundingBox()
+    const linksNav = await nav.getByRole('link').all()
+    expect(botoesNav.length).toBe(4)
+    expect(linksNav.length).toBe(5)
+    for (const controle of [...botoesNav, ...linksNav]) {
+      const caixaBotao = await controle.boundingBox()
       expect(caixasSeSobrepoem(caixaKairya, caixaBotao)).toBe(false)
     }
     await afirmarAlvosDoSeletorDeIdioma(page)

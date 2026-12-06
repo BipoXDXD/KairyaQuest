@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useMissionMutationLifetime } from './missionDrafts'
 import { MUTATION_TIMEOUT_MS, postJson } from '../../shared/api/client'
 import type { Mission } from '../../shared/types/mission'
 import type { MissionCompletion, Reward } from '../../shared/types/reward'
@@ -43,6 +44,11 @@ export interface UseCompleteMissionResult {
   complete: (evidence?: EvidenceDraft) => void
 }
 
+/**
+ * Com scope, o registro hidrata antes de editar e prepara o corpo imutável
+ * antes do POST. Retry retém a identidade original; somente confirmação
+ * correspondente encerra a operação. O modo sem scope mantém o fluxo legado.
+ */
 /**
  * Conclui a missao `missionId` pela API, de forma idempotente.
  *
@@ -95,14 +101,67 @@ export function useCompleteMission(
   registry: CompletionRegistry,
   onCompleted?: (outcome: CompletionOutcome) => void,
 ): UseCompleteMissionResult {
-  const [state, setState] = useState<CompletionState>({ status: 'idle' })
-  const inFlight = useRef(false)
+  const lifetime = useMissionMutationLifetime(registry.context, registry.persistence)
+  const [result, setResult] = useState<{ owner: typeof lifetime; state: CompletionState }>({
+    owner: lifetime,
+    state: { status: 'idle' },
+  })
+  const state: CompletionState = result.owner === lifetime ? result.state : { status: 'idle' }
+  const setState = useCallback(
+    (next: CompletionState) => {
+      if (lifetime.mounted && registry.isCurrent()) setResult({ owner: lifetime, state: next })
+    },
+    [lifetime, registry],
+  )
 
   const complete = useCallback(
     (evidence?: EvidenceDraft) => {
-      if (inFlight.current) return
-      const described = evidence === undefined ? undefined : describeEvidence(evidence)
+      if (lifetime.inFlight) return
+      const retained = registry.persistence?.operationFor(missionId, 'complete')
+      const described =
+        evidence === undefined || retained !== undefined ? undefined : describeEvidence(evidence)
       if (described !== undefined && described.body === null) {
+        return
+      }
+
+      if (!lifetime.mounted || !registry.isCurrent()) return
+      if (registry.persistence !== undefined) {
+        if (!registry.persistence.ready) return
+        lifetime.start()
+        setState({ status: 'submitting' })
+        registry.started()
+        void registry.persistence
+          .run<MissionCompletion>(
+            missionId,
+            'complete',
+            described === undefined ? {} : { evidence: described.body },
+            (body, scope) =>
+              postJson(`/missions/${String(missionId)}/complete`, body, {
+                timeoutMs: MUTATION_TIMEOUT_MS,
+                scope,
+              }),
+            (completion) => {
+              if (!lifetime.mounted || !registry.isCurrent()) return
+              const { reward, ...mission } = completion
+              setState({ status: 'completed', mission, reward })
+              try {
+                onCompleted?.({ mission, reward })
+              } catch {
+                console.error('onCompleted lançou após a conclusão.')
+              }
+            },
+            (error) => {
+              const failure = describeCompletionFailure(error)
+              setState({ status: 'failed', failure })
+              return failure.action !== 'retry'
+            },
+            registry.notifyDrafts,
+          )
+          .finally(() => {
+            registry.settled()
+            lifetime.finish()
+            registry.notifyDrafts()
+          })
         return
       }
 
@@ -112,7 +171,7 @@ export function useCompleteMission(
       // que nunca vai settle. Com a ordem inversa, uma excecao aqui deixaria o
       // contador do registro preso em 1 para sempre.
       const operationId = registry.operationIdFor(missionId)
-      inFlight.current = true
+      lifetime.start()
       setState({ status: 'submitting' })
       // Antes do POST, no mesmo tick: uma recarga pedida logo depois do clique
       // ja encontra esta conclusao em voo.
@@ -124,9 +183,10 @@ export function useCompleteMission(
           operation_id: operationId,
           ...(described === undefined ? {} : { evidence: described.body }),
         },
-        { timeoutMs: MUTATION_TIMEOUT_MS },
+        { timeoutMs: MUTATION_TIMEOUT_MS, scope: registry.scope },
       )
         .then((completion) => {
+          if (!lifetime.mounted || !registry.isCurrent()) return
           // So o sucesso apaga o rascunho: a entrega foi feita. O reagendamento
           // aberto vai junto -- missao concluida nao se reagenda.
           registry.release(missionId)
@@ -144,6 +204,7 @@ export function useCompleteMission(
           }
         })
         .catch((error: unknown) => {
+          if (!lifetime.mounted || !registry.isCurrent()) return
           const failure = describeCompletionFailure(error)
           if (failure.action === 'retry') {
             registry.markRetryPending(missionId)
@@ -158,11 +219,11 @@ export function useCompleteMission(
           try {
             registry.settled()
           } finally {
-            inFlight.current = false
+            lifetime.finish()
           }
         })
     },
-    [missionId, registry, onCompleted],
+    [missionId, registry, onCompleted, lifetime, setState],
   )
 
   return { state, complete }

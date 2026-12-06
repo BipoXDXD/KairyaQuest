@@ -160,3 +160,16 @@ class Provedor(Protocol):
         `[DONE]`) e `TempoEsgotadoError`.
         """
         ...
+
+
+class ProvedorEstruturado(Protocol):
+    def generate_structured(
+        self,
+        turno: Turno,
+        ferramenta: Ferramenta,
+        *,
+        max_tokens: int,
+        label: str,
+    ) -> dict[str, Any] | None:
+        """Entrada da chamada estrita de `ferramenta`, ou `None` sem chamada valida."""
+        ...

@@ -28,7 +28,9 @@ class _SessaoProibida:
 
 
 @pytest.fixture
-def cliente() -> Iterator[TestClient]:
+def cliente(
+    authenticated_transport: None,
+) -> Iterator[TestClient]:
     sobrepostos: dict[Any, Any] = {
         get_session: lambda: _SessaoProibida(),
         get_clock: lambda: lambda: AGORA,

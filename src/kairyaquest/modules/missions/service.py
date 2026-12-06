@@ -53,7 +53,7 @@ from kairyaquest.modules.progression.service import registrar_conclusao
 # aqui.
 #
 # A consulta de idempotencia NAO filtra por `kind`, e isso e deliberado. A
-# restricao UNIQUE do banco e sobre `operation_id` SOZINHO, entao uma chave
+# restricao UNIQUE do banco e sobre `(user_id, operation_id)`, entao uma chave
 # gasta num inicio ja esta gasta para a conclusao. Filtrar por tipo faria a
 # consulta nao enxergar essa chave, e o INSERT seguinte esbarraria na UNIQUE
 # assim mesmo -- trocando um erro de dominio explicado por uma violacao crua.
@@ -300,7 +300,7 @@ def concluir_missao(
     # `ler_missao` levanta o mesmo `MissaoNaoEncontradaError` de "nao existe".
     lida = ler_missao(session, missao, agora)
 
-    ja_feita = _operacao_gravada(session, operation_id)
+    ja_feita = _operacao_gravada(session, user_id, operation_id)
     if ja_feita is not None:
         _exigir_mesma_operacao(ja_feita, mission_id, operation_id, CONCLUSAO)
         # Mesma chave, OUTRA evidencia: chave gasta, nao reenvio.
@@ -329,7 +329,10 @@ def concluir_missao(
         )
     session.add(
         MissionOperation(
-            operation_id=operation_id, mission_id=missao.id, kind=CONCLUSAO
+            user_id=user_id,
+            operation_id=operation_id,
+            mission_id=missao.id,
+            kind=CONCLUSAO,
         )
     )
     _gravar_operacao(session, operation_id)
@@ -354,9 +357,14 @@ def _gravar_operacao(session: Session, operation_id: str) -> None:
         raise OperacaoReutilizadaError(_reuso(operation_id)) from erro
 
 
-def _operacao_gravada(session: Session, operation_id: str) -> MissionOperation | None:
+def _operacao_gravada(
+    session: Session, user_id: int, operation_id: str
+) -> MissionOperation | None:
     return session.scalar(
-        select(MissionOperation).where(MissionOperation.operation_id == operation_id)
+        select(MissionOperation).where(
+            MissionOperation.user_id == user_id,
+            MissionOperation.operation_id == operation_id,
+        )
     )
 
 
@@ -375,7 +383,7 @@ def iniciar_missao(
     agora = clock()
     lida = ler_missao(session, missao, agora)
 
-    ja_feita = _operacao_gravada(session, operation_id)
+    ja_feita = _operacao_gravada(session, user_id, operation_id)
     if ja_feita is not None:
         _exigir_mesma_operacao(ja_feita, mission_id, operation_id, INICIO)
         return missao
@@ -389,7 +397,12 @@ def iniciar_missao(
     missao.state = MissionState.EM_ANDAMENTO
     missao.started_at = agora
     session.add(
-        MissionOperation(operation_id=operation_id, mission_id=missao.id, kind=INICIO)
+        MissionOperation(
+            user_id=user_id,
+            operation_id=operation_id,
+            mission_id=missao.id,
+            kind=INICIO,
+        )
     )
     _gravar_operacao(session, operation_id)
     return missao
@@ -427,12 +440,13 @@ def reagendar_missao(
     agora = clock()
     lida = ler_missao(session, missao, agora)
 
-    ja_feita = _operacao_gravada(session, operation_id)
+    ja_feita = _operacao_gravada(session, user_id, operation_id)
     if ja_feita is not None:
         _exigir_mesma_operacao(ja_feita, mission_id, operation_id, REAGENDAMENTO)
         gravado = session.scalars(
             select(MissionReschedule).where(
-                MissionReschedule.operation_id == operation_id
+                MissionReschedule.user_id == user_id,
+                MissionReschedule.operation_id == operation_id,
             )
         ).one()
         # Mesma chave, OUTRO pedido: chave gasta (F13). Instantes comparam
@@ -459,12 +473,16 @@ def reagendar_missao(
     # A operacao primeiro: a linha do historico tem FK para ela.
     session.add(
         MissionOperation(
-            operation_id=operation_id, mission_id=missao.id, kind=REAGENDAMENTO
+            user_id=user_id,
+            operation_id=operation_id,
+            mission_id=missao.id,
+            kind=REAGENDAMENTO,
         )
     )
     _gravar_operacao(session, operation_id)
     missao.reschedules.append(
         MissionReschedule(
+            user_id=user_id,
             operation_id=operation_id,
             previous_deadline=lida.deadline,
             new_deadline=novo_prazo,
@@ -533,7 +551,8 @@ def buscar_para_escrever(
 ) -> Mission:
     """A missao do usuario, ou o erro que explica o bloqueio (README s8).
 
-    Os dois erros sao distintos por escolha: veja `NaoPertenceAoUsuarioError`.
+    A propriedade é conferida sem trava antes de qualquer escrita.
+    Os erros de ausência e de outro dono preservam o mesmo 404 HTTP.
 
     `travar=True` emite `SELECT ... FOR UPDATE`. Sob READ COMMITTED -- o
     isolamento padrao do PostgreSQL -- uma leitura comum nunca espera por
@@ -549,13 +568,19 @@ def buscar_para_escrever(
     sobre o prazo e o estado de ANTES da espera (provado
     por `test_a_missao_ja_carregada_na_sessao_e_relida_depois_da_trava`).
     """
-    missao = session.get(
-        Mission, mission_id, with_for_update=travar, populate_existing=travar
-    )
-    if missao is None:
+    owner = session.scalar(select(Mission.user_id).where(Mission.id == mission_id))
+    if owner is None:
         raise MissaoNaoEncontradaError(f"missao {mission_id} nao existe")
-    if missao.user_id != user_id:
+    if owner != user_id:
         raise NaoPertenceAoUsuarioError(
             f"missao {mission_id} nao pertence ao usuario {user_id}"
         )
+    query = select(Mission).where(Mission.id == mission_id, Mission.user_id == user_id)
+    if travar:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    missao = session.scalar(query)
+    # A releitura também filtra o dono: remoção/troca durante a espera não
+    # autoriza a versão que estava no identity map antes da trava.
+    if missao is None:
+        raise MissaoNaoEncontradaError(f"missao {mission_id} nao existe")
     return missao

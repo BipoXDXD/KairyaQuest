@@ -86,6 +86,7 @@ def proposta_commitada(banco_migrado: Engine) -> Iterator[tuple[int, int]]:
         sessao.add(resposta)
         sessao.flush()
         acao = TutorAction(
+            user_id=ESTUDANTE,
             message_id=resposta.id,
             kind=TipoDeAcao.REAGENDAR_MISSAO,
             payload={

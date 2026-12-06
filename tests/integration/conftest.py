@@ -8,13 +8,15 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, delete
+from sqlalchemy import Engine, delete, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.authenticated_client import legacy_account as legacy_account
 from integration.provedor_falso import ServidorGroqFalso, iniciar
 from kairyaquest.core.config import Settings
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 from kairyaquest.core.database import create_engine_from_url
+from kairyaquest.modules.ai_usage.domain import AIPolicy
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.models import TutorMessage
 from kairyaquest.modules.tutoring.service import Tutoria
@@ -31,6 +33,26 @@ from .banco_de_teste import criar_banco_se_ausente, recriar_esquema
 TIMEOUT_DA_DEMORA = 0.3
 TIMEOUT_FOLGADO = 30.0
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+POLITICA_DE_TESTE = AIPolicy(
+    user_daily_requests=100,
+    global_daily_requests=1000,
+    user_daily_tokens=200_000,
+    global_daily_tokens=2_000_000,
+    global_requests_per_minute=100,
+    global_tokens_per_minute=200_000,
+    user_concurrency=10,
+    global_concurrency=100,
+    reserved_ttl_seconds=120,
+)
+
+
+def limpar_guarda_ia(engine: Engine) -> None:
+    """Remove linhas da guarda A7 criadas em testes commitados para isolar runs."""
+    with Session(bind=engine) as limpeza:
+        if inspect(limpeza.connection()).has_table("ai_reservations"):
+            limpeza.execute(text("DELETE FROM ai_reservations"))
+            limpeza.execute(text("DELETE FROM ai_usage_buckets"))
+            limpeza.commit()
 
 
 @pytest.fixture(scope="session")
@@ -110,7 +132,7 @@ def banco_migrado(engine: Engine) -> Engine:
 
 
 @pytest.fixture
-def session(banco_migrado: Engine) -> Iterator[Session]:
+def session(banco_migrado: Engine, request: pytest.FixtureRequest) -> Iterator[Session]:
     """Sessao com rollback ao final: um teste nunca ve o que outro escreveu.
 
     A dependencia e `banco_migrado`, nao `engine`: sem ela, os testes de
@@ -143,6 +165,11 @@ def session(banco_migrado: Engine) -> Iterator[Session]:
     sessao/transacao; se ate ele falhar, o `close()` da conexao ainda reverte
     a transacao em aberto ao devolve-la ao pool.
     """
+    # Opt-in declarado apenas pelos clientes de contratos antigos. A preparação
+    # commitada precede a conexão externa, e seu teardown sucede o rollback.
+    # Testes de migração/legado sem essa dependência continuam intocados.
+    if "legacy_account" in request.fixturenames:
+        request.getfixturevalue("legacy_account")
     with banco_migrado.connect() as conexao:
         transacao = conexao.begin()
         sessao = Session(
@@ -158,9 +185,12 @@ def session(banco_migrado: Engine) -> Iterator[Session]:
 
 
 @pytest.fixture
-def fabrica(banco_migrado: Engine) -> sessionmaker[Session]:
+def fabrica(banco_migrado: Engine) -> Iterator[sessionmaker[Session]]:
     """Sessoes que COMMITAM de verdade, como as da transmissao."""
-    return sessionmaker(bind=banco_migrado, expire_on_commit=False)
+    try:
+        yield sessionmaker(bind=banco_migrado, expire_on_commit=False)
+    finally:
+        limpar_guarda_ia(banco_migrado)
 
 
 @pytest.fixture
@@ -177,20 +207,30 @@ def prazo_do_provedor() -> float:
 
 
 @pytest.fixture
-def tutoria(falso: ServidorGroqFalso, prazo_do_provedor: float) -> Tutoria:
+def tutoria(
+    falso: ServidorGroqFalso,
+    prazo_do_provedor: float,
+    request: pytest.FixtureRequest,
+) -> Iterator[Tutoria]:
     """A tutoria de producao inteira, com `ProvedorGroq` apontado para o falso."""
-    return Tutoria(
-        provedor=ProvedorGroq(
-            chave="gsk-teste",
+    try:
+        yield Tutoria(
+            provedor=ProvedorGroq(
+                chave="gsk-teste",
+                max_tokens=256,
+                timeout_segundos=prazo_do_provedor,
+                endpoint=falso.endpoint,
+            ),
+            historico=20,
+            turnos_por_dia=60,
+            limite=timedelta(seconds=60),
+            modelo=MODELO_GROQ,
+            politica_ia=POLITICA_DE_TESTE,
             max_tokens=256,
-            timeout_segundos=prazo_do_provedor,
-            endpoint=falso.endpoint,
-        ),
-        historico=20,
-        turnos_por_dia=60,
-        limite=timedelta(seconds=60),
-        modelo=MODELO_GROQ,
-    )
+        )
+    finally:
+        if "banco_migrado" in request.node.fixturenames:
+            limpar_guarda_ia(request.getfixturevalue("banco_migrado"))
 
 
 class Conversa:
@@ -227,3 +267,4 @@ def conversa(banco_migrado: Engine) -> Iterator[Conversa]:
                 )
             )
             limpeza.commit()
+        limpar_guarda_ia(banco_migrado)

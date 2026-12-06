@@ -221,7 +221,14 @@ class ProvedorGroq:
         ]
         yield from self._eventos(turno, ferramentas, self._max_tokens, strict=False)
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+    def generate_structured(
+        self,
+        turno: Turno,
+        ferramenta: Ferramenta,
+        *,
+        max_tokens: int,
+        label: str,
+    ) -> dict[str, Any] | None:
         """A entrada da chamada de `ferramenta` em modo `strict`, ou `None`
         quando o modelo se abstem (`stop`), corta (`length`), recusa ou chama
         mais de uma vez a ferramenta sob teto total de parede (`ler_com_prazo`).
@@ -229,10 +236,10 @@ class ProvedorGroq:
         entradas: list[dict[str, Any]] = []
         parada = Parada.TERMINOU
         eventos = ler_com_prazo(
-            self._eventos(turno, [ferramenta], MAX_TOKENS_DA_AVALIACAO, strict=True),
+            self._eventos(turno, [ferramenta], max_tokens, strict=True),
             teto_segundos=self._teto_da_avaliacao,
             espera=self._espera,
-            rotulo=ROTULO_DA_AVALIACAO,
+            rotulo=label,
         )
         try:
             for evento in eventos:
@@ -245,6 +252,15 @@ class ProvedorGroq:
         if parada is not Parada.TERMINOU:
             return None
         return entradas[0] if len(entradas) == 1 else None
+
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+        """A entrada da chamada de `ferramenta` em modo `strict` para avaliacao."""
+        return self.generate_structured(
+            turno,
+            ferramenta,
+            max_tokens=MAX_TOKENS_DA_AVALIACAO,
+            label=ROTULO_DA_AVALIACAO,
+        )
 
     def _eventos(
         self,

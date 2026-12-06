@@ -5,6 +5,7 @@ import { formatDeadline } from '../../shared/lib/deadline'
 import { renderWithI18n } from '../../test/i18n'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ActivityProvider } from '../../shared/activity/useActivity'
 import { routeFetch, type Route } from '../../test/fetchRoutes'
 import { ProposalCard } from './ProposalCard'
 import type { ActionRead } from './types'
@@ -678,5 +679,24 @@ describe('origem e descarte do desfecho de criação', () => {
     expect(bodies).toHaveLength(2)
     expect(bodies[1]).toEqual(bodies[0])
     expect(within(card()).getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('bloqueia decisao quando ActivityPort recusa tryStart sem estar congelado', () => {
+    const busySnapshot = Object.freeze({ revision: 1, busy: true, frozen: false })
+    const fetchMock = routeFetch({ [CONFIRM]: () => Response.json({ action: executada }) })
+    renderWithI18n(
+      <ActivityProvider
+        value={{
+          getSnapshot: () => busySnapshot,
+          subscribe: () => () => undefined,
+          tryStart: () => null,
+          tryFreeze: () => null,
+        }}
+      >
+        <Harness initial={proposta} />
+      </ActivityProvider>,
+    )
+    fireEvent.click(confirmButton())
+    expect(requestsTo(fetchMock, CONFIRM)).toHaveLength(0)
   })
 })

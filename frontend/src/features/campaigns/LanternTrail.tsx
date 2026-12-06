@@ -6,6 +6,8 @@ import { plural } from '../../shared/i18n/plural'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT } from '../../shared/i18n/useT'
 import { civilWeekday, formatCivilDate } from '../../shared/lib/civilDate'
+import type { SessionScope } from '../../shared/types/account'
+import type { ActivityPort } from '../../shared/types/activity'
 import { DAYS_PER_MILESTONE, type Availability } from '../../shared/types/mission'
 import { Badge, Button, Panel, Skeleton } from '../../shared/ui'
 import { LanternGlyph } from './LanternGlyph'
@@ -278,12 +280,18 @@ function TrailContent({
   onPlanCreated,
   onPlanExists,
   onOpenHeadquarters,
+  scope,
+  activity,
+  initialResourceKey,
 }: {
   state: CurrentPlanState
   reload: () => void
   onPlanCreated: () => void
   onPlanExists: () => void
   onOpenHeadquarters?: () => void
+  scope?: SessionScope
+  activity?: ActivityPort
+  initialResourceKey?: string
 }): ReactElement {
   const t = useT()
   switch (state.status) {
@@ -315,19 +323,38 @@ function TrailContent({
           <p data-testid="trail-no-plan" className="text-base text-text-muted">
             {t('campaigns.trail.noPlan')}
           </p>
-          <WeekPlanEntry onCreated={onPlanCreated} onExists={onPlanExists} />
+          <WeekPlanEntry
+            onCreated={onPlanCreated}
+            onExists={onPlanExists}
+            scope={scope}
+            activity={activity}
+            initialResourceKey={initialResourceKey}
+          />
         </div>
       )
     case 'loaded':
       return (
-        <TrailLoaded
-          plan={state.plan}
-          streak={state.streak}
-          daysToMilestone={state.days_to_milestone}
-          refreshFailed={state.refreshFailed}
-          reload={reload}
-          onOpenHeadquarters={onOpenHeadquarters}
-        />
+        <>
+          <TrailLoaded
+            plan={state.plan}
+            streak={state.streak}
+            daysToMilestone={state.days_to_milestone}
+            refreshFailed={state.refreshFailed}
+            reload={reload}
+            onOpenHeadquarters={onOpenHeadquarters}
+          />
+          {initialResourceKey !== undefined && (
+            <div className="mt-4">
+              <WeekPlanEntry
+                onCreated={onPlanCreated}
+                onExists={onPlanExists}
+                scope={scope}
+                activity={activity}
+                initialResourceKey={initialResourceKey}
+              />
+            </div>
+          )}
+        </>
       )
   }
 }
@@ -350,9 +377,15 @@ function TrailContent({
 export function LanternTrail({
   ref,
   onOpenHeadquarters,
+  scope,
+  activity,
+  initialResourceKey,
 }: {
   ref?: Ref<LanternTrailHandle>
   onOpenHeadquarters?: () => void
+  scope?: SessionScope
+  activity?: ActivityPort
+  initialResourceKey?: string
 } = {}) {
   const t = useT()
   const { state, reload, refresh } = useCurrentPlan()
@@ -380,6 +413,9 @@ export function LanternTrail({
         onPlanCreated={handlePlanCreated}
         onPlanExists={refresh}
         onOpenHeadquarters={onOpenHeadquarters}
+        scope={scope}
+        activity={activity}
+        initialResourceKey={initialResourceKey}
       />
     </Panel>
   )

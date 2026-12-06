@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ActivityPort } from '../../shared/types/activity'
 import { jsonBody, pendingUntilAborted, requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { renderWithI18n } from '../../test/i18n'
 import { WeekPlanForm } from './WeekPlanForm'
@@ -578,5 +579,70 @@ describe('WeekPlanForm: foco na falha', () => {
     setup()
     submit()
     expect(screen.getByTestId('week-plan-day-0-instructions')).toHaveFocus()
+  })
+
+  it('aborta submissao quando tryStart retorna null e ignora resposta apos desmontagem', async () => {
+    let allow = true
+    const snapshot = Object.freeze({ revision: 0, busy: false, frozen: false })
+    const port: ActivityPort = {
+      getSnapshot: () => snapshot,
+      subscribe: () => () => undefined,
+      tryStart: () => (allow ? () => undefined : null),
+      tryFreeze: () => () => undefined,
+    }
+    const fetchMock = routeFetch({ [POST]: () => Response.json(PLANO_CRIADO) })
+    const view1 = renderWithI18n(
+      <WeekPlanForm activity={port} onCreated={vi.fn()} onExists={vi.fn()} onCancel={vi.fn()} />,
+    )
+    fillEverything()
+    allow = false
+    submit()
+    expect(requestsTo(fetchMock, POST)).toHaveLength(0)
+    view1.unmount()
+
+    let resolvePost!: (res: Response) => void
+    routeFetch({
+      [POST]: () =>
+        new Promise<Response>((resolve) => {
+          resolvePost = resolve
+        }),
+    })
+    const onCreated = vi.fn()
+    const view2 = renderWithI18n(
+      <WeekPlanForm onCreated={onCreated} onExists={vi.fn()} onCancel={vi.fn()} />,
+    )
+    fillEverything()
+    submit()
+    await waitFor(() => expect(resolvePost).toBeTypeOf('function'))
+    view2.unmount()
+    await act(async () => {
+      resolvePost(Response.json(PLANO_CRIADO))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+
+  it('marca campos com aria-readonly quando ActivityPort esta congelado', () => {
+    const frozenSnapshot = Object.freeze({ revision: 1, busy: false, frozen: true })
+    const frozenPort: ActivityPort = {
+      getSnapshot: () => frozenSnapshot,
+      subscribe: () => () => undefined,
+      tryStart: () => null,
+      tryFreeze: () => null,
+    }
+    routeFetch({})
+    renderWithI18n(
+      <WeekPlanForm
+        activity={frozenPort}
+        onCreated={vi.fn()}
+        onExists={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    )
+    expect(screen.getByTestId('week-plan-day-0-instructions')).toHaveAttribute(
+      'aria-readonly',
+      'true',
+    )
+    expect(screen.getByTestId('week-plan-day-0-minutes')).toHaveAttribute('aria-readonly', 'true')
   })
 })

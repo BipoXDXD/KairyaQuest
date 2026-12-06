@@ -14,8 +14,12 @@ executam o script de verdade, com o ambiente de verdade -- e nao um dublê
 dele.
 """
 
+import json
 import os
+import select
+import signal
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,15 +37,23 @@ URL_DE_DESENVOLVIMENTO = (
 
 
 def _rodar(
-    comando: list[str], extra_env: dict[str, str]
+    comando: list[str],
+    extra_env: dict[str, str],
+    *,
+    inherit_application_env: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     """Executa o script com o ambiente atual mais `extra_env`."""
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if inherit_application_env or not name.lower().startswith("kairyaquest_")
+    }
     return subprocess.run(
         [str(SCRIPT), *comando],
         capture_output=True,
         text=True,
         check=False,
-        env=os.environ | extra_env,
+        env=environment | extra_env,
     )
 
 
@@ -164,3 +176,453 @@ def test_impoe_a_chave_ficticia_mesmo_com_uma_chave_no_ambiente() -> None:
     )
     assert resultado.returncode == 0, resultado.stderr
     assert resultado.stdout.strip() == "e2e-chave-ficticia"
+
+
+_EMAIL_OPT_IN = {
+    "KAIRYAQUEST_EMAIL_ENABLED": "true",
+    "KAIRYAQUEST_EMAIL_API_KEY": "re_inherited_synthetic",
+    "KAIRYAQUEST_EMAIL_FROM": "inherited@example.org",
+    "KAIRYAQUEST_EMAIL_PUBLIC_BASE_URL": "https://inherited.example.org",
+    "KAIRYAQUEST_EMAIL_DAILY_LIMIT": "5",
+    "KAIRYAQUEST_EMAIL_MONTHLY_LIMIT": "15",
+    "KAIRYAQUEST_EMAIL_MAX_ATTEMPTS": "3",
+    "KAIRYAQUEST_EMAIL_TIMEOUT_SECONDS": "10",
+    "KAIRYAQUEST_EMAIL_LEASE_SECONDS": "60",
+}
+
+_EMAIL_LIFESPAN_PROBE = """
+import json
+import threading
+from starlette.testclient import TestClient
+from kairyaquest.core.config import ConfiguracaoDeEmail
+from kairyaquest.modules.users import email_worker
+from kairyaquest.modules.users.email_delivery import ResendEmailSender
+
+counts = {"worker_starts": 0, "runtime_engine": 0, "external_sends": 0}
+attempted = threading.Event()
+original_start = email_worker.EmailWorker.start
+
+def runtime_engine():
+    counts["runtime_engine"] += 1
+    attempted.set()
+    raise RuntimeError("sentinela: nenhuma conexão de banco")
+
+def observed_start(worker):
+    counts["worker_starts"] += 1
+    original_start(worker)
+    assert attempted.wait(2)
+
+def no_real_send(sender, message):
+    counts["external_sends"] += 1
+    raise RuntimeError("sentinela: nenhuma conexão externa")
+
+email_worker.get_engine = runtime_engine
+email_worker.EmailWorker.start = observed_start
+ResendEmailSender.send = no_real_send
+IMPORT_APP
+with TestClient(app) as client:
+    counts["health"] = client.get("/health").status_code
+policy = ConfiguracaoDeEmail()
+counts.update({
+    "enabled": policy.email_enabled,
+    "daily": policy.email_daily_limit,
+    "monthly": policy.email_monthly_limit,
+    "max_attempts": policy.email_max_attempts,
+    "timeout": policy.email_timeout_seconds,
+    "lease": policy.email_lease_seconds,
+    "key_neutralized": policy.email_api_key.get_secret_value() == "e2e-email-disabled",
+    "sender_neutralized": policy.email_from == "e2e-disabled@example.org",
+    "origin_neutralized": str(policy.email_public_base_url) == "https://example.org/",
+})
+print(json.dumps(counts))
+"""
+
+
+def _assert_email_inert(result: subprocess.CompletedProcess[str]) -> None:
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "worker_starts": 0,
+        "runtime_engine": 0,
+        "external_sends": 0,
+        "health": 200,
+        "enabled": False,
+        "daily": 0,
+        "monthly": 0,
+        "max_attempts": 3,
+        "timeout": 10,
+        "lease": 60,
+        "key_neutralized": True,
+        "sender_neutralized": True,
+        "origin_neutralized": True,
+    }
+
+
+@pytest.mark.parametrize("invalid_limits", [False, True])
+def test_script_e2e_neutraliza_opt_in_herdado_antes_do_lifespan(
+    invalid_limits: bool,
+) -> None:
+    """Executa produção sem conftest: somente o script pode impor inércia."""
+    opt_in = _EMAIL_OPT_IN | (
+        {
+            "KAIRYAQUEST_EMAIL_MAX_ATTEMPTS": "99",
+            "KAIRYAQUEST_EMAIL_TIMEOUT_SECONDS": "0",
+            "KAIRYAQUEST_EMAIL_LEASE_SECONDS": "1",
+        }
+        if invalid_limits
+        else {}
+    )
+    result = _rodar(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _EMAIL_LIFESPAN_PROBE.replace(
+                "IMPORT_APP", "from kairyaquest.main import app"
+            ),
+        ],
+        opt_in
+        | {
+            "KAIRYAQUEST_DATABASE_URL": (
+                "postgresql+psycopg://synthetic:synthetic@127.0.0.1:9/runtime"
+            ),
+            "KAIRYAQUEST_TEST_DATABASE_URL": (
+                "postgresql+psycopg://synthetic:synthetic@127.0.0.1:9/isolated_test"
+            ),
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+        },
+        inherit_application_env=False,
+    )
+    _assert_email_inert(result)
+
+
+@pytest.mark.parametrize("invalid_limits", [False, True])
+def test_entrada_e2e_direta_inerte_sem_conftest_e_sem_script(
+    tmp_path: Path,
+    invalid_limits: bool,
+) -> None:
+    """Credenciais vazias no env não podem cair de volta ao dotenv opt-in."""
+    (tmp_path / ".env").write_text(
+        "".join(f"{key}={value}\n" for key, value in _EMAIL_OPT_IN.items())
+    )
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.lower().startswith("kairyaquest_")
+    }
+    environment.update(_EMAIL_OPT_IN)
+    if invalid_limits:
+        environment.update(
+            {
+                "KAIRYAQUEST_EMAIL_MAX_ATTEMPTS": "99",
+                "KAIRYAQUEST_EMAIL_TIMEOUT_SECONDS": "0",
+                "KAIRYAQUEST_EMAIL_LEASE_SECONDS": "1",
+            }
+        )
+    environment.update(
+        {
+            "PYTHONPATH": str(SCRIPT.parent.parent / "tests"),
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+            "KAIRYAQUEST_EMAIL_API_KEY": "",
+            "KAIRYAQUEST_EMAIL_FROM": "",
+            "KAIRYAQUEST_EMAIL_PUBLIC_BASE_URL": "",
+        }
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _EMAIL_LIFESPAN_PROBE.replace(
+                "IMPORT_APP", "from integration.e2e_app import app"
+            ),
+        ],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    _assert_email_inert(result)
+
+
+@pytest.mark.parametrize("entry", ["script", "direct"])
+@pytest.mark.parametrize("alias_case", ["lower", "mixed"])
+@pytest.mark.parametrize("alias_first", [False, True])
+@pytest.mark.parametrize("invalid_limits", [False, True])
+def test_aliases_de_caixa_nao_controlam_email_do_harness(
+    tmp_path: Path,
+    entry: str,
+    alias_case: str,
+    alias_first: bool,
+    invalid_limits: bool,
+) -> None:
+    """Ambas as ordens devem ser seguras com aliases válidos ou inválidos."""
+    canonical = {
+        "KAIRYAQUEST_EMAIL_ENABLED": "false",
+        "KAIRYAQUEST_EMAIL_API_KEY": "e2e-email-disabled",
+        "KAIRYAQUEST_EMAIL_FROM": "e2e-disabled@example.org",
+        "KAIRYAQUEST_EMAIL_PUBLIC_BASE_URL": "https://example.org",
+        "KAIRYAQUEST_EMAIL_DAILY_LIMIT": "0",
+        "KAIRYAQUEST_EMAIL_MONTHLY_LIMIT": "0",
+        "KAIRYAQUEST_EMAIL_MAX_ATTEMPTS": "3",
+        "KAIRYAQUEST_EMAIL_TIMEOUT_SECONDS": "10",
+        "KAIRYAQUEST_EMAIL_LEASE_SECONDS": "60",
+    }
+    inherited = _EMAIL_OPT_IN | (
+        {
+            "KAIRYAQUEST_EMAIL_MAX_ATTEMPTS": "99",
+            "KAIRYAQUEST_EMAIL_TIMEOUT_SECONDS": "0",
+            "KAIRYAQUEST_EMAIL_LEASE_SECONDS": "1",
+        }
+        if invalid_limits
+        else {}
+    )
+    aliases = {
+        (
+            name.lower()
+            if alias_case == "lower"
+            else "".join(
+                char.lower() if position % 2 == 0 else char.upper()
+                for position, char in enumerate(name)
+            )
+        ): value
+        for name, value in inherited.items()
+    }
+    collisions = aliases | canonical if alias_first else canonical | aliases
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.lower().startswith("kairyaquest_")
+    }
+    environment.update(collisions)
+    environment.update(
+        {
+            "PYTHONPATH": str(SCRIPT.parent.parent / "tests"),
+            "KAIRYAQUEST_DATABASE_URL": (
+                "postgresql+psycopg://synthetic:synthetic@127.0.0.1:9/runtime"
+            ),
+            "KAIRYAQUEST_TEST_DATABASE_URL": (
+                "postgresql+psycopg://synthetic:synthetic@127.0.0.1:9/isolated_test"
+            ),
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+        }
+    )
+    (tmp_path / ".env").write_text(
+        "".join(f"{key}={value}\n" for key, value in _EMAIL_OPT_IN.items())
+    )
+    command = [
+        sys.executable,
+        "-B",
+        "-c",
+        _EMAIL_LIFESPAN_PROBE.replace(
+            "IMPORT_APP",
+            "from integration.e2e_app import app"
+            if entry == "direct"
+            else "from kairyaquest.main import app",
+        ),
+    ]
+    result = subprocess.run(
+        [str(SCRIPT), *command] if entry == "script" else command,
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    _assert_email_inert(result)
+
+
+def test_wrapper_e2e_preserva_argumentos_stdin_e_codigo_de_saida() -> None:
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.lower().startswith("kairyaquest_")
+    }
+    environment.update(
+        {
+            "KAIRYAQUEST_TEST_DATABASE_URL": (
+                "postgresql+psycopg://synthetic:synthetic@127.0.0.1:9/isolated_test"
+            ),
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+        }
+    )
+    result = subprocess.run(
+        [
+            str(SCRIPT),
+            sys.executable,
+            "-c",
+            (
+                "import json,sys; "
+                "print(json.dumps({'args':sys.argv[1:],'stdin':sys.stdin.read()})); "
+                "sys.exit(23)"
+            ),
+            "argumento com espaços",
+            "$(sem-execução)",
+            "",
+        ],
+        input="entrada preservada\nsegunda linha\n",
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert result.returncode == 23
+    assert json.loads(result.stdout) == {
+        "args": ["argumento com espaços", "$(sem-execução)", ""],
+        "stdin": "entrada preservada\nsegunda linha\n",
+    }
+
+
+def test_wrapper_e2e_preserva_sinal_do_filho_sem_supervisor() -> None:
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.lower().startswith("kairyaquest_")
+    }
+    environment.update(
+        {
+            "KAIRYAQUEST_TEST_DATABASE_URL": (
+                "postgresql+psycopg://synthetic:synthetic@127.0.0.1:9/isolated_test"
+            ),
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+        }
+    )
+    process = subprocess.Popen(
+        [
+            str(SCRIPT),
+            sys.executable,
+            "-c",
+            "import signal; print('READY',flush=True); signal.pause()",
+        ],
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert process.stdout is not None
+        ready, _write, _error = select.select([process.stdout], [], [], 10)
+        assert ready
+        assert process.stdout.readline() == "READY\n"
+        process.send_signal(signal.SIGTERM)
+        process.communicate(timeout=10)
+        assert process.returncode == -signal.SIGTERM
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.communicate(timeout=10)
+
+
+def test_script_e2e_garante_variaveis_sinteticas_de_auth_quando_ausentes_ou_vazias() -> (  # noqa: E501
+    None
+):
+    """Sem auth no ambiente (ou com aliases vazios), o script impoe defaults validos."""
+    resultado = _rodar(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import json; from kairyaquest.core.config import ConfiguracaoDeAuth; "
+                "c = ConfiguracaoDeAuth(_env_file=None); "
+                "print(json.dumps({'origin': str(c.auth_public_origin), "
+                "'csrf_len': len(c.auth_csrf_secret.get_secret_value()), "
+                "'abuse_len': len(c.auth_abuse_secret.get_secret_value()), "
+                "'distinct': c.auth_csrf_secret != c.auth_abuse_secret}))"
+            ),
+        ],
+        {
+            "KAIRYAQUEST_TEST_DATABASE_URL": (
+                "postgresql+psycopg://synthetic:synthetic@127.0.0.1:9/isolated_test"
+            ),
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+            "KAIRYAQUEST_E2E_PORT_OFFSET": "7",
+            "kairyaquest_auth_public_origin": " ",
+            "KAIRYAQUEST_AUTH_CSRF_SECRET": "",
+        },
+        inherit_application_env=False,
+    )
+    assert resultado.returncode == 0, resultado.stderr
+    assert json.loads(resultado.stdout) == {
+        "origin": "https://127.0.0.1:5280/",
+        "csrf_len": 41,
+        "abuse_len": 42,
+        "distinct": True,
+    }
+
+
+def test_e2e_app_liga_flashcards_ao_falso_e_aceita_opt_in_de_email_em_loopback() -> (
+    None
+):
+    """Flashcards usa o provedor falso; fake email so liga por opt-in sem Resend."""
+    probe = """
+import json
+from starlette.testclient import TestClient
+import kairyaquest.main as prod
+from kairyaquest.modules.flashcards.dependencies import (
+    get_ai_policy,
+    get_flashcards_provider,
+)
+from kairyaquest.modules.users.email_delivery import ResendEmailSender
+from kairyaquest.modules.users import email_worker
+
+def fail_resend(self, message):
+    raise AssertionError("ResendEmailSender nao deve ser chamado no E2E")
+
+ResendEmailSender.send = fail_resend
+email_worker.get_engine = lambda: (_ for _ in ()).throw(RuntimeError("sentinela"))
+
+started = {"count": 0}
+orig_start = email_worker.EmailWorker.start
+def spy_start(self):
+    started["count"] += 1
+    assert self._sender.__class__.__name__ == "LoopbackEmailStore"
+    self._stop.set()
+
+email_worker.EmailWorker.start = spy_start
+
+from integration.e2e_app import app, provedor_flashcards_falso, politica_ia_do_e2e
+with TestClient(app) as client:
+    assert client.get("/health").status_code == 200
+    assert client.get("/_e2e/emails?flush=false").json() == {"emails": []}
+
+provider = prod.app.dependency_overrides[get_flashcards_provider]()
+policy = prod.app.dependency_overrides[get_ai_policy]()
+print(json.dumps({
+    "endpoint": provider._endpoint,
+    "policy_daily": policy.user_daily_requests,
+    "worker_starts": started["count"],
+    "prod_has_e2e": any(
+        getattr(r, "path", "").startswith("/_e2e") for r in prod.app.routes
+    ),
+}))
+"""
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.lower().startswith("kairyaquest_")
+    }
+    environment.update(
+        {
+            "PYTHONPATH": str(SCRIPT.parent.parent / "tests"),
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+            "KAIRYAQUEST_E2E_FAKE_EMAIL": "1",
+        }
+    )
+    resultado = subprocess.run(
+        [sys.executable, "-B", "-c", probe],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert resultado.returncode == 0, resultado.stderr
+    assert json.loads(resultado.stdout) == {
+        "endpoint": f"{FALSO_LOCAL}/openai/v1/chat/completions",
+        "policy_daily": 100,
+        "worker_starts": 1,
+        "prod_has_e2e": False,
+    }

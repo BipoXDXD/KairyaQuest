@@ -1,0 +1,410 @@
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react'
+import { flushSync } from 'react-dom'
+import type { SessionStore } from '../features/auth'
+import type { LanternTrailHandle } from '../features/campaigns'
+import type { DraftEditorTarget } from '../features/drafts'
+import { KairyaBubble } from '../features/kairya'
+import { TutorPanel, type TutorPanelHandle } from '../features/tutoring'
+import { Campaigns } from '../pages/Campaigns'
+import type { FlashcardsSection } from '../pages/Flashcards'
+import { Headquarters, type HeadquartersHandle } from '../pages/Headquarters'
+import { NotFoundPage, SessionsPage } from '../pages/AccountPages'
+import {
+  CAMPAIGNS_HEADING_ID,
+  DRAFTS_HEADING_ID,
+  FLASHCARDS_HEADING_ID,
+  HEADQUARTERS_HEADING_ID,
+  SESSIONS_HEADING_ID,
+} from '../pages/headings'
+import { InstallNotice } from '../pwa/InstallNotice'
+import { UpdateNotice } from '../pwa/UpdateNotice'
+import { ActivityCoordinator } from '../pwa/activityCoordinator'
+import { InstallController } from '../pwa/installController'
+import type { WorkerRegistrationResult } from '../pwa/registerWorker'
+import { UpdateController } from '../pwa/updateController'
+import { SoundInvite } from '../shared/audio/SoundInvite'
+import { useAudio } from '../shared/audio/useAudio'
+import { useT } from '../shared/i18n/useT'
+import { flushLocalWrites } from '../shared/storage/localSessionBridge'
+import type { MeRead, SessionScope } from '../shared/types/account'
+import { StatusLine } from '../shared/ui'
+import { SideNav } from './SideNav'
+import type { Area } from './areas'
+import { openDraftEditor, type DraftEditors } from './draftEditors'
+import { navigate } from './navigationStore'
+import { APP_PATHS, type AppRoute } from './routes'
+import { useAppRoute } from './useAppRoute'
+
+const LazyFlashcards = lazy(() =>
+  import('../pages/Flashcards').then((m) => ({ default: m.Flashcards })),
+)
+const LazyDrafts = lazy(() => import('../pages/Drafts').then((m) => ({ default: m.Drafts })))
+
+function LazyRouteFocus({
+  targetId,
+  area,
+  pendingRef,
+}: {
+  targetId: string
+  area: Area
+  pendingRef: RefObject<Area | null>
+}) {
+  useEffect(() => {
+    if (pendingRef.current !== area) return
+    pendingRef.current = null
+    document.getElementById(targetId)?.focus()
+  }, [area, pendingRef, targetId])
+  return null
+}
+
+export interface AppShellProps {
+  scope: SessionScope
+  account?: MeRead | null
+  offlineReady?: boolean
+  offline?: boolean
+  store?: SessionStore
+  workerRegistration?: Promise<WorkerRegistrationResult> | WorkerRegistrationResult | null
+  onLoggedOut?: () => void
+}
+
+const HEADING_OF: Record<Area, string> = {
+  headquarters: HEADQUARTERS_HEADING_ID,
+  campaigns: CAMPAIGNS_HEADING_ID,
+  flashcards: FLASHCARDS_HEADING_ID,
+  drafts: DRAFTS_HEADING_ID,
+  sessions: SESSIONS_HEADING_ID,
+}
+
+function areaForRoute(route: AppRoute): Area | null {
+  switch (route.kind) {
+    case 'headquarters':
+    case 'campaigns':
+    case 'flashcards':
+    case 'drafts':
+    case 'sessions':
+      return route.kind
+    default:
+      return null
+  }
+}
+
+type UpdateSlot =
+  | { status: 'loading' }
+  | { status: 'unsupported' | 'failed' }
+  | { status: 'registered'; controller: UpdateController }
+
+/**
+ * Shell privado da conta autenticada: uma única árvore por `accountId + epoch`,
+ * único `<main>`, único `TutorPanel`/`KairyaBubble`/`SoundInvite`, QG montado/oculto
+ * sem receber foco quando oculto, e porta única de atividade + flushers R7.
+ */
+export function AppShell({
+  scope,
+  account = null,
+  offlineReady = false,
+  offline = false,
+  store,
+  workerRegistration = null,
+  onLoggedOut,
+}: AppShellProps) {
+  const t = useT()
+  const route = useAppRoute()
+  const activeArea = areaForRoute(route)
+  const { stopVoice } = useAudio()
+
+  const headquarters = useRef<HeadquartersHandle>(null)
+  const campaigns = useRef<LanternTrailHandle>(null)
+  const tutorPanel = useRef<TutorPanelHandle>(null)
+  const pendingLazyFocus = useRef<Area | null>(null)
+
+  const [flashcardsSection, setFlashcardsSection] = useState<FlashcardsSection | undefined>(
+    undefined,
+  )
+  const [planResourceKey, setPlanResourceKey] = useState<string | undefined>(undefined)
+
+  const activity = useMemo(() => new ActivityCoordinator(), [])
+  const activitySnapshot = useSyncExternalStore(activity.subscribe, activity.getSnapshot)
+
+  const [browserOffline, setBrowserOffline] = useState(() => !navigator.onLine)
+  useEffect(() => {
+    const syncOnline = () => setBrowserOffline(!navigator.onLine)
+    window.addEventListener('online', syncOnline)
+    window.addEventListener('offline', syncOnline)
+    return () => {
+      window.removeEventListener('online', syncOnline)
+      window.removeEventListener('offline', syncOnline)
+    }
+  }, [])
+
+  const [installController, setInstallController] = useState<InstallController | null>(null)
+  useEffect(() => {
+    let active = true
+    let created: InstallController | null = null
+    void Promise.resolve().then(() => {
+      if (!active) return
+      created = new InstallController({
+        target: window,
+        navigator: navigator as { install?: () => Promise<unknown>; standalone?: boolean },
+        media: window.matchMedia('(display-mode: standalone)'),
+      })
+      setInstallController(created)
+    })
+    return () => {
+      active = false
+      created?.dispose()
+    }
+  }, [])
+
+  const [updateSlot, setUpdateSlot] = useState<UpdateSlot>({ status: 'loading' })
+  useEffect(() => {
+    let active = true
+    let controller: UpdateController | null = null
+    const setup = async () => {
+      if (workerRegistration === null) {
+        setUpdateSlot({ status: 'unsupported' })
+        return
+      }
+      const result = await workerRegistration
+      if (!active) return
+      if (result.status !== 'registered' || !('serviceWorker' in navigator)) {
+        setUpdateSlot({ status: result.status === 'failed' ? 'failed' : 'unsupported' })
+        return
+      }
+      controller = new UpdateController({
+        registration: result.registration,
+        container: navigator.serviceWorker,
+        activity,
+        getScope: () => scope,
+      })
+      setUpdateSlot({ status: 'registered', controller })
+    }
+    void setup()
+    return () => {
+      active = false
+      controller?.dispose()
+    }
+  }, [workerRegistration, activity, scope])
+
+  const navigateArea = useCallback(
+    (next: Area, options?: { clearDraftRouting?: boolean }) => {
+      stopVoice()
+      flushSync(() => {
+        if (options?.clearDraftRouting !== false) {
+          setFlashcardsSection(undefined)
+          setPlanResourceKey(undefined)
+        }
+        navigate(APP_PATHS[next])
+      })
+      const heading = document.getElementById(HEADING_OF[next])
+      if (heading !== null) {
+        pendingLazyFocus.current = null
+        heading.focus()
+      } else {
+        pendingLazyFocus.current = next
+      }
+    },
+    [stopVoice],
+  )
+
+  const handleOpenDraftTarget = useCallback(
+    async (target: DraftEditorTarget) => {
+      const openMissionDraft = (resourceKey: string) => {
+        navigateArea('headquarters')
+        const missionId = /^[^:]+:mission:(\d+)$/u.exec(resourceKey)?.[1]
+        if (missionId !== undefined) {
+          const item = document.querySelector<HTMLElement>(
+            `[data-mission-id="${missionId}"] h3, [data-mission-id="${missionId}"] h4`,
+          )
+          item?.focus()
+        }
+      }
+      const editors: DraftEditors = {
+        'tutor-message': () => {
+          tutorPanel.current?.open()
+        },
+        evidence: openMissionDraft,
+        reschedule: openMissionDraft,
+        'weekly-plan': (resourceKey) => {
+          flushSync(() => {
+            setPlanResourceKey(resourceKey)
+            setFlashcardsSection(undefined)
+          })
+          navigateArea('campaigns', { clearDraftRouting: false })
+        },
+        'card-editor': () => {
+          flushSync(() => {
+            setFlashcardsSection('editor')
+            setPlanResourceKey(undefined)
+          })
+          navigateArea('flashcards', { clearDraftRouting: false })
+        },
+        'card-suggestion': () => {
+          flushSync(() => {
+            setFlashcardsSection('suggestions')
+            setPlanResourceKey(undefined)
+          })
+          navigateArea('flashcards', { clearDraftRouting: false })
+        },
+      }
+      await openDraftEditor(target, editors)
+    },
+    [navigateArea],
+  )
+
+  const handleActionConfirmed = useCallback(() => {
+    headquarters.current?.refresh()
+    campaigns.current?.refresh()
+  }, [])
+
+  const isOffline = offline || browserOffline
+
+  return (
+    <div className="min-h-screen bg-bg-canvas text-text-primary lg:flex">
+      <SideNav active={activeArea} onNavigate={(area) => navigateArea(area)} />
+      <div className="headquarters-layout min-w-0 flex-1 lg:flex">
+        <main className="area-main area-main--fab-clearance mx-auto w-full min-w-0 flex-1 px-4 pt-8 lg:px-6 lg:py-8 xl:p-8">
+          {updateSlot.status === 'registered' && (
+            <div className="mb-4">
+              <UpdateNotice
+                registration="registered"
+                controller={updateSlot.controller}
+                input={{
+                  scope,
+                  busy: activitySnapshot.busy,
+                  flush: () => flushLocalWrites(scope),
+                }}
+              />
+            </div>
+          )}
+
+          {(isOffline || activitySnapshot.frozen) && (
+            <div className="mb-4 flex flex-col gap-2">
+              {isOffline && (
+                <p
+                  role="status"
+                  className="rounded-ui border border-border-subtle bg-bg-surface p-3 text-sm text-text-muted"
+                >
+                  {t('shell.offlineNotice')}
+                </p>
+              )}
+              {activitySnapshot.frozen && (
+                <p
+                  role="alert"
+                  className="rounded-ui border border-border-strong bg-bg-raised p-3 text-sm text-feedback-danger"
+                >
+                  {t('shell.frozenNotice')}
+                </p>
+              )}
+            </div>
+          )}
+
+          <SoundInvite />
+          <KairyaBubble />
+
+          <Headquarters
+            ref={headquarters}
+            hidden={route.kind !== 'headquarters'}
+            scope={scope}
+            activity={activity}
+          />
+
+          {route.kind === 'campaigns' && (
+            <Campaigns
+              ref={campaigns}
+              scope={scope}
+              activity={activity}
+              initialResourceKey={planResourceKey}
+              onOpenHeadquarters={() => navigateArea('headquarters')}
+            />
+          )}
+
+          {route.kind === 'flashcards' && (
+            <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
+              <LazyFlashcards
+                scope={scope}
+                activity={activity}
+                initialDeckId={route.deckId}
+                initialSection={flashcardsSection}
+                readOnly={activitySnapshot.frozen}
+              />
+              <LazyRouteFocus
+                targetId={FLASHCARDS_HEADING_ID}
+                area="flashcards"
+                pendingRef={pendingLazyFocus}
+              />
+            </Suspense>
+          )}
+
+          {route.kind === 'drafts' && (
+            <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
+              <LazyDrafts
+                scope={scope}
+                activity={activity}
+                readOnly={activitySnapshot.frozen}
+                onOpen={handleOpenDraftTarget}
+              />
+              <LazyRouteFocus
+                targetId={DRAFTS_HEADING_ID}
+                area="drafts"
+                pendingRef={pendingLazyFocus}
+              />
+            </Suspense>
+          )}
+
+          {route.kind === 'sessions' && (
+            <div className="flex flex-col gap-6">
+              <SessionsPage
+                scope={scope}
+                account={account}
+                offlineReady={offlineReady}
+                activity={activity}
+                store={store}
+                readOnly={activitySnapshot.frozen}
+                onLoggedOut={onLoggedOut}
+              />
+              {(updateSlot.status === 'unsupported' || updateSlot.status === 'failed') && (
+                <UpdateNotice registration={updateSlot.status} />
+              )}
+            </div>
+          )}
+
+          {route.kind === 'not-found' && (
+            <NotFoundPage
+              homeHref={APP_PATHS.headquarters}
+              onNavigateHome={() => navigateArea('headquarters')}
+            />
+          )}
+
+          {installController !== null && (
+            <div className="mt-6">
+              <InstallNotice controller={installController} />
+            </div>
+          )}
+        </main>
+
+        <TutorPanel
+          ref={tutorPanel}
+          scope={scope}
+          activity={activity}
+          onActionConfirmed={handleActionConfirmed}
+          boardHref={route.kind === 'headquarters' ? '#missions-heading' : undefined}
+          onGoToBoard={
+            route.kind !== 'headquarters' ? () => navigateArea('headquarters') : undefined
+          }
+          campaignsHref={route.kind === 'campaigns' ? `#${CAMPAIGNS_HEADING_ID}` : undefined}
+          onGoToCampaigns={route.kind !== 'campaigns' ? () => navigateArea('campaigns') : undefined}
+        />
+      </div>
+    </div>
+  )
+}

@@ -41,6 +41,7 @@ from sqlalchemy import Connection, Engine, Select, delete, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.conftest import POLITICA_DE_TESTE, limpar_guarda_ia
 from kairyaquest.modules.evaluation.service import ResultadoDaAvaliacao, avaliar_missao
 from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
@@ -134,6 +135,7 @@ def cenario(banco_migrado: Engine) -> Iterator[Cenario]:
         sessao.add(resposta)
         sessao.flush()
         acao = TutorAction(
+            user_id=ESTUDANTE,
             message_id=resposta.id,
             kind=TipoDeAcao.REAGENDAR_MISSAO,
             payload={
@@ -161,6 +163,7 @@ def cenario(banco_migrado: Engine) -> Iterator[Cenario]:
                 delete(Mission).where(Mission.id.in_((avaliada.id, outra.id)))
             )
             limpeza.commit()
+        limpar_guarda_ia(banco_migrado)
 
 
 def _avulsa(sessao: Session, instrucoes: str) -> Mission:
@@ -239,6 +242,7 @@ class AvaliacaoControlada:
             limite=timedelta(seconds=60),
             modelo=MODELO,
             turnos_por_dia=60,
+            politica_ia=POLITICA_DE_TESTE,
         )
 
     def iniciar(
@@ -678,6 +682,7 @@ def test_confirmacao_propor_plano_respeita_ordem_acao_plano_missao(
         setup.add(resposta)
         setup.flush()
         acao = TutorAction(
+            user_id=ESTUDANTE,
             message_id=resposta.id,
             kind=TipoDeAcao.PROPOR_PLANO,
             payload={

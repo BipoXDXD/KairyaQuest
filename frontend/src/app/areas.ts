@@ -1,16 +1,15 @@
 import type { MessageKey } from '../shared/i18n/catalog'
+import { APP_PATHS } from './routes'
 
 /**
- * As areas da aplicacao, na ordem da navegacao lateral.
- *
- * A area ativa e estado local do `App` (spec do ciclo diario, C15): sem
- * biblioteca de rotas e sem URL por area. A rota por URL entra quando houver
- * a terceira area. O `id` e dado, nao texto de interface; o `labelKey` e a
- * chave do catalogo com o nome que a pessoa le.
+ * As áreas privadas da aplicação, na ordem da navegação lateral.
  */
-export type Area = 'headquarters' | 'campaigns'
+export type Area = 'headquarters' | 'campaigns' | 'flashcards' | 'drafts' | 'sessions'
 
-export const AREAS: readonly { id: Area; labelKey: MessageKey }[] = [
-  { id: 'headquarters', labelKey: 'shell.area.headquarters' },
-  { id: 'campaigns', labelKey: 'shell.area.campaigns' },
+export const AREAS: readonly { id: Area; path: string; labelKey: MessageKey }[] = [
+  { id: 'headquarters', path: APP_PATHS.headquarters, labelKey: 'shell.area.headquarters' },
+  { id: 'campaigns', path: APP_PATHS.campaigns, labelKey: 'shell.area.campaigns' },
+  { id: 'flashcards', path: APP_PATHS.flashcards, labelKey: 'shell.area.flashcards' },
+  { id: 'drafts', path: APP_PATHS.drafts, labelKey: 'shell.area.drafts' },
+  { id: 'sessions', path: APP_PATHS.sessions, labelKey: 'shell.area.sessions' },
 ]

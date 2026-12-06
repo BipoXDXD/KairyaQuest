@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT } from '../../shared/i18n/useT'
 import { formatCivilDate } from '../../shared/lib/civilDate'
+import type { SessionScope } from '../../shared/types/account'
+import type { ActivityPort } from '../../shared/types/activity'
 import { Button, StatusLine } from '../../shared/ui'
 import { useKairya } from '../kairya'
 import { WeekPlanForm } from './WeekPlanForm'
@@ -20,14 +22,20 @@ import { WeekPlanForm } from './WeekPlanForm'
 export function WeekPlanEntry({
   onCreated,
   onExists,
+  scope,
+  activity,
+  initialResourceKey,
 }: {
   onCreated: () => void
   onExists: () => void
+  scope?: SessionScope
+  activity?: ActivityPort
+  initialResourceKey?: string
 }) {
   const t = useT()
   const { locale } = useLocale()
   const { dispatch } = useKairya()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(() => initialResourceKey !== undefined)
   // A segunda (data civil) do plano da semana SEGUINTE recem-criado, ou `null`.
   const [createdNext, setCreatedNext] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -63,6 +71,9 @@ export function WeekPlanEntry({
       )}
       {open ? (
         <WeekPlanForm
+          scope={scope}
+          activity={activity}
+          initialResourceKey={initialResourceKey}
           onCreated={(week, weekStart) => {
             dispatch({ type: 'say', topic: 'weekPlanCreated' })
             if (week === 'next') {

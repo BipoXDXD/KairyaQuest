@@ -1,5 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActivityProvider } from '../../shared/activity/useActivity'
 import { isoToSaoPauloCivil } from '../../shared/lib/deadline'
 import type { Locale } from '../../shared/i18n/locale'
 import { en } from '../../shared/i18n/messages/en'
@@ -81,6 +82,96 @@ const salvar = () => screen.getByTestId('reschedule-submit')
 function abrir() {
   fireEvent.click(toggle())
 }
+
+describe('RescheduleForm: rascunho persistente', () => {
+  const saved: OpenReschedule = {
+    openedFor: missao.deadline,
+    openedAtMs: Date.parse('2026-10-01T12:00:00Z'),
+    draft: { civil: '2026-10-05T18:00', reason: 'dificuldade', originalDeadline: missao.deadline },
+  }
+  it('fechar conserva campos e reabrir restaura a edição, sem descartar nem enviar', () => {
+    const { onSave, onSubmit } = renderForm({ saved, preserveDraft: true })
+    fireEvent.change(campo(), { target: { value: '2026-10-06T10:00' } })
+    fireEvent.click(toggle())
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle())
+    expect(campo()).toHaveValue('2026-10-06T10:00')
+    expect(screen.getByLabelText('Dificuldade')).toBeChecked()
+    expect(onSave.mock.calls.some(([value]) => value === null)).toBe(false)
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+  it('server_deadline_change_does_not_send nem descarta campos ou retry desconhecido', () => {
+    const { onSave, onSubmit, rerender } = renderForm({
+      saved,
+      preserveDraft: true,
+      pendingRetry: saved.draft,
+    })
+    rerender({ mission: { ...missao, deadline: '2026-10-08T21:00:00Z' } })
+    expect(campo()).toHaveValue('2026-10-05T18:00')
+    expect(screen.getByLabelText('Dificuldade')).toBeChecked()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByTestId('reschedule-retry-original')).toBeEnabled()
+  })
+  it('descarte explícito apaga só o rascunho; retry original permanece disponível', () => {
+    const { onSave, onSubmit } = renderForm({
+      saved,
+      preserveDraft: true,
+      pendingRetry: saved.draft,
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar rascunho do prazo' }))
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(null)
+    expect(screen.queryByTestId('reschedule-deadline')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('reschedule-retry-original'))
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(saved.draft)
+  })
+  it('confirmação correspondente fecha só o editor já removido do registro e mantém foco', () => {
+    const { rerender } = renderForm({ saved, preserveDraft: true })
+    salvar().focus()
+    fireEvent.click(salvar())
+    rerender({
+      mission: { ...missao, deadline: '2026-10-05T21:00:00Z' },
+      saved: null,
+      confirmed: true,
+    })
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    expect(document.activeElement).toBe(toggle())
+    fireEvent.click(toggle())
+    expect(campo()).toHaveValue('2026-10-05T18:00')
+  })
+  it('confirmação não fecha uma edição mais nova mantida no registro', () => {
+    renderForm({ saved, preserveDraft: true, confirmed: true })
+    expect(campo()).toHaveValue('2026-10-05T18:00')
+  })
+  it('depois da confirmação sem editor aberto, um novo gesto inicia outro rascunho', () => {
+    renderForm({ preserveDraft: true, confirmed: true })
+    fireEvent.click(toggle())
+    expect(campo()).toHaveValue('2026-10-02T18:00')
+  })
+  it('restaura prazo antigo na montagem sem descartar conteúdo e separa retry dos campos novos', () => {
+    const { onSubmit, onSave } = renderForm({
+      preserveDraft: true,
+      saved: { ...saved, openedFor: '2026-09-20T21:00:00Z' },
+      pendingRetry: saved.draft,
+    })
+    expect(campo()).toHaveValue('2026-10-05T18:00')
+    fireEvent.change(campo(), { target: { value: '' } })
+    expect(salvar()).toBeDisabled()
+    fireEvent.click(screen.getByTestId('reschedule-retry-original'))
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(saved.draft)
+    expect(onSave.mock.calls.some(([value]) => value === null)).toBe(false)
+  })
+  it('as novas ações usam i18n e respeitam bloqueio durante envio', () => {
+    renderForm({ saved, preserveDraft: true, pendingRetry: saved.draft, disabled: true }, 'en')
+    expect(
+      screen.getByRole('button', { name: en['missions.reschedule.retryOriginal'] }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: en['missions.reschedule.discardDraft'] }),
+    ).toBeDisabled()
+    expect(screen.getByText(en['missions.reschedule.originalPending'])).toBeVisible()
+  })
+})
 
 describe('RescheduleForm', () => {
   it('comeca recolhido: o disclosure diz aria-expanded=false e os campos nao estao no documento', () => {
@@ -675,5 +766,39 @@ describe('RescheduleForm: a janela do prazo (pendencia 26)', () => {
     abrir()
     expect(campo()).toHaveAttribute('min', '2026-11-11T12:00')
     expect(campo()).toHaveAttribute('max', '2027-11-11T12:00')
+  })
+
+  it('marca o prazo com aria-readonly quando ActivityPort esta congelado', () => {
+    const frozenSnapshot = Object.freeze({ revision: 1, busy: false, frozen: true })
+    renderWithI18n(
+      <ActivityProvider
+        value={{
+          getSnapshot: () => frozenSnapshot,
+          subscribe: () => () => undefined,
+          tryStart: () => null,
+          tryFreeze: () => null,
+        }}
+      >
+        <RescheduleForm
+          mission={missao}
+          disabled={true}
+          failure={null}
+          saved={{
+            openedFor: missao.deadline,
+            openedAtMs: Date.now(),
+            draft: {
+              civil: '2026-10-05T18:00',
+              reason: 'dificuldade',
+              originalDeadline: missao.deadline,
+            },
+          }}
+          pendingRetry={null}
+          onSubmit={vi.fn()}
+          onSave={vi.fn()}
+          describedBy="m-7"
+        />
+      </ActivityProvider>,
+    )
+    expect(campo()).toHaveAttribute('aria-readonly', 'true')
   })
 })

@@ -126,6 +126,7 @@ def _acao_da_kairya(
     session.add(resposta)
     session.flush()
     campos: dict[str, Any] = {
+        "user_id": ESTUDANTE,
         "message_id": resposta.id,
         "kind": TipoDeAcao.CRIAR_MISSAO,
         "payload": {},

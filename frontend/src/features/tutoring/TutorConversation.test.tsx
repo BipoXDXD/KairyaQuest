@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { ActivityProvider } from '../../shared/activity/useActivity'
 import { renderWithI18n } from '../../test/i18n'
 import { applyShortcut } from './shortcuts'
 import { TutorConversation } from './TutorConversation'
@@ -259,5 +260,48 @@ describe('TutorConversation: 5 atalhos rapidos', () => {
     for (const button of within(group).getAllByRole('button')) {
       expect(button).toBeDisabled()
     }
+  })
+
+  it('bloqueia envio e retry quando ActivityPort recusa tryStart sem estar congelado', () => {
+    const busySnapshot = Object.freeze({ revision: 1, busy: true, frozen: false })
+    const submit = vi.fn()
+    const retry = vi.fn()
+    renderWithI18n(
+      <ActivityProvider
+        value={{
+          getSnapshot: () => busySnapshot,
+          subscribe: () => () => undefined,
+          tryStart: () => null,
+          tryFreeze: () => null,
+        }}
+      >
+        <TutorConversation
+          conversation={makeConversation({
+            draft: 'Pergunta valida',
+            submit,
+            retry,
+            retryTarget: { clientMessageId: 'c1', content: 'Pergunta valida' },
+            send: {
+              status: 'failed',
+              failure: {
+                action: 'retry',
+                message: 'tutoring.messageFailure.timeout.message',
+                recovery: 'tutoring.messageFailure.tryAgain',
+              },
+              pending: { clientMessageId: 'c1', content: 'Pergunta valida' },
+              question: null,
+              partial: '',
+            },
+          })}
+          status={{ status: 'available' }}
+          onReloadStatus={vi.fn()}
+          renderAction={() => <></>}
+        />
+      </ActivityProvider>,
+    )
+    fireEvent.click(screen.getByTestId('tutor-send'))
+    fireEvent.click(screen.getByTestId('tutor-retry'))
+    expect(submit).not.toHaveBeenCalled()
+    expect(retry).not.toHaveBeenCalled()
   })
 })

@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.authenticated_client import authenticated_client
 from integration.conftest import Conversa
 from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
@@ -96,12 +97,12 @@ def sem_idioma(banco_migrado: Engine) -> Iterator[None]:
 
 
 @pytest.fixture
-def api(banco_migrado: Engine) -> Iterator[TestClient]:
+def api(legacy_account: None, banco_migrado: Engine) -> Iterator[TestClient]:
     """A API de verdade, commitando no banco de teste (o PATCH precisa ser
     visto pela transacao do proximo turno)."""
     app.dependency_overrides[get_engine] = lambda: banco_migrado
     try:
-        with TestClient(app) as cliente:
+        with authenticated_client(app) as cliente:
             yield cliente
     finally:
         app.dependency_overrides.pop(get_engine, None)

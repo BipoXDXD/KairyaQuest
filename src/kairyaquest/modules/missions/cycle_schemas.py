@@ -96,6 +96,14 @@ class PlanCreate(BaseModel):
     bonus: BonusCreate
 
 
+class PlanCreationReceipt(BaseModel):
+    """Prova da criação, sem conteúdo mutável ou ainda não revelado do plano."""
+
+    plan_id: int
+    week_start: date
+    creation_fingerprint: str | None
+
+
 class DayRead(BaseModel):
     day: date
     availability: Availability

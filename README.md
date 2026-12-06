@@ -182,9 +182,9 @@ Persista instantes com timezone; apresente em `America/Sao_Paulo`. Separe estima
 
 Avalie cobranças ao abrir o aplicativo ou consultar o chat. Não anuncie notificações externas antes de implementar agendamento confiável.
 
-O recorte inicial pode ser local e de usuário único, explicitamente. Não improvise autenticação. Antes de contas reais, implemente autenticação e autorização por recurso, incluindo conversas e recompensas.
+**Contas públicas e dados privados por conta.** A API autentica sessões opacas por cookie `Secure`, `HttpOnly` e `SameSite=Lax` e autoriza cada recurso, incluindo conversas e recompensas. O dono vem exclusivamente da sessão validada pelo backend; o cabeçalho opcional `X-Session-ID` só confere o contexto esperado e não autentica nem escolhe outra conta. Recurso alheio e inexistente recebem o mesmo `404`. Os contratos de cadastro e recuperação explicitamente públicos não concedem acesso aos dados privados, e cadastro não recebe automaticamente os dados do legado.
 
-**A API não autentica sozinha.** Toda rota atende o usuário único (`src/kairyaquest/core/usuario_unico.py`), e o dono não vem de token nem de cabeçalho. Por isso, quem alcança a porta 8000 da API lê e altera esses dados sem credencial. A senha de acesso fica no proxy do frontend (`auth_basic` em `docker/nginx.conf`), que descarta o `Authorization` ao encaminhar as requisições de `/api/*` e deve ser o único caminho até a API. Enquanto a autenticação por recurso não existir, a API não publica porta no host, não entra em rede pública nem em rede compartilhada com serviços de terceiros, e só fala com o proxy por uma rede interna.
+O `docker/nginx.conf` serve shell e assets genéricos sem Basic e descarta `Authorization` ao encaminhar `/api/*`; cookies, origem, CSRF e contexto de sessão seguem até o backend. A API continua sem porta publicada no host, fora de redes públicas ou compartilhadas com serviços de terceiros, e acessível pelo proxy em rede interna. O cliente pede `cache: 'no-store'`; respostas privadas e erros da API, assim como as respostas do ingresso, usam `Cache-Control: private, no-store`. O cache explícito do service worker é restrito ao shell/assets públicos e não substitui a política HTTP. Isso descreve a configuração do repositório, sem comprovar o estado de um ambiente publicado.
 
 **Mutações exigem JSON, inclusive sem corpo.** POST, PUT, PATCH e DELETE
 exigem `Content-Type: application/json` ou um subtipo `application/*+json`,
@@ -192,11 +192,13 @@ sem diferença de caixa e com parâmetros opcionais. Cabeçalho ausente,
 formulário ou texto recebem `415`, antes de resolver banco ou provedor.
 O corpo continua sob validação da rota; JSON malformado mantém o `422`.
 Para recusar uma proposta ou pedir uma avaliação, envie `{}` com esse
-cabeçalho, como a interface já faz. Essa barreira bloqueia mutações por
-formulários de outra origem que levem a credencial Basic guardada no
-navegador. A API não concede CORS: enviar JSON de outra origem exige um
-preflight que não é autorizado. Não habilite CORS permissivo sem rever esta
-barreira; ela complementa a autenticação no proxy e a autorização do backend.
+cabeçalho, como a interface já faz. A guarda JSON complementa a verificação
+de origem confiável e a prova CSRF dos contratos de autenticação: enviar um
+cookie por si só não autoriza uma mutação. A revogação por capacidade tem
+contrato limitado próprio, sem cookies de outra sessão. A API não concede
+CORS: enviar JSON de outra origem exige um preflight que não é autorizado.
+Não habilite CORS permissivo; preserve as guardas JSON, de origem, de CSRF e
+de autorização por recurso.
 
 ## 9. Comando único de qualidade
 
@@ -298,7 +300,7 @@ Para publicar quando autorizado, use `scripts/docker-build.sh publish -f CAMINHO
 o comando verifica as duas plataformas no registry. Não substitua estes comandos por um build
 AMD64 com `--load` no Mac: para uma entrega offline, use o modo `oci ARQUIVO.tar`.
 A verificação isolada é `scripts/docker-build.sh check IMAGEM` (local) ou `published REGISTRY/IMAGEM` (release).
-Os Dockerfiles versionados ficam em `docker/`; a configuração privada do Nginx continua lendo `/run/secrets/access.htpasswd` no ambiente de publicação. `make db-up` usa a mesma seleção nativa.
+Os Dockerfiles versionados ficam em `docker/`; no deploy público, o proxy encaminha a aplicação sem autenticação Basic, preservando cookies, origem e CSRF para a autenticação por sessão. `make db-up` usa a mesma seleção nativa.
 
 ### Publicação automática no GHCR
 

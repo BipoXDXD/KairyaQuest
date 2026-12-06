@@ -331,7 +331,7 @@ for (const width of [320, 375]) {
       }
       await layoutData(page, [], [], plan)
       await page.goto('/')
-      await page.getByRole('button', { name: 'Campanhas', exact: true }).click()
+      await page.getByRole('link', { name: 'Campanhas', exact: true }).click()
       await expect(page.getByTestId('trail-day')).toHaveCount(7)
       // Cada lanterna, a grande incluída, tem o estado em texto visível.
       await expect(page.getByTestId('lantern-status')).toHaveCount(8)
@@ -448,6 +448,44 @@ for (const width of [320, 375]) {
         'Rascunho com acentos: ação e conclusão.',
       )
     })
+  })
+}
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`celular 390x400: conversa e controles acessíveis com movimento ${reducedMotion}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 400 })
+    await page.emulateMedia({ reducedMotion })
+    await layoutData(page)
+    await page.goto('/')
+    await page.getByTestId('tutor-sheet-open').click()
+    const input = page.getByLabel('Sua mensagem para a Kairya')
+    await expect(input).toBeEnabled()
+    const draft = 'Texto preservado na viewport curta.'
+    await input.fill(draft)
+    await input.press('Tab')
+    const send = page.getByRole('button', { name: 'Enviar', exact: true })
+    await expect(send).toBeFocused()
+    for (const control of [input, send, page.getByTestId('tutor-sheet-close')]) {
+      const bounds = await control.boundingBox()
+      expect(bounds).not.toBeNull()
+      expect(bounds!.y).toBeGreaterThanOrEqual(0)
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(400)
+      expect(bounds!.width).toBeGreaterThanOrEqual(44)
+      expect(bounds!.height).toBeGreaterThanOrEqual(44)
+    }
+    const sheet = page.getByTestId('tutor-sheet')
+    expect(await sheet.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
+      true,
+    )
+    expect(await send.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe('solid')
+    await noHorizontalOverflow(page)
+    await accessible(page)
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('tutor-sheet-open')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(input).toHaveValue(draft)
   })
 }
 

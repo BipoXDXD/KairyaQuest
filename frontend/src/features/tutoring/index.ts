@@ -1,5 +1,5 @@
 // Superfície pública da feature: as outras áreas importam só daqui.
-export { TutorPanel } from './TutorPanel'
+export { TutorPanel, type TutorPanelHandle } from './TutorPanel'
 export type { ActionRead, MessageRead } from './types'
 // A galeria de estados (`src/test/gallery`) passa o cartão por axe e pelos
 // alvos de 44px em cada estado; como o resto de `src`, ela só enxerga o index.

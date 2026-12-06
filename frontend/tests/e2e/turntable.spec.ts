@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { CATALOGS, translate } from '../../src/shared/i18n/catalog'
 import { esperarAnimacoesFinitas } from './animacoes'
 import { instanteRelativo, isoUtc } from './datas'
+import { createApiWithClockContext, fetchViaApi, seedLegacyAccount } from './auth'
 import { test } from './saudacaoJaVista'
-import { API_URL } from './servers'
 
 /**
  * O turntable na recompensa de nivel novo (Fase 9). Sem asset publicado
@@ -22,7 +22,7 @@ const PRAZO_DIAS = 30
 let api: APIRequestContext
 
 test.beforeAll(async ({ playwright }) => {
-  api = await playwright.request.newContext({ baseURL: API_URL })
+  api = await createApiWithClockContext(playwright, await seedLegacyAccount())
 })
 
 test.afterAll(async () => {
@@ -46,7 +46,7 @@ async function semearAvulsa(rotulo: string): Promise<string> {
 
 async function forcarNivelNovo(page: Page): Promise<void> {
   await page.route('**/api/missions/*/complete', async (rota) => {
-    const resposta = await rota.fetch()
+    const resposta = await fetchViaApi(rota)
     const corpo = (await resposta.json()) as { reward: Record<string, unknown> | null }
     expect(corpo.reward, 'complete sem reward').not.toBeNull()
     await rota.fulfill({

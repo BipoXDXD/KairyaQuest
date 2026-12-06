@@ -43,6 +43,7 @@ import uvicorn
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from integration.authenticated_client import ORIGIN, authenticated_client
 from integration.conftest import Conversa
 from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
@@ -71,24 +72,37 @@ def _esperar(condicao: Callable[[], bool], descricao: str) -> None:
 
 
 @pytest.fixture
-def servidor(banco_migrado: Engine, tutoria: Tutoria) -> Iterator[str]:
+def servidor(
+    legacy_account: None, banco_migrado: Engine, tutoria: Tutoria
+) -> Iterator[tuple[str, dict[str, str]]]:
     app.dependency_overrides[get_engine] = lambda: banco_migrado
     app.dependency_overrides[get_tutoria] = lambda: tutoria
-    config = uvicorn.Config(
-        app, host="127.0.0.1", port=0, log_level="warning", lifespan="off"
-    )
-    servidor = uvicorn.Server(config)
-    thread = threading.Thread(target=servidor.run, daemon=True)
-    thread.start()
-    try:
-        _esperar(lambda: servidor.started, "uvicorn subir")
-        porta = servidor.servers[0].sockets[0].getsockname()[1]
-        yield f"http://127.0.0.1:{porta}"
-    finally:
-        servidor.should_exit = True
-        thread.join(timeout=PRAZO)
-        app.dependency_overrides.pop(get_engine, None)
-        app.dependency_overrides.pop(get_tutoria, None)
+    with authenticated_client(app) as authenticated:
+        config = uvicorn.Config(
+            app, host="127.0.0.1", port=0, log_level="warning", lifespan="off"
+        )
+        servidor = uvicorn.Server(config)
+        thread = threading.Thread(target=servidor.run, daemon=True)
+        thread.start()
+        try:
+            _esperar(lambda: servidor.started, "uvicorn subir")
+            porta = servidor.servers[0].sockets[0].getsockname()[1]
+            yield (
+                f"http://127.0.0.1:{porta}",
+                {
+                    "Origin": ORIGIN,
+                    "Cookie": "__Host-kairyaquest-session="
+                    + authenticated.cookies["__Host-kairyaquest-session"],
+                    "X-CSRF-Token": authenticated.get("/api/auth/csrf").json()[
+                        "csrf_token"
+                    ],
+                },
+            )
+        finally:
+            servidor.should_exit = True
+            thread.join(timeout=PRAZO)
+            app.dependency_overrides.pop(get_engine, None)
+            app.dependency_overrides.pop(get_tutoria, None)
 
 
 def _status(engine: Engine, cid: str) -> list[StatusDaMensagem]:
@@ -108,7 +122,7 @@ def _status(engine: Engine, cid: str) -> list[StatusDaMensagem]:
 
 
 def test_desconectar_no_meio_grava_interrompida(
-    servidor: str,
+    servidor: tuple[str, dict[str, str]],
     banco_migrado: Engine,
     falso: ServidorGroqFalso,
     conversa: Conversa,
@@ -123,11 +137,12 @@ def test_desconectar_no_meio_grava_interrompida(
         segurar_apos_eventos=APOS_O_PRIMEIRO_PEDACO,
     )
     cid = conversa.id("desconexao")
+    url, headers = servidor
     with (
-        httpx.Client(timeout=PRAZO) as cliente,
+        httpx.Client(timeout=PRAZO, headers=headers) as cliente,
         cliente.stream(
             "POST",
-            f"{servidor}/api/tutoring/messages",
+            f"{url}/api/tutoring/messages",
             json={"client_message_id": cid, "content": "oi"},
         ) as resposta,
     ):

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Executa o comando recebido com a API apontada para o banco de TESTE e para
-# o servidor FALSO do Groq, com a chave ficticia imposta.
+# o servidor FALSO do Groq, com a chave ficticia imposta e e-mail inerte.
 #
 # Duas guardas, as duas antes de o comando rodar: o banco precisa ter nome
 # terminando em `_test`, e o provedor (KAIRYAQUEST_E2E_GROQ_URL, que o
@@ -96,4 +96,55 @@ export KAIRYAQUEST_DATABASE_URL="$url"
 # no unico caminho de subida da API do E2E, fecha os tres. O valor nao imita o
 # formato de uma chave real.
 export KAIRYAQUEST_GROQ_API_KEY="e2e-chave-ficticia"
-exec "$@"
+# O lifespan tambem pode iniciar o consumidor de e-mail, fora dos overrides
+# HTTP. Imponha inercia antes de executar QUALQUER comando filho. Valores
+# sinteticos nao vazios impedem env_ignore_empty de recuperar segredos do
+# .env. Um futuro fake de e-mail precisa de opt-in dedicado no harness, com
+# factory/sender de teste; configuracao externa nunca habilita envio aqui.
+# BaseSettings compara nomes por lower(): apenas sobrescrever uppercase deixa
+# aliases herdados vencerem conforme a ordem. Filtre com a mesma semantica e
+# so depois imponha os valores. Python -c preserva stdin; os dois execs mantem
+# PID/sinais/exit do comando, sem um supervisor Python/uv sobrevivendo a ele.
+runtime_python="$(uv run python -c 'import sys; print(sys.executable)')"
+exec "$runtime_python" -c '
+import os
+import sys
+
+environment = {
+    name: value
+    for name, value in os.environ.items()
+    if not name.lower().startswith("kairyaquest_email_")
+}
+environment.update({
+    "KAIRYAQUEST_EMAIL_ENABLED": "false",
+    "KAIRYAQUEST_EMAIL_API_KEY": "e2e-email-disabled",
+    "KAIRYAQUEST_EMAIL_FROM": "e2e-disabled@example.org",
+    "KAIRYAQUEST_EMAIL_PUBLIC_BASE_URL": "https://example.org",
+    "KAIRYAQUEST_EMAIL_DAILY_LIMIT": "0",
+    "KAIRYAQUEST_EMAIL_MONTHLY_LIMIT": "0",
+    "KAIRYAQUEST_EMAIL_MAX_ATTEMPTS": "3",
+    "KAIRYAQUEST_EMAIL_TIMEOUT_SECONDS": "10",
+    "KAIRYAQUEST_EMAIL_LEASE_SECONDS": "60",
+})
+
+raw_offset = environment.get("KAIRYAQUEST_E2E_PORT_OFFSET", "")
+offset = int(raw_offset) if raw_offset.isdigit() and 0 <= int(raw_offset) <= 49 else 0
+auth_defaults = {
+    "KAIRYAQUEST_AUTH_PUBLIC_ORIGIN": f"https://127.0.0.1:{5273 + offset}",
+    "KAIRYAQUEST_AUTH_CSRF_SECRET": "e2e-synthetic-csrf-secret-only-32chars-01",
+    "KAIRYAQUEST_AUTH_ABUSE_SECRET": "e2e-synthetic-abuse-secret-only-32chars-02",
+}
+for target_key, default_value in auth_defaults.items():
+    matching = [
+        key for key in tuple(environment) if key.lower() == target_key.lower()
+    ]
+    chosen = next(
+        (environment[key] for key in matching if environment[key].strip()),
+        default_value,
+    )
+    for key in matching:
+        del environment[key]
+    environment[target_key] = chosen
+
+os.execvpe(sys.argv[1], sys.argv[1:], environment)
+' "$@"

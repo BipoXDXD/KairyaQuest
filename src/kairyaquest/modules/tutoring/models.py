@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Text,
@@ -44,9 +45,7 @@ class TutorMessage(Base):
     content: Mapped[str] = mapped_column(Text)
     status: Mapped[StatusDaMensagem] = mapped_column(TextoDeEnum(StatusDaMensagem))
     client_message_id: Mapped[str | None] = mapped_column(Text, default=None)
-    reply_to_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("tutor_messages.id", ondelete="CASCADE"), default=None
-    )
+    reply_to_id: Mapped[int | None] = mapped_column(Integer, default=None)
     error_code: Mapped[str | None] = mapped_column(Text, default=None)
     # O modelo substituto que serviu a resposta depois de uma recusa (fallback
     # do servidor, pendencia 174); nulo quando foi o modelo pedido.
@@ -60,6 +59,13 @@ class TutorMessage(Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("user_id", "id", name="uq_tutor_messages_user_id_id"),
+        ForeignKeyConstraint(
+            ["user_id", "reply_to_id"],
+            ["tutor_messages.user_id", "tutor_messages.id"],
+            name="fk_tutor_messages_reply_owner",
+            ondelete="CASCADE",
+        ),
         CheckConstraint(
             f"role IN ({_lista_sql(Papel)})", name="ck_tutor_messages_role"
         ),
@@ -88,7 +94,7 @@ class TutorMessage(Base):
             name="ck_tutor_messages_fallback_so_da_tutora",
         ),
         UniqueConstraint(
-            "client_message_id", name="uq_tutor_messages_client_message_id"
+            "user_id", "client_message_id", name="uq_tutor_messages_client_message_id"
         ),
         Index(
             "uq_tutor_messages_uma_completa_por_pergunta",
@@ -110,20 +116,15 @@ class TutorAction(Base):
     __tablename__ = "tutor_actions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    message_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("tutor_messages.id", ondelete="CASCADE")
-    )
+    user_id: Mapped[int] = mapped_column(Integer)
+    message_id: Mapped[int] = mapped_column(Integer)
     kind: Mapped[TipoDeAcao] = mapped_column(TextoDeEnum(TipoDeAcao))
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
     state: Mapped[EstadoDaAcao] = mapped_column(TextoDeEnum(EstadoDaAcao))
     # Sem `ondelete`: ver `test_missao_criada_por_acao_nao_pode_ser_apagada_por_baixo`.
-    mission_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("missions.id"), default=None
-    )
+    mission_id: Mapped[int | None] = mapped_column(Integer, default=None)
     # Sem `ondelete`: o plano criado por uma acao executada nao pode sumir por baixo.
-    plan_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("weekly_plans.id"), default=None
-    )
+    plan_id: Mapped[int | None] = mapped_column(Integer, default=None)
     operation_id: Mapped[str | None] = mapped_column(Text, default=None)
     error_code: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -132,6 +133,22 @@ class TutorAction(Base):
     )
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["user_id", "message_id"],
+            ["tutor_messages.user_id", "tutor_messages.id"],
+            name="fk_tutor_actions_message_owner",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "mission_id"],
+            ["missions.user_id", "missions.id"],
+            name="fk_tutor_actions_mission_owner",
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "plan_id"],
+            ["weekly_plans.user_id", "weekly_plans.id"],
+            name="fk_tutor_actions_plan_owner",
+        ),
         CheckConstraint(
             f"kind IN ({_lista_sql(TipoDeAcao)})", name="ck_tutor_actions_kind"
         ),
@@ -153,7 +170,9 @@ class TutorAction(Base):
             "(state = 'proposta') = (decided_at IS NULL)",
             name="ck_tutor_actions_decisao_datada",
         ),
-        UniqueConstraint("operation_id", name="uq_tutor_actions_operation_id"),
+        UniqueConstraint(
+            "user_id", "operation_id", name="uq_tutor_actions_operation_id"
+        ),
         Index("ix_tutor_actions_message_id", "message_id"),
         Index("ix_tutor_actions_plan_id", "plan_id"),
     )

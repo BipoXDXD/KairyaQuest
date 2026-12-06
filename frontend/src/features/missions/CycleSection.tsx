@@ -9,8 +9,12 @@ import {
 } from 'react'
 import { WeekPlanEntry } from '../campaigns'
 import { useKairya } from '../kairya'
+import { ActivityProvider, useActivity } from '../../shared/activity/useActivity'
 import { formatCivilDate } from '../../shared/lib/civilDate'
 import { saoPauloCivilDate } from '../../shared/lib/deadline'
+import { registerLocalWriteFlusher } from '../../shared/storage/localSessionBridge'
+import type { SessionScope } from '../../shared/types/account'
+import type { ActivityPort } from '../../shared/types/activity'
 import { DAYS_PER_MILESTONE, type Mission } from '../../shared/types/mission'
 import { MissionCard } from './MissionCard'
 import type { Cycle } from './types'
@@ -83,6 +87,7 @@ interface PlanEntryProps {
   onCreated: () => void
   /** A semana ja tinha plano: so recarrega. */
   onExists: () => void
+  scope?: SessionScope
 }
 
 interface CardProps {
@@ -137,7 +142,11 @@ function CycleLoaded({
           <p data-testid="cycle-no-plan" className="text-sm text-text-primary">
             {t('missions.cycle.noPlan')}
           </p>
-          <WeekPlanEntry onCreated={planEntry.onCreated} onExists={planEntry.onExists} />
+          <WeekPlanEntry
+            onCreated={planEntry.onCreated}
+            onExists={planEntry.onExists}
+            scope={planEntry.scope}
+          />
         </>
       ) : (
         <ul key={cycle.mission.id} ref={dailyRef} role="list" className="flex flex-col gap-3">
@@ -297,10 +306,15 @@ function CycleContent({
 export function CycleSection({
   onMissionCompleted,
   ref,
+  scope,
+  activity,
 }: {
   onMissionCompleted?: () => void
   ref?: Ref<CycleSectionHandle>
+  scope?: SessionScope
+  activity?: ActivityPort
 }) {
+  const { port: activityPort } = useActivity(activity)
   const heading = useRef<HTMLHeadingElement>(null)
   const daily = useRef<HTMLUListElement | null>(null)
   const lostFocus = useRef<Element | null>(null)
@@ -332,8 +346,30 @@ export function CycleSection({
   const t = useT()
   const { state, reload, refresh } = useCycle()
   useImperativeHandle(ref, () => ({ refresh }), [refresh])
-  const { registry, reload: requestReload, waitingForCompletion } = useCompletionRegistry(reload)
+  const {
+    registry,
+    reload: requestReload,
+    waitingForCompletion,
+    draftReady = true,
+    draftError = null,
+    flushDraftWrites,
+    hasPendingDraftWrites,
+  } = useCompletionRegistry(reload, scope)
   const { reportStreak } = useKairya()
+
+  useEffect(() => {
+    if (
+      scope === undefined ||
+      flushDraftWrites === undefined ||
+      hasPendingDraftWrites === undefined
+    ) {
+      return
+    }
+    return registerLocalWriteFlusher(scope, {
+      flush: flushDraftWrites,
+      hasPendingWrites: hasPendingDraftWrites,
+    })
+  }, [scope, flushDraftWrites, hasPendingDraftWrites])
 
   // A saudação do dia nasce de uma leitura boa do ciclo. Com `refreshFailed`
   // a sequência pode estar velha: tratá-la como atual faria "zerou" de mentira.
@@ -369,21 +405,38 @@ export function CycleSection({
       heading.current?.focus()
     },
     onExists: refresh,
+    scope,
   }
   return (
     // O `div` leva a margem: o `Panel` nao recebe classe, e o espaco ate o quadro e de fora dele.
-    <div className="mb-6">
-      <Panel as="section" elevation="sunken" aria-labelledby="cycle-heading" data-testid="cycle">
-        <h2
-          ref={heading}
-          id="cycle-heading"
-          tabIndex={-1}
-          className="mb-3 rounded-ui text-lg text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-        >
-          {t('missions.cycle.title')}
-        </h2>
-        <CycleContent state={state} card={card} dailyRef={dailyRef} planEntry={planEntry} />
-      </Panel>
-    </div>
+    <ActivityProvider value={activityPort}>
+      <div className="mb-6">
+        <Panel as="section" elevation="sunken" aria-labelledby="cycle-heading" data-testid="cycle">
+          <h2
+            ref={heading}
+            id="cycle-heading"
+            tabIndex={-1}
+            className="mb-3 rounded-ui text-lg text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          >
+            {t('missions.cycle.title')}
+          </h2>
+          {!draftReady && (
+            <StatusLine data-testid="cycle-draft-loading">
+              {t('missions.drafts.loading')}
+            </StatusLine>
+          )}
+          {draftError !== null && (
+            <p
+              role="alert"
+              data-testid="cycle-draft-error"
+              className="mb-2 text-sm text-feedback-danger"
+            >
+              {t('missions.drafts.error')}
+            </p>
+          )}
+          <CycleContent state={state} card={card} dailyRef={dailyRef} planEntry={planEntry} />
+        </Panel>
+      </div>
+    </ActivityProvider>
   )
 }

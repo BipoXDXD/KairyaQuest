@@ -13,11 +13,14 @@ seguro:
 Nenhuma funcao daqui conhece HTTP, e nenhuma conhece o SDK.
 """
 
+import hashlib
+import json
 import logging
 import math
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
@@ -48,6 +51,12 @@ from kairyaquest.core.errors import (
     SemanaEncerradaError,
 )
 from kairyaquest.core.validation import rejeitar_nul
+from kairyaquest.modules.ai_usage.domain import AIOutcome, AIPolicy, AIRequestKind
+from kairyaquest.modules.ai_usage.service import (
+    finalize_ai_request,
+    mark_ai_dispatched,
+    reserve_ai_request,
+)
 from kairyaquest.modules.missions.cycle_domain import (
     DIAS_DA_SEMANA,
     dia_de,
@@ -151,6 +160,34 @@ class Tutoria:
     modelo: str
     # Perguntas por dia de Sao Paulo (`Settings.tutor_daily_turn_limit`).
     turnos_por_dia: int
+    politica_ia: AIPolicy
+    max_tokens: int = 2048
+
+
+def estimar_tokens_do_turno(turno: Turno) -> int:
+    """Estimativa deterministica de tokens de entrada para reserva de cota IA."""
+    caracteres = (
+        len(turno.sistema)
+        + len(turno.contexto)
+        + sum(len(mensagem.texto) for mensagem in turno.mensagens)
+    )
+    return max(1, (caracteres + 3) // 4)
+
+
+def impressao_do_turno(
+    turno: Turno, *, kind: AIRequestKind, modelo: str, max_tokens: int
+) -> str:
+    """Impressao canonica SHA-256 para idempotencia escopada de reservas IA."""
+    carga = {
+        "kind": kind.value,
+        "modelo": modelo,
+        "max_tokens": max_tokens,
+        "sistema": turno.sistema,
+        "contexto": turno.contexto,
+        "mensagens": [[mensagem.papel, mensagem.texto] for mensagem in turno.mensagens],
+    }
+    bruto = json.dumps(carga, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(bruto.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -166,6 +203,8 @@ class ParaGerar:
     pergunta: TutorMessage
     resposta_id: int
     turno: Turno
+    user_id: int
+    reservation_id: UUID
 
 
 @dataclass(frozen=True)
@@ -242,10 +281,13 @@ def preparar_turno(
     _recolher_orfaos(session, user_id, agora - tutoria.limite - FOLGA_DO_ORFAO)
 
     pergunta = session.scalar(
-        select(TutorMessage).where(TutorMessage.client_message_id == client_message_id)
+        select(TutorMessage).where(
+            TutorMessage.user_id == user_id,
+            TutorMessage.client_message_id == client_message_id,
+        )
     )
     if pergunta is not None:
-        if pergunta.user_id != user_id or pergunta.content != conteudo:
+        if pergunta.content != conteudo:
             raise OperacaoReutilizadaError(
                 f"o identificador de mensagem '{client_message_id}' ja pertence a "
                 "outra mensagem; envie um identificador novo"
@@ -274,48 +316,71 @@ def preparar_turno(
     if turnos_de_hoje(session, agora, user_id=user_id) >= tutoria.turnos_por_dia:
         raise LimiteDiarioDaTutoriaError(segundos_ate_meia_noite(agora))
 
-    if pergunta is None:
-        pergunta = TutorMessage(
+    with session.begin_nested():
+        if pergunta is None:
+            pergunta = TutorMessage(
+                user_id=user_id,
+                role=Papel.USUARIO,
+                content=conteudo,
+                status=StatusDaMensagem.COMPLETA,
+                client_message_id=client_message_id,
+                created_at=agora,
+            )
+            session.add(pergunta)
+            session.flush()
+        resposta = TutorMessage(
             user_id=user_id,
-            role=Papel.USUARIO,
-            content=conteudo,
-            status=StatusDaMensagem.COMPLETA,
-            client_message_id=client_message_id,
+            role=Papel.TUTORA,
+            content="",
+            status=StatusDaMensagem.GERANDO,
+            reply_to_id=pergunta.id,
             created_at=agora,
         )
-        session.add(pergunta)
+        session.add(resposta)
         session.flush()
-    resposta = TutorMessage(
-        user_id=user_id,
-        role=Papel.TUTORA,
-        content="",
-        status=StatusDaMensagem.GERANDO,
-        reply_to_id=pergunta.id,
-        created_at=agora,
-    )
-    session.add(resposta)
-    session.flush()
 
-    ciclo = ler_ciclo(session, user_id, clock=lambda: agora)
-    planos = ler_planos_para_contexto(session, user_id, clock=lambda: agora)
-    turno = montar_turno(
-        persona=persona_do_idioma(idioma),
-        agora=agora,
-        pendentes=[
-            missao
-            for missao in listar_missoes(session, user_id)
-            if missao.state is not MissionState.CONCLUIDA
-        ],
-        progresso=ler_progresso(session, user_id),
-        historico=_historico(session, user_id, tutoria.historico),
-        # O ciclo e os planos lidos no MESMO instante do turno (pendencia 117): a
-        # conclusao tardia depende do relogio, e um segundo `clock()` poderia
-        # cair do outro lado de uma meia-noite.
-        tardias=tardias_do_ciclo(ciclo, agora),
-        ciclo=ciclo,
-        planos=planos,
+        ciclo = ler_ciclo(session, user_id, clock=lambda: agora)
+        planos = ler_planos_para_contexto(session, user_id, clock=lambda: agora)
+        turno = montar_turno(
+            persona=persona_do_idioma(idioma),
+            agora=agora,
+            pendentes=[
+                missao
+                for missao in listar_missoes(session, user_id)
+                if missao.state is not MissionState.CONCLUIDA
+            ],
+            progresso=ler_progresso(session, user_id),
+            historico=_historico(session, user_id, tutoria.historico),
+            # O ciclo e os planos lidos no MESMO instante do turno (pendencia 117): a
+            # conclusao tardia depende do relogio, e um segundo `clock()` poderia
+            # cair do outro lado de uma meia-noite.
+            tardias=tardias_do_ciclo(ciclo, agora),
+            ciclo=ciclo,
+            planos=planos,
+        )
+        reserva = reserve_ai_request(
+            session,
+            user_id=user_id,
+            kind=AIRequestKind.CHAT,
+            operation_id=f"chat:{resposta.id}",
+            fingerprint=impressao_do_turno(
+                turno,
+                kind=AIRequestKind.CHAT,
+                modelo=tutoria.modelo,
+                max_tokens=tutoria.max_tokens,
+            ),
+            estimated_input_tokens=estimar_tokens_do_turno(turno),
+            max_output_tokens=tutoria.max_tokens,
+            policy=tutoria.politica_ia,
+            clock=lambda: agora,
+        )
+    return ParaGerar(
+        pergunta=pergunta,
+        resposta_id=resposta.id,
+        turno=turno,
+        user_id=user_id,
+        reservation_id=reserva.id,
     )
-    return ParaGerar(pergunta=pergunta, resposta_id=resposta.id, turno=turno)
 
 
 def turnos_de_hoje(session: Session, agora: datetime, *, user_id: int) -> int:
@@ -396,8 +461,15 @@ def transmitir(
     parada = Parada.TERMINOU
     substituto: str | None = None
     codigo: CodigoDoStream | None = None
+    despachada = False
     try:
         yield PerguntaGravada(preparo.pergunta)
+        with fabrica() as session:
+            mark_ai_dispatched(
+                session, reservation_id=preparo.reservation_id, clock=clock
+            )
+            session.commit()
+        despachada = True
         # O teto TOTAL de parede vale tambem SEM evento chegando (a leitura do
         # SDK e bloqueante e o timeout dele e por leitura): ver `leitura.py`.
         eventos = ler_com_prazo(
@@ -434,9 +506,22 @@ def transmitir(
         codigo = CodigoDoStream.TEMPO_ESGOTADO
     except ProvedorIndisponivelError:
         codigo = CodigoDoStream.PROVEDOR_INDISPONIVEL
-    except BaseException:
+    except BaseException as erro:
+        if not despachada:
+            outcome = AIOutcome.NOT_DISPATCHED
+        elif isinstance(erro, GeneratorExit):
+            outcome = AIOutcome.FAILED
+        else:
+            outcome = AIOutcome.UNKNOWN
         _encerrar(
-            fabrica, preparo.resposta_id, "".join(partes), StatusDaMensagem.INTERROMPIDA
+            fabrica,
+            preparo.resposta_id,
+            "".join(partes),
+            StatusDaMensagem.INTERROMPIDA,
+            user_id=preparo.user_id,
+            reservation_id=preparo.reservation_id,
+            outcome_ia=outcome,
+            clock=clock,
         )
         raise
 
@@ -468,7 +553,7 @@ def transmitir(
     try:
         final = _gravar_o_final(
             fabrica,
-            preparo.resposta_id,
+            preparo,
             texto,
             codigo,
             dados,
@@ -479,14 +564,14 @@ def transmitir(
     except (DBAPIError, PoolEsgotadoError) as erro:
         if not e_falha_transitoria_do_banco(erro):
             raise
-        _falhar_por_banco_ocupado(fabrica, preparo.resposta_id, texto, erro)
+        _falhar_por_banco_ocupado(fabrica, preparo, texto, erro, clock)
         final = RespostaFalhou(CodigoDoStream.BANCO_OCUPADO)
     yield final
 
 
 def _gravar_o_final(
     fabrica: Callable[[], Session],
-    resposta_id: int,
+    preparo: ParaGerar,
     texto: str,
     codigo: CodigoDoStream | None,
     dados: DadosDaProposta | None,
@@ -498,13 +583,32 @@ def _gravar_o_final(
 
     O relogio so e lido quando ha acao a datar, no `_completar`."""
     if codigo is not None:
-        _encerrar(fabrica, resposta_id, texto, StatusDaMensagem.FALHOU, codigo)
+        _encerrar(
+            fabrica,
+            preparo.resposta_id,
+            texto,
+            StatusDaMensagem.FALHOU,
+            codigo,
+            user_id=preparo.user_id,
+            reservation_id=preparo.reservation_id,
+            outcome_ia=AIOutcome.FAILED,
+            clock=clock,
+        )
         return RespostaFalhou(codigo)
 
     status = StatusDaMensagem.INTERROMPIDA if cortada else StatusDaMensagem.COMPLETA
     motivo = RESPOSTA_LONGA if cortada else None
     desfecho = _completar(
-        fabrica, resposta_id, texto, dados, clock(), status, motivo, substituto
+        fabrica,
+        preparo.resposta_id,
+        texto,
+        dados,
+        clock(),
+        status,
+        motivo,
+        substituto,
+        user_id=preparo.user_id,
+        reservation_id=preparo.reservation_id,
     )
     if isinstance(desfecho, _Recolhida):
         # Recolhida como orfa enquanto gerava: ela ja esta `interrompida`.
@@ -517,9 +621,10 @@ def _gravar_o_final(
 
 def _falhar_por_banco_ocupado(
     fabrica: Callable[[], Session],
-    resposta_id: int,
+    preparo: ParaGerar,
     texto: str,
     erro: DBAPIError | PoolEsgotadoError,
+    clock: Clock,
 ) -> None:
     """Tenta UMA vez, best-effort, gravar `falhou`/`banco_ocupado` (#177).
 
@@ -535,15 +640,19 @@ def _falhar_por_banco_ocupado(
     _LOG.warning(
         "banco ocupado (%s) ao gravar o final da resposta %s",
         motivo_da_falha_transitoria(erro),
-        resposta_id,
+        preparo.resposta_id,
     )
     try:
         _encerrar(
             fabrica,
-            resposta_id,
+            preparo.resposta_id,
             texto,
             StatusDaMensagem.FALHOU,
             CodigoDoStream.BANCO_OCUPADO,
+            user_id=preparo.user_id,
+            reservation_id=preparo.reservation_id,
+            outcome_ia=AIOutcome.FAILED,
+            clock=clock,
         )
     except (DBAPIError, PoolEsgotadoError) as segundo:
         if not e_falha_transitoria_do_banco(segundo):
@@ -552,7 +661,7 @@ def _falhar_por_banco_ocupado(
             "banco ocupado (%s) ao gravar a falha da resposta %s;"
             " fica para o recolhimento de orfaos",
             motivo_da_falha_transitoria(segundo),
-            resposta_id,
+            preparo.resposta_id,
         )
 
 
@@ -699,7 +808,9 @@ def confirmar_acao(
         return _resultado_anterior(session, acao, agora)
     if (
         session.scalar(
-            select(TutorAction.id).where(TutorAction.operation_id == operation_id)
+            select(TutorAction.id).where(
+                TutorAction.user_id == user_id, TutorAction.operation_id == operation_id
+            )
         )
         is not None
     ):
@@ -815,7 +926,7 @@ def _confirmar_reagendamento(
         _gravar_falha(acao, REAGENDAMENTO_INVALIDO, operation_id, clock())
         session.flush()
         return ReagendamentoInvalido(acao)
-    _exigir_elo_da_kairya(session, operation_id)
+    _exigir_elo_da_kairya(session, user_id, operation_id)
     acao.state = EstadoDaAcao.EXECUTADA
     acao.mission_id = missao.id
     acao.operation_id = operation_id
@@ -920,7 +1031,7 @@ def _confirmar_plano(
     return PlanoExecutado(acao, plano_lido)
 
 
-def _exigir_elo_da_kairya(session: Session, operation_id: str) -> None:
+def _exigir_elo_da_kairya(session: Session, user_id: int, operation_id: str) -> None:
     """O elo desta chave tem de ser da Kairya.
 
     O `reagendar_missao` trata a mesma chave, na mesma missao, com o mesmo
@@ -932,7 +1043,8 @@ def _exigir_elo_da_kairya(session: Session, operation_id: str) -> None:
     """
     origem = session.scalar(
         select(MissionReschedule.origin).where(
-            MissionReschedule.operation_id == operation_id
+            MissionReschedule.user_id == user_id,
+            MissionReschedule.operation_id == operation_id,
         )
     )
     if origem is not OrigemDoReagendamento.KAIRYA:
@@ -1068,9 +1180,15 @@ def _encerrar(
     texto: str,
     status: StatusDaMensagem,
     codigo: CodigoDoStream | None = None,
+    *,
+    user_id: int,
+    reservation_id: UUID,
+    outcome_ia: AIOutcome,
+    clock: Clock,
 ) -> None:
     """Grava o fim sem sucesso -- so sobre uma linha ainda `gerando`."""
     with fabrica() as session:
+        session.execute(select(User.id).where(User.id == user_id).with_for_update())
         session.execute(
             update(TutorMessage)
             .where(
@@ -1079,7 +1197,34 @@ def _encerrar(
             )
             .values(status=status, content=texto, error_code=codigo)
         )
+        finalize_ai_request(
+            session,
+            reservation_id=reservation_id,
+            outcome=outcome_ia,
+            observed_usage=None,
+            clock=clock,
+        )
         session.commit()
+
+
+def _recusar_pre_condicao(
+    session: Session,
+    resposta: TutorMessage,
+    *,
+    reservation_id: UUID,
+    agora: datetime,
+) -> _PreCondicaoRecusada:
+    resposta.status = StatusDaMensagem.FALHOU
+    resposta.error_code = CodigoDoStream.PROPOSTA_INVALIDA
+    finalize_ai_request(
+        session,
+        reservation_id=reservation_id,
+        outcome=AIOutcome.SUCCEEDED,
+        observed_usage=None,
+        clock=lambda: agora,
+    )
+    session.commit()
+    return _PreCondicaoRecusada()
 
 
 def _completar(
@@ -1091,6 +1236,9 @@ def _completar(
     status: StatusDaMensagem,
     motivo: str | None,
     substituto: str | None,
+    *,
+    user_id: int,
+    reservation_id: UUID,
 ) -> TutorMessage | _Recolhida | _PreCondicaoRecusada:
     """Grava a resposta que chegou ao `Fim` e a acao proposta, na MESMA transacao.
 
@@ -1113,20 +1261,29 @@ def _completar(
     texto, e nenhuma acao nasce.
     """
     with fabrica() as session:
+        session.execute(select(User.id).where(User.id == user_id).with_for_update())
         resposta = session.get(TutorMessage, resposta_id, with_for_update=True)
         assert resposta is not None
         if resposta.status is not StatusDaMensagem.GERANDO:
+            finalize_ai_request(
+                session,
+                reservation_id=reservation_id,
+                outcome=AIOutcome.SUCCEEDED,
+                observed_usage=None,
+                clock=lambda: agora,
+            )
+            session.commit()
             return _Recolhida()
         resposta.content = texto
         if isinstance(dados, RescheduleProposal):
             payload = _payload_do_reagendamento(session, resposta.user_id, dados)
             if payload is None:
-                resposta.status = StatusDaMensagem.FALHOU
-                resposta.error_code = CodigoDoStream.PROPOSTA_INVALIDA
-                session.commit()
-                return _PreCondicaoRecusada()
+                return _recusar_pre_condicao(
+                    session, resposta, reservation_id=reservation_id, agora=agora
+                )
             session.add(
                 TutorAction(
+                    user_id=resposta.user_id,
                     message_id=resposta.id,
                     kind=TipoDeAcao.REAGENDAR_MISSAO,
                     payload=payload,
@@ -1137,12 +1294,12 @@ def _completar(
         elif isinstance(dados, PlanCreate):
             payload_plano = _payload_do_plano(session, resposta.user_id, dados, agora)
             if payload_plano is None:
-                resposta.status = StatusDaMensagem.FALHOU
-                resposta.error_code = CodigoDoStream.PROPOSTA_INVALIDA
-                session.commit()
-                return _PreCondicaoRecusada()
+                return _recusar_pre_condicao(
+                    session, resposta, reservation_id=reservation_id, agora=agora
+                )
             session.add(
                 TutorAction(
+                    user_id=resposta.user_id,
                     message_id=resposta.id,
                     kind=TipoDeAcao.PROPOR_PLANO,
                     payload=payload_plano,
@@ -1153,6 +1310,7 @@ def _completar(
         elif dados is not None:
             session.add(
                 TutorAction(
+                    user_id=resposta.user_id,
                     message_id=resposta.id,
                     kind=TipoDeAcao.CRIAR_MISSAO,
                     payload=dados.model_dump(mode="json"),
@@ -1163,6 +1321,13 @@ def _completar(
         resposta.status = status
         resposta.error_code = motivo
         resposta.fallback_model = substituto
+        finalize_ai_request(
+            session,
+            reservation_id=reservation_id,
+            outcome=AIOutcome.SUCCEEDED,
+            observed_usage=None,
+            clock=lambda: agora,
+        )
         # O refresh vem antes do commit, na mesma conexao: depois do commit,
         # ele pediria outra ao pool, que sob carga pode estar esgotado -- e o
         # stream diria `banco_ocupado` sobre uma resposta ja gravada.
@@ -1278,17 +1443,23 @@ def _buscar_acao(session: Session, user_id: int, action_id: int) -> TutorAction:
     outra conexao seria executada (provado por
     `test_a_acao_ja_carregada_na_sessao_e_relida_depois_da_trava`).
     """
-    acao = session.get(
-        TutorAction, action_id, with_for_update=True, populate_existing=True
+    acao = session.scalar(
+        select(TutorAction)
+        .where(TutorAction.id == action_id, TutorAction.user_id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if acao is None:
-        raise AcaoNaoEncontradaError(f"acao {action_id} nao existe")
-    mensagem = session.get(TutorMessage, acao.message_id)
-    assert mensagem is not None
-    if mensagem.user_id != user_id:
-        raise AcaoNaoEncontradaError(
-            f"acao {action_id} pertence a outro usuario, nao ao {user_id}"
+        # O filtro de dono impediu qualquer trava alheia. A classificação
+        # interna preserva o diagnóstico; HTTP usa o mesmo 404 em ambos.
+        owner = session.scalar(
+            select(TutorAction.user_id).where(TutorAction.id == action_id)
         )
+        if owner is not None:
+            raise AcaoNaoEncontradaError(
+                f"acao {action_id} pertence a outro usuario, nao ao {user_id}"
+            )
+        raise AcaoNaoEncontradaError(f"acao {action_id} nao existe")
     return acao
 
 

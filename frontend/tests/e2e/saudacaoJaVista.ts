@@ -1,25 +1,30 @@
 import { test as base } from '@playwright/test'
+import {
+  attachSession,
+  createWebRequestContext,
+  seedLegacyAccount,
+  type SeededAccount,
+} from './auth'
 import { diaCivil } from './datas'
 
 /** A chave que a Kairya grava ao saudar (`GREETING_STORAGE_KEY`, em `dailyOpening.ts`). */
 export const CHAVE_DA_SAUDACAO = 'kairyaquest.lastGreeting'
 
 /**
- * O `test` dos specs: o mesmo do Playwright, com a saudacao do dia ja dada.
- *
- * A saudacao da Kairya abre o Quartel-General uma vez por dia, e a bolha
- * empurra o layout e entra com fade (o axe mede o contraste no meio dele).
- * Os specs que nao tratam dela partem do dia ja saudado, num ponto unico em
- * vez de um `addInitScript` por spec. Um spec que testar a propria saudacao
- * limpa a chave (ou usa outro contexto).
- *
- * O dia e o civil de Sao Paulo, de `datas.ts`: a mesma fonte do produto
- * (`PRESENCE_TIME_ZONE`), e nao o `new Date()` local, que no navegador do E2E
- * esta em Asia/Tokyo. So grava se a chave faltar, para um recarregamento nao
- * apagar o que o app gravou.
+ * O `test` dos specs: o mesmo do Playwright, com a saudacao do dia ja dada e
+ * sessao real autenticada (exceto no projeto isolado `ui-states`).
  */
-export const test = base.extend({
-  context: async ({ context }, usar) => {
+export const test = base.extend<{ e2eAccount: SeededAccount | null }>({
+  e2eAccount: async ({ browserName }, usar, testInfo) => {
+    void browserName
+    if (testInfo.project.name === 'ui-states') {
+      await usar(null)
+      return
+    }
+    const account = await seedLegacyAccount()
+    await usar(account)
+  },
+  context: async ({ context, e2eAccount }, usar) => {
     await context.addInitScript(
       ({ chave, dia }) => {
         try {
@@ -32,6 +37,26 @@ export const test = base.extend({
       },
       { chave: CHAVE_DA_SAUDACAO, dia: diaCivil(new Date()) },
     )
+    if (e2eAccount !== null) {
+      await attachSession(context, e2eAccount)
+    }
     await usar(context)
+  },
+  request: async ({ playwright, e2eAccount }, usar) => {
+    if (e2eAccount === null) {
+      const ctx = await playwright.request.newContext()
+      try {
+        await usar(ctx)
+      } finally {
+        await ctx.dispose()
+      }
+      return
+    }
+    const ctx = await createWebRequestContext(playwright, e2eAccount)
+    try {
+      await usar(ctx)
+    } finally {
+      await ctx.dispose()
+    }
   },
 })

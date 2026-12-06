@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.authenticated_client import authenticated_client
 from integration.conftest import Conversa
 from integration.provedor_falso import Roteiro, ServidorGroqFalso, Texto
 from kairyaquest.core.clock import get_clock
@@ -49,7 +50,7 @@ def relogio() -> _Relogio:
 
 @pytest.fixture
 def cliente(
-    banco_migrado: Engine, tutoria: Tutoria, relogio: _Relogio
+    legacy_account: None, banco_migrado: Engine, tutoria: Tutoria, relogio: _Relogio
 ) -> Iterator[TestClient]:
     sobrepostos: dict[Callable[..., Any], Callable[..., Any]] = {
         get_engine: lambda: banco_migrado,
@@ -57,7 +58,7 @@ def cliente(
         get_clock: lambda: relogio,
     }
     app.dependency_overrides.update(sobrepostos)
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     for chave in sobrepostos:
         app.dependency_overrides.pop(chave, None)

@@ -2,8 +2,8 @@ import { AxeBuilder } from '@axe-core/playwright'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { diaCivil } from './datas'
+import { createApiWithClockContext, seedLegacyAccount } from './auth'
 import { CHAVE_DA_SAUDACAO, test } from './saudacaoJaVista'
-import { API_URL } from './servers'
 
 /**
  * Tracer bullet da #142: o plano da semana nasce PELA UI, sem semeadura por
@@ -73,7 +73,7 @@ test.describe.configure({ mode: 'serial' })
 test.use({ timezoneId: 'America/Sao_Paulo' })
 
 test.beforeAll(async ({ playwright }) => {
-  api = await playwright.request.newContext({ baseURL: API_URL })
+  api = await createApiWithClockContext(playwright, await seedLegacyAccount())
 })
 
 test.afterAll(async () => {

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from integration.authenticated_client import authenticated_client
 from kairyaquest.core.clock import get_clock
 from kairyaquest.core.database import get_session
 from kairyaquest.core.errors import (
@@ -327,9 +328,9 @@ def test_concluir_depois_de_iniciar_tem_duracao_real(session: Session) -> None:
 
 
 @pytest.fixture
-def client(session: Session) -> Iterator[TestClient]:
+def client(legacy_account: None, session: Session) -> Iterator[TestClient]:
     app.dependency_overrides[get_session] = lambda: session
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     app.dependency_overrides.pop(get_session, None)
 

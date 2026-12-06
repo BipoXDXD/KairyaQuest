@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test'
+import { meReadFromSeed } from './auth'
 import { test } from './saudacaoJaVista'
 import type { Mission } from '../../src/shared/types/mission'
 import { campoDeHorario, diaRelativo, instanteRelativo, isoUtc } from './datas'
@@ -53,7 +54,13 @@ async function setup(page: Page) {
   const unexpected: string[] = []
   const bodies: Record<string, unknown> = {
     // O boot do idioma (`ServerLocaleSync`): o mesmo idioma da tela, sem escrita.
-    '/api/me': { display_name: 'Aventureira', locale: 'pt-BR' },
+    '/api/me': meReadFromSeed({
+      display_name: 'Aventureira',
+      locale: 'pt-BR',
+      account_id: '11111111-1111-4111-8111-111111111111',
+      session_id: '22222222-2222-4222-8222-222222222222',
+      email: 'legacy@e2e.local',
+    }),
     '/api/missions': [
       original,
       ...Array.from({ length: 7 }, (_, index) => ({
@@ -86,6 +93,10 @@ async function setup(page: Page) {
   await page.route('**/api/**', async (route) => {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
+    if (pathname === '/api/auth/csrf') {
+      await route.continue()
+      return
+    }
     if (request.method() === 'POST' && pathname === '/api/missions/47001/reschedule') {
       posts.push(request.postDataJSON())
       pending.add(route)

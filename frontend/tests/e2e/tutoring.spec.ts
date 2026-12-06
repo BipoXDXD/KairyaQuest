@@ -1,12 +1,12 @@
 import { AxeBuilder } from '@axe-core/playwright'
-import { expect, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { esperarAnimacoesFinitas } from './animacoes'
+import { createApiWithClockContext, seedLegacyAccount } from './auth'
 import { test } from './saudacaoJaVista'
 import { randomUUID } from 'node:crypto'
 import type { ActionRead, MessageRead } from '../../src/features/tutoring/types'
 import { instanteRelativo, isoUtc } from './datas'
 import { APOS_O_PRIMEIRO_PEDACO, definirRoteiro, liberar, reiniciar, requisicoes } from './falso'
-import { API_URL } from './servers'
 
 /**
  * A tutoria ponta a ponta: navegador real, API real, banco real e o servidor
@@ -85,8 +85,8 @@ async function semViolacoes(page: Page): Promise<void> {
 }
 
 /** A conversa como a API a guarda -- a fonte de verdade para "nao duplicou". */
-async function conversa(page: Page): Promise<Mensagem[]> {
-  const resposta = await page.request.get(`${API_URL}/api/tutoring/messages`)
+async function conversa(request: APIRequestContext): Promise<Mensagem[]> {
+  const resposta = await request.get('/api/tutoring/messages')
   expect(resposta.status()).toBe(200)
   return (await resposta.json()) as Mensagem[]
 }
@@ -95,7 +95,10 @@ test.beforeEach(async () => {
   await reiniciar()
 })
 
-test('(a) perguntar, ver o texto chegar, confirmar e ver a missao no quadro', async ({ page }) => {
+test('(a) perguntar, ver o texto chegar, confirmar e ver a missao no quadro', async ({
+  page,
+  request,
+}) => {
   const pedido = proposta('Revisar recursão')
   await definirRoteiro({
     blocks: [{ text: ['Bora ', 'estudar ', 'recursão!'] }, { tool_input: pedido }],
@@ -134,11 +137,11 @@ test('(a) perguntar, ver o texto chegar, confirmar e ver a missao no quadro', as
   await expect(cartao.getByTestId('proposal-created')).toBeFocused()
   await expect(cartao.getByRole('status')).toBeEmpty()
 
-  const acao = (await conversa(page))
+  const acao = (await conversa(request))
     .flatMap((mensagem) => mensagem.actions)
     .find((item) => item.payload.instructions === pedido.instructions)
   expect(acao).toMatchObject({ state: 'executada', mission_id: expect.any(Number) })
-  const missoes = (await (await page.request.get(`${API_URL}/api/missions`)).json()) as {
+  const missoes = (await (await request.get('/api/missions')).json()) as {
     id: number
     instructions: string
   }[]
@@ -155,7 +158,10 @@ test('(a) perguntar, ver o texto chegar, confirmar e ver a missao no quadro', as
   ).toHaveCount(1)
 })
 
-test('(b) recusar uma proposta: o cartao fica marcado e nenhuma missao nasce', async ({ page }) => {
+test('(b) recusar uma proposta: o cartao fica marcado e nenhuma missao nasce', async ({
+  page,
+  request,
+}) => {
   const pedido = proposta('Ler o capítulo 5')
   await definirRoteiro({ blocks: [{ text: ['Que tal esta?'] }, { tool_input: pedido }] })
   await abrirPainel(page)
@@ -181,11 +187,11 @@ test('(b) recusar uma proposta: o cartao fica marcado e nenhuma missao nasce', a
   await expect(cartao.getByRole('button')).toHaveCount(0)
 
   // O servidor gravou `recusada`, e nao criou missao.
-  const acao = (await conversa(page))
+  const acao = (await conversa(request))
     .flatMap((m) => m.actions)
     .find((a) => a.payload.instructions === pedido.instructions)
   expect(acao?.state).toBe('recusada')
-  const missoes = (await (await page.request.get(`${API_URL}/api/missions`)).json()) as {
+  const missoes = (await (await request.get('/api/missions')).json()) as {
     instructions: string
   }[]
   expect(missoes.filter((m) => m.instructions === pedido.instructions)).toHaveLength(0)
@@ -193,6 +199,7 @@ test('(b) recusar uma proposta: o cartao fica marcado e nenhuma missao nasce', a
 
 test('(c) a resposta cortada no meio, e o Tentar de novo sem duplicar a pergunta', async ({
   page,
+  request,
 }) => {
   const pergunta = `Explica ponteiros pra mim (e2e ${EXECUCAO})`
   // Os textos da Kairya tambem carregam o sufixo: a conversa acumula as
@@ -228,7 +235,7 @@ test('(c) a resposta cortada no meio, e o Tentar de novo sem duplicar a pergunta
   await expect(cortada.getByTestId('tutor-message-mark')).toHaveText('Resposta com falha')
 
   // No SERVIDOR: uma pergunta, duas respostas (a que falhou e a completa).
-  const mensagens = await conversa(page)
+  const mensagens = await conversa(request)
   const perguntas = mensagens.filter((m) => m.role === 'user' && m.content === pergunta)
   expect(perguntas).toHaveLength(1)
   const respostas = mensagens.filter((m) => m.reply_to_id === perguntas[0]?.id)
@@ -238,7 +245,10 @@ test('(c) a resposta cortada no meio, e o Tentar de novo sem duplicar a pergunta
 })
 
 for (const status of [429, 529]) {
-  test(`falha HTTP ${status} do provedor: Tentar de novo preserva a pergunta`, async ({ page }) => {
+  test(`falha HTTP ${status} do provedor: Tentar de novo preserva a pergunta`, async ({
+    page,
+    request,
+  }) => {
     const pergunta = `Explica esta falha (${status}, e2e ${EXECUCAO})`
     const resposta = `Resposta depois do retry (${status}, e2e ${EXECUCAO}).`
     // Se o falso ignorar http_status, este roteiro tem uma resposta válida e não gera o alerta.
@@ -265,7 +275,7 @@ for (const status of [429, 529]) {
       ]),
     })
 
-    const antes = await conversa(page)
+    const antes = await conversa(request)
     const perguntas = antes.filter(
       (mensagem) => mensagem.role === 'user' && mensagem.content === pergunta,
     )
@@ -288,7 +298,7 @@ for (const status of [429, 529]) {
     await expect(page.getByTestId('tutor-message').filter({ hasText: resposta })).toHaveCount(1)
     await expect(page.getByTestId('tutor-message').filter({ hasText: pergunta })).toHaveCount(1)
 
-    const depois = await conversa(page)
+    const depois = await conversa(request)
     expect(
       depois.filter((mensagem) => mensagem.role === 'user' && mensagem.content === pergunta),
     ).toEqual(perguntas)
@@ -302,6 +312,7 @@ for (const status of [429, 529]) {
 
 test('erro SSE do provedor após HTTP 200: retry preserva a pergunta e o parcial', async ({
   page,
+  request,
 }) => {
   const pergunta = `Explica a sobrecarga no meio da resposta (e2e ${EXECUCAO})`
   const parcial = `Primeiro trecho da resposta (e2e ${EXECUCAO}).`
@@ -321,7 +332,7 @@ test('erro SSE do provedor após HTTP 200: retry preserva a pergunta e o parcial
   const tentarDeNovo = aviso.getByRole('button', { name: 'Tentar de novo', exact: true })
   await expect(tentarDeNovo).toBeEnabled()
 
-  const antes = await conversa(page)
+  const antes = await conversa(request)
   const perguntas = antes.filter(
     (mensagem) => mensagem.role === 'user' && mensagem.content === pergunta,
   )
@@ -363,7 +374,7 @@ test('erro SSE do provedor após HTTP 200: retry preserva a pergunta e o parcial
   await expect(aviso).toHaveCount(0)
   await expect(page.getByTestId('tutor-retry')).toHaveCount(0)
 
-  const depois = await conversa(page)
+  const depois = await conversa(request)
   expect(
     depois.filter((mensagem) => mensagem.role === 'user' && mensagem.content === pergunta),
   ).toEqual(perguntas)
@@ -382,6 +393,7 @@ test('erro SSE do provedor após HTTP 200: retry preserva a pergunta e o parcial
 
 test('(f) a resposta cortada por tamanho (length): anunciada como cortada, com a nota de pedir por partes', async ({
   page,
+  request,
 }) => {
   // Pendencias 120, 121 e 122, ponta a ponta: o adaptador le `finish_reason: "length"`
   // do falso, o backend grava `interrompida` com `resposta_longa`, e a tela
@@ -403,13 +415,14 @@ test('(f) a resposta cortada por tamanho (length): anunciada como cortada, com a
   )
   await semViolacoes(page)
 
-  const mensagens = await conversa(page)
+  const mensagens = await conversa(request)
   const gravada = mensagens.find((m) => m.content === comeco)
   expect([gravada?.status, gravada?.error_code]).toEqual(['interrompida', 'resposta_longa'])
 })
 
 test('(g) a resposta recusada (content_filter): alerta proprio e o parcial fora da conversa', async ({
   page,
+  request,
 }) => {
   const pergunta = `Pergunta que o modelo recusa (e2e ${EXECUCAO})`
   const parcial = `Texto antes da recusa (e2e ${EXECUCAO})`
@@ -424,7 +437,7 @@ test('(g) a resposta recusada (content_filter): alerta proprio e o parcial fora 
   await expect(page.getByText(parcial)).toHaveCount(0)
   await semViolacoes(page)
 
-  const mensagens = await conversa(page)
+  const mensagens = await conversa(request)
   const perguntas = mensagens.filter((m) => m.role === 'user' && m.content === pergunta)
   expect(perguntas).toHaveLength(1)
   const respostas = mensagens.filter((m) => m.reply_to_id === perguntas[0]?.id)
@@ -435,6 +448,7 @@ test('(g) a resposta recusada (content_filter): alerta proprio e o parcial fora 
 
 test('(h) a recusa por delta.refusal nao aciona fallback pago e grava resposta_recusada', async ({
   page,
+  request,
 }) => {
   const pergunta = `Pergunta recusada sem fallback (e2e ${EXECUCAO})`
   const parcial = `Comeco antes da recusa (e2e ${EXECUCAO}). `
@@ -453,7 +467,7 @@ test('(h) a recusa por delta.refusal nao aciona fallback pago e grava resposta_r
   await expect(page.getByTestId('tutor-message-fallback')).toHaveCount(0)
   await semViolacoes(page)
 
-  const mensagens = await conversa(page)
+  const mensagens = await conversa(request)
   const perguntas = mensagens.filter((m) => m.role === 'user' && m.content === pergunta)
   expect(perguntas).toHaveLength(1)
   const respostas = mensagens.filter((m) => m.reply_to_id === perguntas[0]?.id)
@@ -470,7 +484,7 @@ test('(d) indisponivel: o texto da spec, o campo desabilitado e o quadro funcion
   // Sem uma segunda API sem chave: o contrato "sem chave -> available: false
   // e 503 antes de gravar" e provado no pytest (test_status_indisponivel_sem_chave,
   // test_sem_chave_responde_503_e_nao_grava). Aqui se prova a TELA.
-  const api = await playwright.request.newContext({ baseURL: API_URL })
+  const api = await createApiWithClockContext(playwright, await seedLegacyAccount())
   const semeada = (await (
     await api.post('/api/missions', {
       data: {
@@ -563,6 +577,7 @@ test.describe('(e) celular', () => {
 
   test('o link da ação executada participa do Tab e fecha a folha pelo teclado', async ({
     page,
+    request,
   }) => {
     const pedido = proposta('Missão para navegar pelo teclado')
     await definirRoteiro({ blocks: [{ text: ['Vamos praticar!'] }, { tool_input: pedido }] })
@@ -575,7 +590,7 @@ test.describe('(e) celular', () => {
     await expect(card.getByTestId('proposal-created')).toHaveText('Missão criada')
     // O turno vem do banco real. Isola somente o histórico exibido para que
     // ações dos outros cenários não alterem a ordem de teclado deste caso.
-    const messages = await conversa(page)
+    const messages = await conversa(request)
     const response = messages.find((message) =>
       message.actions.some((action) => action.payload.instructions === pedido.instructions),
     )!

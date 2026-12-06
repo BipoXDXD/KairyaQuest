@@ -115,11 +115,15 @@ def test_identificador_de_operacao_e_unico(session: Session) -> None:
     session.add(missao)
     session.flush()
     session.add(
-        MissionOperation(operation_id="op-1", mission_id=missao.id, kind="complete")
+        MissionOperation(
+            user_id=1, operation_id="op-1", mission_id=missao.id, kind="complete"
+        )
     )
     session.flush()
     session.add(
-        MissionOperation(operation_id="op-1", mission_id=missao.id, kind="complete")
+        MissionOperation(
+            user_id=1, operation_id="op-1", mission_id=missao.id, kind="complete"
+        )
     )
     with pytest.raises(IntegrityError) as excecao:
         session.flush()
@@ -133,10 +137,14 @@ def test_operacao_de_missao_inexistente_e_rejeitada(session: Session) -> None:
     apontando para lugar nenhum -- o mapeamento carregaria igual, e a
     idempotencia passaria a aceitar operacoes orfas.
     """
-    session.add(MissionOperation(operation_id="op-1", mission_id=9999, kind="complete"))
+    session.add(
+        MissionOperation(
+            user_id=1, operation_id="op-1", mission_id=9999, kind="complete"
+        )
+    )
     with pytest.raises(IntegrityError) as excecao:
         session.flush()
-    assert "mission_operations_mission_id_fkey" in str(excecao.value.orig)
+    assert "fk_mission_operations_mission_owner" in str(excecao.value.orig)
 
 
 def test_apagar_a_missao_leva_as_operacoes_junto(session: Session) -> None:
@@ -152,7 +160,9 @@ def test_apagar_a_missao_leva_as_operacoes_junto(session: Session) -> None:
     session.add(missao)
     session.flush()
     session.add(
-        MissionOperation(operation_id="op-1", mission_id=missao.id, kind="complete")
+        MissionOperation(
+            user_id=1, operation_id="op-1", mission_id=missao.id, kind="complete"
+        )
     )
     session.flush()
 

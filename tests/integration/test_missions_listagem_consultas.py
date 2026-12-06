@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 import pytest
 from sqlalchemy import event
@@ -34,6 +35,7 @@ from kairyaquest.modules.missions.service import (
     criar_missao,
     reagendar_missao,
 )
+from kairyaquest.modules.users.auth_domain import AuthenticatedAccount
 
 AGORA = datetime(2026, 9, 18, 15, 0, tzinfo=UTC)
 
@@ -127,7 +129,11 @@ def test_a_listagem_custa_um_numero_fixo_de_consultas(
     conexao = session.connection()
 
     with contando_consultas(conexao) as consultas:
-        lidas = listar(session, MissionListQuery())
+        lidas = listar(
+            AuthenticatedAccount(USUARIO_UNICO, UUID(int=1), UUID(int=2), AGORA),
+            session,
+            MissionListQuery(),
+        )
 
     assert len(lidas) == quantas
     assert len(consultas) == CONSULTAS_DA_LISTAGEM, consultas
@@ -140,7 +146,11 @@ def test_a_listagem_carregada_de_uma_vez_traz_evidencia_e_avaliacao_certas(
     de outra, nem perder a avaliacao ou o historico de prazos."""
     _povoar(session, 4)
 
-    lidas = listar(session, MissionListQuery())
+    lidas = listar(
+        AuthenticatedAccount(USUARIO_UNICO, UUID(int=1), UUID(int=2), AGORA),
+        session,
+        MissionListQuery(),
+    )
 
     assert [m.instructions for m in lidas] == [f"Missao {i}" for i in range(4)]
     assert [m.evidence is None for m in lidas] == [True, True, False, False]

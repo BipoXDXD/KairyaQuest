@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.authenticated_client import authenticated_client
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
@@ -555,6 +556,7 @@ def _proposta(
         "previous_deadline": PRAZO_ATUAL.isoformat(),
     } | (sobrescritas or {})
     acao = TutorAction(
+        user_id=ESTUDANTE,
         message_id=resposta.id,
         kind=TipoDeAcao.REAGENDAR_MISSAO,
         payload=payload,
@@ -908,6 +910,7 @@ def test_a_criacao_continua_pelo_caminho_de_antes(session: Session) -> None:
     session.add(resposta)
     session.flush()
     acao = TutorAction(
+        user_id=ESTUDANTE,
         message_id=resposta.id,
         kind=TipoDeAcao.CRIAR_MISSAO,
         payload={
@@ -932,13 +935,13 @@ def test_a_criacao_continua_pelo_caminho_de_antes(session: Session) -> None:
 
 
 @pytest.fixture
-def api(banco_migrado: Engine) -> Iterator[TestClient]:
+def api(legacy_account: None, banco_migrado: Engine) -> Iterator[TestClient]:
     sobrepostos: dict[Callable[..., Any], Callable[..., Any]] = {
         get_engine: lambda: banco_migrado,
         get_clock: lambda: lambda: AGORA,
     }
     app.dependency_overrides.update(sobrepostos)
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     for chave in sobrepostos:
         app.dependency_overrides.pop(chave, None)

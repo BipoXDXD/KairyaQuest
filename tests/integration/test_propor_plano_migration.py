@@ -77,6 +77,7 @@ def test_0012_aceita_propor_plano_proposta_e_executada(session: Session) -> None
     plano = _plano(session)
 
     proposta = TutorAction(
+        user_id=ESTUDANTE,
         message_id=resposta,
         kind=TipoDeAcao.PROPOR_PLANO,
         payload={"week_start": "2026-09-28"},
@@ -84,6 +85,7 @@ def test_0012_aceita_propor_plano_proposta_e_executada(session: Session) -> None
         created_at=AGORA,
     )
     executada = TutorAction(
+        user_id=ESTUDANTE,
         message_id=resposta,
         kind=TipoDeAcao.PROPOR_PLANO,
         payload={"week_start": "2026-10-05"},
@@ -132,9 +134,10 @@ def test_0012_alvo_incompativel_com_kind_ou_estado_e_recusado(
     with pytest.raises(IntegrityError) as erro, session.begin_nested():
         session.execute(
             text(
-                "INSERT INTO tutor_actions (message_id, kind, payload, state, "
+                "INSERT INTO tutor_actions "
+                "(user_id, message_id, kind, payload, state, "
                 "mission_id, plan_id, created_at, decided_at) "
-                "VALUES (:r, :k, '{}'::jsonb, :s, :m, :p, :c, :d)"
+                "VALUES (1, :r, :k, '{}'::jsonb, :s, :m, :p, :c, :d)"
             ),
             {
                 "r": resposta,
@@ -156,6 +159,7 @@ def test_plano_executado_por_acao_nao_pode_ser_apagado_por_baixo(
     plano = _plano(session)
     session.add(
         TutorAction(
+            user_id=ESTUDANTE,
             message_id=resposta,
             kind=TipoDeAcao.PROPOR_PLANO,
             payload={},
@@ -170,7 +174,7 @@ def test_plano_executado_por_acao_nao_pode_ser_apagado_por_baixo(
     with pytest.raises(IntegrityError) as recusa:
         session.execute(delete(WeeklyPlan).where(WeeklyPlan.id == plano.id))
         session.flush()
-    assert "plan_id" in str(recusa.value.orig)
+    assert "fk_tutor_actions_plan_owner" in str(recusa.value.orig)
 
 
 @pytest.fixture
@@ -179,8 +183,10 @@ def acao_propose_plan_commitada(banco_migrado: Engine) -> Iterator[int]:
         resposta = _mensagem_da_tutora(sessao, "cid-0012-downgrade")
         sessao.execute(
             text(
-                "INSERT INTO tutor_actions (message_id, kind, payload, state, "
-                "created_at) VALUES (:r, 'propose_plan', '{}'::jsonb, 'proposta', :c)"
+                "INSERT INTO tutor_actions "
+                "(user_id, message_id, kind, payload, state, "
+                "created_at) VALUES (1, :r, 'propose_plan', '{}'::jsonb, "
+                "'proposta', :c)"
             ),
             {"r": resposta, "c": AGORA},
         )

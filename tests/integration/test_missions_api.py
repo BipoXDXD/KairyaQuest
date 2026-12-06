@@ -23,6 +23,7 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
 
+from integration.authenticated_client import authenticated_client
 from kairyaquest.core.clock import get_clock
 from kairyaquest.core.database import get_engine, get_session
 from kairyaquest.main import app
@@ -55,7 +56,7 @@ AGORA = datetime(2026, 9, 18, 15, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def client(session: Session) -> Iterator[TestClient]:
+def client(legacy_account: None, session: Session) -> Iterator[TestClient]:
     """Cliente cuja requisicao usa a SESSAO DO TESTE.
 
     A substituicao e do `get_session`, nao do `get_engine`: e ela que amarra a
@@ -75,13 +76,13 @@ def client(session: Session) -> Iterator[TestClient]:
     falharia longe da causa.
     """
     app.dependency_overrides[get_session] = lambda: session
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     app.dependency_overrides.pop(get_session, None)
 
 
 @pytest.fixture
-def cliente_real(banco_migrado: Engine) -> Iterator[TestClient]:
+def cliente_real(legacy_account: None, banco_migrado: Engine) -> Iterator[TestClient]:
     """Cliente com a dependencia de sessao REAL, apontada para o banco de teste.
 
     O override do `get_engine` aqui nao e conveniencia: sem ele a dependencia
@@ -92,7 +93,7 @@ def cliente_real(banco_migrado: Engine) -> Iterator[TestClient]:
     Remove a propria chave no teardown, pelo motivo escrito em `client`.
     """
     app.dependency_overrides[get_engine] = lambda: banco_migrado
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     app.dependency_overrides.pop(get_engine, None)
 

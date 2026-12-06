@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useMissionMutationLifetime } from './missionDrafts'
 import { MUTATION_TIMEOUT_MS, postJson } from '../../shared/api/client'
 import type { Mission } from '../../shared/types/mission'
 import { describeStartFailure, type StartFailure } from './startFailure'
@@ -28,6 +29,11 @@ export interface UseStartMissionResult {
   start: () => void
 }
 
+/**
+ * Com scope, o registro hidrata antes de editar e prepara o corpo imutável
+ * antes do POST. Retry retém a identidade original; somente confirmação
+ * correspondente encerra a operação. O modo sem scope mantém o fluxo legado.
+ */
 /**
  * Inicia a missao `missionId` pela API, de forma idempotente (F2).
  *
@@ -59,12 +65,61 @@ export function useStartMission(
   registry: CompletionRegistry,
   onStarted?: () => void,
 ): UseStartMissionResult {
-  const [state, setState] = useState<StartState>({ status: 'idle' })
-  // Ref, e nao o `state`: dois cliques no mesmo tick leriam o mesmo `idle`.
-  const inFlight = useRef(false)
+  const lifetime = useMissionMutationLifetime(registry.context, registry.persistence)
+  const [result, setResult] = useState<{ owner: typeof lifetime; state: StartState }>({
+    owner: lifetime,
+    state: { status: 'idle' },
+  })
+  const state: StartState = result.owner === lifetime ? result.state : { status: 'idle' }
+  const setState = useCallback(
+    (next: StartState) => {
+      if (lifetime.mounted && registry.isCurrent()) setResult({ owner: lifetime, state: next })
+    },
+    [lifetime, registry],
+  )
+  // A trava síncrona da montagem impede dois cliques no mesmo tick.
 
   const start = useCallback(() => {
-    if (inFlight.current) {
+    if (lifetime.inFlight) {
+      return
+    }
+    if (!lifetime.mounted || !registry.isCurrent()) return
+    if (registry.persistence !== undefined) {
+      if (!registry.persistence.ready) return
+      lifetime.start()
+      setState({ status: 'submitting' })
+      registry.started()
+      void registry.persistence
+        .run<Mission>(
+          missionId,
+          'start',
+          {},
+          (body, scope) =>
+            postJson(`/missions/${String(missionId)}/start`, body, {
+              timeoutMs: MUTATION_TIMEOUT_MS,
+              scope,
+            }),
+          (mission) => {
+            setState({ status: 'started', mission })
+            if (!lifetime.mounted || !registry.isCurrent()) return
+            try {
+              onStarted?.()
+            } catch {
+              console.error('onStarted lançou após o início.')
+            }
+          },
+          (error) => {
+            const failure = describeStartFailure(error)
+            setState({ status: 'failed', failure })
+            return failure.action !== 'retry'
+          },
+          registry.notifyDrafts,
+        )
+        .finally(() => {
+          registry.settled()
+          lifetime.finish()
+          registry.notifyDrafts()
+        })
       return
     }
     // Primeiro, e antes de qualquer mudanca de estado: se `actionKeyFor` lancar
@@ -72,7 +127,7 @@ export function useStartMission(
     // cartao vai para "Iniciando...", nem o registro conta um voo que nunca vai
     // settle.
     const operationId = registry.actionKeyFor(missionId, 'start')
-    inFlight.current = true
+    lifetime.start()
     setState({ status: 'submitting' })
     // Antes do POST, no mesmo tick: uma recarga pedida logo depois do clique ja
     // encontra este Iniciar em voo.
@@ -81,9 +136,10 @@ export function useStartMission(
     postJson<Mission>(
       `/missions/${String(missionId)}/start`,
       { operation_id: operationId },
-      { timeoutMs: MUTATION_TIMEOUT_MS },
+      { timeoutMs: MUTATION_TIMEOUT_MS, scope: registry.scope },
     )
       .then((mission) => {
+        if (!lifetime.mounted || !registry.isCurrent()) return
         registry.releaseActionKey(missionId, 'start')
         setState({ status: 'started', mission })
         // O inicio ja esta gravado no servidor e no estado: um callback do
@@ -95,6 +151,7 @@ export function useStartMission(
         }
       })
       .catch((error: unknown) => {
+        if (!lifetime.mounted || !registry.isCurrent()) return
         const failure = describeStartFailure(error)
         if (failure.action !== 'retry') {
           registry.releaseActionKey(missionId, 'start')
@@ -102,12 +159,12 @@ export function useStartMission(
         setState({ status: 'failed', failure })
       })
       .finally(() => {
-        inFlight.current = false
+        lifetime.finish()
         // Por ultimo, depois do estado final: se havia recarga esperando, ela
         // acontece aqui, e o cartao que ela remonta ja nao tem nada em voo.
         registry.settled()
       })
-  }, [missionId, registry, onStarted])
+  }, [missionId, registry, onStarted, lifetime, setState])
 
   return { state, start }
 }

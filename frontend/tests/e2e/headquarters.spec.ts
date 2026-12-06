@@ -13,7 +13,7 @@ import {
 import { test } from './saudacaoJaVista'
 import { randomUUID } from 'node:crypto'
 import { instanteRelativo, isoSaoPaulo, isoUtc, prazoNaTela } from './datas'
-import { API_URL } from './servers'
+import { createApiWithClockContext, fetchViaApi, seedLegacyAccount } from './auth'
 
 /**
  * O cenario ponta a ponta do Quartel-General: API real, banco real, navegador
@@ -160,7 +160,7 @@ async function missaoDoCenario(
   playwright: PlaywrightWorkerArgs['playwright'],
   rotulo: string,
 ): Promise<MissaoCriada> {
-  const api = await playwright.request.newContext({ baseURL: API_URL })
+  const api = await createApiWithClockContext(playwright, await seedLegacyAccount())
   try {
     return await criarMissao(api, {
       instructions: `${rotulo} (e2e ${EXECUCAO})`,
@@ -195,7 +195,7 @@ test.beforeAll(async ({ playwright }) => {
   // (que passa pelo proxy do Vite). Se o proxy apontasse para outra API -- a
   // de desenvolvimento na 8000, por exemplo --, as missoes semeadas
   // simplesmente nao apareceriam e o cenario reprovaria.
-  const api = await playwright.request.newContext({ baseURL: API_URL })
+  const api = await createApiWithClockContext(playwright, await seedLegacyAccount())
   try {
     await semear(api)
   } finally {
@@ -398,6 +398,7 @@ test('concluir pela tela muda o estado no servidor, e a tela concluida e acessiv
 test('com a resposta perdida, o reenvio usa a mesma chave e recebe a mesma conclusao', async ({
   page,
   playwright,
+  request,
 }) => {
   const alvo = await missaoDoCenario(playwright, 'Refazer a lista 2')
   const rota = `**/api/missions/${String(alvo.id)}/complete`
@@ -405,7 +406,7 @@ test('com a resposta perdida, o reenvio usa a mesma chave e recebe a mesma concl
   // outros arquivos do E2E concluem missoes contra o mesmo usuario, e o nivel
   // em que este cenario comeca depende da ordem em que os arquivos rodam. Lido
   // ANTES do clique: a primeira resposta, descartada, ja conclui no servidor.
-  const antes = (await (await page.request.get('/api/progress')).json()) as Progresso
+  const antes = (await (await request.get('/api/progress')).json()) as Progresso
   // O que o interceptador viu: a chave de cada pedido e o corpo de cada
   // resposta que o servidor deu e o navegador nunca recebeu.
   const chaves: string[] = []
@@ -413,7 +414,7 @@ test('com a resposta perdida, o reenvio usa a mesma chave e recebe a mesma concl
 
   await page.route(rota, async (route) => {
     chaves.push((route.request().postDataJSON() as { operation_id: string }).operation_id)
-    const resposta = await route.fetch()
+    const resposta = await fetchViaApi(route)
     descartadas.push((await resposta.json()) as MissaoCriada)
     await route.abort()
   })
@@ -456,7 +457,7 @@ test('com a resposta perdida, o reenvio usa a mesma chave e recebe a mesma concl
   // O nivel depois, lido do servidor. O saldo tem de ser o de antes mais o XP
   // desta missao: se nao for, outra conclusao entrou no meio e a comparacao
   // de niveis abaixo nao diria nada sobre ESTA conclusao.
-  const depois = (await (await page.request.get('/api/progress')).json()) as Progresso
+  const depois = (await (await request.get('/api/progress')).json()) as Progresso
   expect(depois.xp_total).toBe(antes.xp_total + alvo.xp)
   const subida = item.getByTestId('reward-level-up')
   if (depois.level > antes.level) {

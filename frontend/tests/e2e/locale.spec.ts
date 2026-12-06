@@ -9,7 +9,8 @@ import { ptBR } from '../../src/shared/i18n/messages/pt-BR'
 import { APOS_O_PRIMEIRO_PEDACO, definirRoteiro, liberar, reiniciar, requisicoes } from './falso'
 import { diaCivil } from './datas'
 import { CHAVE_DA_SAUDACAO, test } from './saudacaoJaVista'
-import { API_URL, REPO_ROOT, WEB_URL } from './servers'
+import { attachSession } from './auth'
+import { REPO_ROOT, WEB_URL } from './servers'
 import { apagarTeto, semearTeto } from './teto'
 
 /**
@@ -83,8 +84,8 @@ test.beforeEach(async () => {
   await reiniciar()
 })
 
-test.afterEach(async ({ page }) => {
-  const restaurado = await page.request.patch(`${API_URL}/api/me`, { data: { locale: 'pt-BR' } })
+test.afterEach(async ({ page, request }) => {
+  const restaurado = await request.patch('/api/me', { data: { locale: 'pt-BR' } })
   expect(restaurado.ok()).toBe(true)
   // So na origem do app: em `about:blank` (cenario que falhou antes do
   // `goto`) o `localStorage` lanca.
@@ -198,6 +199,7 @@ test('teto diário em EN mostra quando volta e preserva o histórico', async ({ 
 test('sem cache local, um navegador novo abre em EN vindo do servidor', async ({
   page,
   browser,
+  e2eAccount,
 }) => {
   await abrirPainel(page, ptBR)
   await trocarParaIngles(page)
@@ -221,6 +223,9 @@ test('sem cache local, um navegador novo abre em EN vindo do servidor', async ({
       ],
     },
   })
+  if (e2eAccount !== null) {
+    await attachSession(limpo, e2eAccount)
+  }
   try {
     const nova = await limpo.newPage()
     await nova.goto('/')

@@ -724,3 +724,36 @@ def test_avaliar_fecha_leitor_em_excecao_inesperada_do_laco(
     _esperar_leitores()
     assert len(geradores) == 1
     assert gauge.vivos == 0
+
+
+def test_generate_structured_respeita_max_tokens_e_label() -> None:
+    pedidos: list[httpx2.Request] = []
+    sse = _sse(
+        _chunk(
+            tool_calls=[
+                {
+                    "index": 0,
+                    "function": {
+                        "name": "record_evaluation",
+                        "arguments": '{"verdict":"atende"}',
+                    },
+                }
+            ],
+            finish_reason="tool_calls",
+        )
+    )
+    provedor = ProvedorGroq(
+        chave="gsk-segredo",
+        max_tokens=256,
+        timeout_segundos=10.0,
+        transporte=_transporte_fixo(sse, captura=pedidos),
+    )
+
+    resultado = provedor.generate_structured(
+        TURNO, FERRAMENTA, max_tokens=4096, label="stream das sugestoes"
+    )
+
+    assert resultado == {"verdict": "atende"}
+    corpo = json.loads(pedidos[0].content)
+    assert corpo["max_completion_tokens"] == 4096
+    assert corpo["tools"][0]["function"]["strict"] is True

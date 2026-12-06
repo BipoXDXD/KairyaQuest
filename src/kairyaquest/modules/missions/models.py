@@ -102,6 +102,7 @@ class WeeklyPlan(Base):
     )
     week_start: Mapped[date] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    creation_fingerprint: Mapped[str | None] = mapped_column(Text, default=None)
 
     __table_args__ = (
         UniqueConstraint(
@@ -111,6 +112,10 @@ class WeeklyPlan(Base):
         CheckConstraint(
             "EXTRACT(ISODOW FROM week_start) = 1",
             name="ck_weekly_plans_week_start_segunda",
+        ),
+        CheckConstraint(
+            "creation_fingerprint ~ '^[0-9a-f]{64}$'",
+            name="ck_weekly_plans_creation_fingerprint",
         ),
     )
 
@@ -172,6 +177,7 @@ class Mission(Base):
         CheckConstraint("difficulty >= 1", name="ck_missions_difficulty"),
         CheckConstraint("estimated_minutes > 0", name="ck_missions_estimated_minutes"),
         Index("ix_missions_user_id", "user_id"),
+        UniqueConstraint("user_id", "id", name="uq_missions_user_id_id"),
         CheckConstraint(
             f"mission_type IN ({_TIPOS_SQL})", name="ck_missions_mission_type"
         ),
@@ -225,9 +231,8 @@ class MissionOperation(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     operation_id: Mapped[str] = mapped_column(Text)
-    mission_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("missions.id", ondelete="CASCADE")
-    )
+    user_id: Mapped[int] = mapped_column(Integer)
+    mission_id: Mapped[int] = mapped_column(Integer)
     kind: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -236,11 +241,23 @@ class MissionOperation(Base):
     # Nomeada, e nao `unique=True` na coluna: e o nome que a migracao deu, e e
     # por ele que um `DROP CONSTRAINT` futuro vai chamar a restricao.
     __table_args__ = (
-        UniqueConstraint("operation_id", name="uq_mission_operations_operation_id"),
+        UniqueConstraint(
+            "user_id", "operation_id", name="uq_mission_operations_operation_id"
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "mission_id"],
+            ["missions.user_id", "missions.id"],
+            name="fk_mission_operations_mission_owner",
+            ondelete="CASCADE",
+        ),
         # Alvo da FK composta de `mission_reschedules` (pendencia 165): o
         # PostgreSQL exige um UNIQUE sobre exatamente as colunas referenciadas.
         UniqueConstraint(
-            "operation_id", "mission_id", "kind", name="uq_mission_operations_vinculo"
+            "user_id",
+            "operation_id",
+            "mission_id",
+            "kind",
+            name="uq_mission_operations_vinculo",
         ),
         CheckConstraint(
             f"kind IN ({_TIPOS_DE_OPERACAO_SQL})", name="ck_mission_operations_kind"
@@ -255,9 +272,8 @@ class MissionReschedule(Base):
     __tablename__ = "mission_reschedules"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    mission_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("missions.id", ondelete="CASCADE")
-    )
+    user_id: Mapped[int] = mapped_column(Integer)
+    mission_id: Mapped[int] = mapped_column(Integer)
     # A operacao que o gravou (F13): o reenvio acha a linha por aqui.
     operation_id: Mapped[str] = mapped_column(Text)
     # Parte do elo composto: o banco so aceita a operacao DESTA missao e do tipo
@@ -276,10 +292,19 @@ class MissionReschedule(Base):
     rescheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
-        UniqueConstraint("operation_id", name="uq_mission_reschedules_operation_id"),
+        UniqueConstraint(
+            "user_id", "operation_id", name="uq_mission_reschedules_operation_id"
+        ),
         ForeignKeyConstraint(
-            ["operation_id", "mission_id", "operation_kind"],
+            ["user_id", "mission_id"],
+            ["missions.user_id", "missions.id"],
+            name="fk_mission_reschedules_mission_owner",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "operation_id", "mission_id", "operation_kind"],
             [
+                "mission_operations.user_id",
                 "mission_operations.operation_id",
                 "mission_operations.mission_id",
                 "mission_operations.kind",

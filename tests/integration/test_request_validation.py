@@ -3,8 +3,10 @@
 import json
 from collections.abc import Iterator
 from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Never, cast
+from uuid import UUID
 
 import pytest
 from fastapi.encoders import jsonable_encoder
@@ -27,6 +29,31 @@ from kairyaquest.modules.missions.schemas import (
 from kairyaquest.modules.tutoring.dependencies import get_tutoria
 from kairyaquest.modules.tutoring.schemas import ActionConfirm, MessageCreate
 from kairyaquest.modules.tutoring.service import Tutoria
+from kairyaquest.modules.users.auth_dependencies import (
+    get_authenticated_account,
+    require_auth_csrf,
+)
+from kairyaquest.modules.users.auth_domain import AuthenticatedAccount
+
+
+@pytest.fixture(autouse=True)
+def somente_validacao_de_transporte() -> Iterator[None]:
+    """Estes casos isolam validação/serialização, sem banco por contrato.
+
+    Identidade e CSRF são reais na matriz test_resource_authorization; aqui a
+    sentinela deve continuar detectando acesso indevido do caso de negócio.
+    """
+    previous = app.dependency_overrides.copy()
+    app.dependency_overrides[get_authenticated_account] = lambda: AuthenticatedAccount(
+        1, UUID(int=1), UUID(int=2), datetime(2026, 12, 6, tzinfo=UTC)
+    )
+    app.dependency_overrides[require_auth_csrf] = lambda: None
+    try:
+        yield
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(previous)
+
 
 MISSAO: dict[str, Any] = {
     "instructions": "estudar",

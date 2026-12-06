@@ -2,9 +2,14 @@ import { AxeBuilder } from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { esperarAnimacoesFinitas } from './animacoes'
+import {
+  attachSession,
+  createApiWithClockContext,
+  seedLegacyAccount,
+  type SeededAccount,
+} from './auth'
 import { layoutData } from './layoutData'
 import { CHAVE_DA_SAUDACAO } from './saudacaoJaVista'
-import { API_URL } from './servers'
 
 /**
  * A presenca da Kairya ponta a ponta (Fase 6): a saudacao do dia, a celebracao
@@ -66,21 +71,39 @@ async function pausarRelogio(page: Page, instante: string): Promise<void> {
   await page.clock.pauseAt(new Date(new Date(instante).getTime() + 10_000))
 }
 
+let legacyAccount: SeededAccount
+
 test.beforeAll(async ({ playwright }) => {
-  api = await playwright.request.newContext({ baseURL: API_URL })
-  await fixarRelogioDaApi(TERCA_DE_MANHA)
-  const plano = await api.post('/api/plans', {
-    data: {
-      week_start: SEGUNDA,
-      days: DIAS,
-      bonus: {
-        instructions: `Especial da presenca (e2e ${EXECUCAO})`,
-        completion_criterion: `Criterio da especial (e2e ${EXECUCAO})`,
-        estimated_minutes: 120,
+  legacyAccount = await seedLegacyAccount()
+  api = await createApiWithClockContext(playwright, legacyAccount)
+  try {
+    await fixarRelogioDaApi(TERCA_DE_MANHA)
+    const plano = await api.post('/api/plans', {
+      data: {
+        week_start: SEGUNDA,
+        days: DIAS,
+        bonus: {
+          instructions: `Especial da presenca (e2e ${EXECUCAO})`,
+          completion_criterion: `Criterio da especial (e2e ${EXECUCAO})`,
+          estimated_minutes: 120,
+        },
       },
-    },
-  })
-  expect(plano.status(), await plano.text()).toBe(201)
+    })
+    expect(plano.status(), await plano.text()).toBe(201)
+  } catch (error) {
+    await api.delete('/_e2e/clock')
+    await api.dispose()
+    throw error
+  }
+})
+
+test.beforeEach(async ({ context }) => {
+  await attachSession(context, legacyAccount)
+})
+
+test.afterEach(async () => {
+  const resposta = await api.delete('/_e2e/clock')
+  expect(resposta.status()).toBe(204)
 })
 
 // O relogio volta a ser o real mesmo se um teste reprovar no meio: os outros

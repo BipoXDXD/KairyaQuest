@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from integration.conftest import Conversa
+from integration.authenticated_client import authenticated_client
+from integration.conftest import POLITICA_DE_TESTE, Conversa
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     MotivoDeParada,
@@ -56,7 +57,9 @@ def _sobrepor(chave: Any, valor: Any) -> None:
 
 
 @pytest.fixture
-def cliente(banco_migrado: Engine, tutoria: Tutoria) -> Iterator[TestClient]:
+def cliente(
+    legacy_account: None, banco_migrado: Engine, tutoria: Tutoria
+) -> Iterator[TestClient]:
     """A tutoria contra o falso, o banco de teste e o relogio fixo.
 
     Commita de verdade: o stream grava em sessoes proprias. Quem usa este
@@ -68,21 +71,21 @@ def cliente(banco_migrado: Engine, tutoria: Tutoria) -> Iterator[TestClient]:
         get_clock: lambda: lambda: AGORA,
     }
     app.dependency_overrides.update(sobrepostos)
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     for chave in sobrepostos:
         app.dependency_overrides.pop(chave, None)
 
 
 @pytest.fixture
-def cliente_na_sessao(session: Session) -> Iterator[TestClient]:
+def cliente_na_sessao(legacy_account: None, session: Session) -> Iterator[TestClient]:
     """Leituras e decisoes na sessao do teste, revertida no fim."""
     sobrepostos: dict[Callable[..., Any], Callable[..., Any]] = {
         get_session: lambda: session,
         get_clock: lambda: lambda: AGORA,
     }
     app.dependency_overrides.update(sobrepostos)
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     for chave in sobrepostos:
         app.dependency_overrides.pop(chave, None)
@@ -126,6 +129,7 @@ def _acao_proposta(session: Session, prazo: str = PROPOSTA["deadline"]) -> int:
     session.add(resposta)
     session.flush()
     acao = TutorAction(
+        user_id=ESTUDANTE,
         message_id=resposta.id,
         kind=TipoDeAcao.CRIAR_MISSAO,
         payload=PROPOSTA | {"deadline": prazo},
@@ -482,7 +486,7 @@ def test_confirmar_tem_teto_no_identificador_de_operacao(
 
 
 def test_prazo_expirado_responde_422_e_a_falha_fica_gravada(
-    banco_migrado: Engine, conversa: Conversa
+    legacy_account: None, banco_migrado: Engine, conversa: Conversa
 ) -> None:
     """Com commit de verdade: a rota grava o `falhou` ANTES de responder 422.
     Na sessao do teste isso nao se distinguiria."""
@@ -493,7 +497,7 @@ def test_prazo_expirado_responde_422_e_a_falha_fica_gravada(
     _sobrepor(get_engine, lambda: banco_migrado)
     _sobrepor(get_clock, lambda: lambda: AGORA)
     try:
-        with TestClient(app) as c:
+        with authenticated_client(app) as c:
             resposta = c.post(
                 f"/api/tutoring/actions/{acao_id}/confirm",
                 json={"operation_id": "op-1"},
@@ -599,6 +603,8 @@ def test_a_chave_nao_aparece_na_resposta_nem_no_log(
             turnos_por_dia=60,
             limite=timedelta(seconds=60),
             modelo=MODELO_GROQ,
+            politica_ia=POLITICA_DE_TESTE,
+            max_tokens=8,
         ),
     )
     resposta = _enviar(cliente, conversa.id("segredo"))
