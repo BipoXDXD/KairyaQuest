@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { runSyncActivity, useActivity } from '../../shared/activity/useActivity'
 import { isoToSaoPauloCivil, saoPauloCivilToIso } from '../../shared/lib/deadline'
 import { MAX_DEADLINE_DAYS } from '../../shared/types/mission'
 import {
@@ -63,6 +64,11 @@ function blockedReason(draft: RescheduleDraft, maxMs: number): MessageKey | null
 }
 
 /**
+ * Com preserveDraft, fechar conserva os campos, o descarte é explícito e
+ * mudanças externas de prazo não apagam o pedido desconhecido. O retry
+ * separado usa o corpo anterior mesmo quando há edições novas. As regras
+ * históricas abaixo descrevem o modo legado sem persistência.
+ *
  * "Reagendar prazo": o disclosure com o novo prazo, em horario de Brasilia, e
  * o motivo (F10, F20, F21).
  *
@@ -114,6 +120,8 @@ export function RescheduleForm({
   onSave,
   pendingRetry,
   describedBy,
+  preserveDraft = false,
+  confirmed = false,
 }: {
   mission: Mission
   /** Um envio do cartao (iniciar, reagendar, concluir) esta em voo. */
@@ -128,13 +136,21 @@ export function RescheduleForm({
   /** O rascunho do envio cuja chave ficou retida, ou `null`. */
   pendingRetry: RescheduleDraft | null
   describedBy?: string
+  /** O editor privado conserva o rascunho e separa retry de nova edição. */
+  preserveDraft?: boolean
+  /** Apenas o POST correspondente confirmou o reagendamento. */
+  confirmed?: boolean
 }) {
   const t = useT()
+  const { port: activityPort, snapshot: activitySnapshot } = useActivity()
+  const frozen = activitySnapshot.frozen
+  const blockedByFreeze = disabled || frozen
   // `null` = fechado. O instante de abertura e lido no clique, nunca no render
   // (render puro); um `saved` de outro prazo nao reabre.
   const [open, setOpen] = useState<OpenReschedule | null>(() =>
-    saved !== null && saved.openedFor === mission.deadline ? saved : null,
+    saved !== null && (preserveDraft || saved.openedFor === mission.deadline) ? saved : null,
   )
+  const [collapsed, setCollapsed] = useState(false)
   const [checkedAtMs, setCheckedAtMs] = useState(saved?.openedAtMs ?? 0)
   const checkNow = () => {
     const nowMs = Date.now()
@@ -142,14 +158,18 @@ export function RescheduleForm({
     return nowMs
   }
   const keep = (next: OpenReschedule | null) => {
-    setOpen(next)
-    onSave(next)
+    runSyncActivity(activityPort, () => {
+      setOpen(next)
+      onSave(next)
+    })
   }
   // Um `saved` de outro prazo tambem sai do registro, uma vez, na montagem: o
   // prazo mudou fora deste formulario, e se ele voltasse ao de antes o rascunho
   // velho reabriria. A ref garante a vez unica -- `onSave` muda a cada render
   // do cartao, e um descarte repetido apagaria o que a pessoa abriu depois.
-  const staleOnMount = useRef(saved !== null && saved.openedFor !== mission.deadline)
+  const staleOnMount = useRef(
+    !preserveDraft && saved !== null && saved.openedFor !== mission.deadline,
+  )
   useEffect(() => {
     if (staleOnMount.current) {
       staleOnMount.current = false
@@ -164,9 +184,16 @@ export function RescheduleForm({
   const noticeId = `${id}-retry-notice`
 
   // So o aberto para o prazo ATUAL vale: o sucesso muda o prazo e fecha.
-  const current = open?.openedFor === mission.deadline ? open : null
+  const confirmedOriginal = confirmed && saved === null && open?.openedFor !== mission.deadline
+  const current = preserveDraft
+    ? collapsed || confirmedOriginal
+      ? null
+      : open
+    : open?.openedFor === mission.deadline
+      ? open
+      : null
   const expanded = current !== null
-  const closedBySuccess = open !== null && !expanded
+  const closedBySuccess = open !== null && !expanded && !collapsed
   useEffect(() => {
     if (closedBySuccess && document.activeElement === document.body) {
       document.getElementById(toggleId)?.focus({ preventScroll: true })
@@ -190,9 +217,18 @@ export function RescheduleForm({
         aria-describedby={describedBy}
         onClick={() => {
           if (expanded) {
+            if (preserveDraft) {
+              setCollapsed(true)
+              return
+            }
             keep(null)
             return
           }
+          if (preserveDraft && open !== null && !confirmedOriginal) {
+            setCollapsed(false)
+            return
+          }
+          setCollapsed(false)
           keep({
             openedFor: mission.deadline,
             openedAtMs: checkNow(),
@@ -206,6 +242,20 @@ export function RescheduleForm({
       >
         {t('missions.reschedule.toggle')}
       </Button>
+      {preserveDraft && pendingRetry !== null && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p className="w-full text-sm text-text-muted">
+            {t('missions.reschedule.originalPending')}
+          </p>
+          <Button
+            data-testid="reschedule-retry-original"
+            disabled={blockedByFreeze}
+            onClick={() => onSubmit(pendingRetry)}
+          >
+            {t('missions.reschedule.retryOriginal')}
+          </Button>
+        </div>
+      )}
       <div id={regionId} className="mt-2 flex flex-col gap-2">
         {current !== null && (
           <>
@@ -218,7 +268,9 @@ export function RescheduleForm({
                   min={bounds.min}
                   max={bounds.max}
                   value={draft.civil}
-                  disabled={disabled}
+                  disabled={blockedByFreeze}
+                  readOnly={frozen}
+                  aria-readonly={frozen ? true : undefined}
                   onFocus={() => {
                     checkNow()
                   }}
@@ -229,7 +281,7 @@ export function RescheduleForm({
                 />
               )}
             </Field>
-            <fieldset className="flex min-w-0 flex-col gap-2" disabled={disabled}>
+            <fieldset className="flex min-w-0 flex-col gap-2" disabled={blockedByFreeze}>
               <legend className="mb-2 font-body text-base font-bold text-text-primary">
                 {t('missions.reschedule.reasonLegend')}
               </legend>
@@ -267,7 +319,9 @@ export function RescheduleForm({
             <div>
               <Button
                 data-testid="reschedule-submit"
-                disabled={disabled || blocked !== null}
+                disabled={
+                  blockedByFreeze || blocked !== null || (preserveDraft && pendingRetry !== null)
+                }
                 aria-describedby={joinIds(
                   blocked === null ? null : blockedId,
                   retrySame ? noticeId : null,
@@ -283,6 +337,19 @@ export function RescheduleForm({
                 {t(retryLabel ? 'missions.action.retry' : 'missions.reschedule.submit')}
               </Button>
             </div>
+            {preserveDraft && (
+              <Button
+                variant="tertiary"
+                disabled={blockedByFreeze}
+                onClick={() => {
+                  keep(null)
+                  setCollapsed(false)
+                  document.getElementById(toggleId)?.focus({ preventScroll: true })
+                }}
+              >
+                {t('missions.reschedule.discardDraft')}
+              </Button>
+            )}
             {blocked !== null && (
               <p
                 id={blockedId}

@@ -21,7 +21,6 @@ from kairyaquest.core.errors import (
     SemanaDistanteError,
     SemanaEncerradaError,
 )
-from kairyaquest.core.usuario_unico import USUARIO_UNICO
 from kairyaquest.modules.missions.cycle_schemas import PlanRead
 from kairyaquest.modules.missions.cycle_service import leitura_da_avulsa
 from kairyaquest.modules.missions.schemas import MAIOR_INTEIRO_DA_COLUNA, MissionRead
@@ -64,8 +63,17 @@ from kairyaquest.modules.tutoring.service import (
     transmitir,
 )
 from kairyaquest.modules.tutoring.sse import evento_sse, fechando_ao_cancelar
+from kairyaquest.modules.users.auth_dependencies import (
+    Authenticated,
+    get_authenticated_account,
+    require_auth_csrf,
+)
 
-router = APIRouter(prefix="/api/tutoring", tags=["tutoring"])
+router = APIRouter(
+    prefix="/api/tutoring",
+    tags=["tutoring"],
+    dependencies=[Depends(get_authenticated_account)],
+)
 
 TutoriaConfigurada = Annotated[Tutoria | None, Depends(get_tutoria)]
 Relogio = Annotated[Clock, Depends(get_clock)]
@@ -78,14 +86,16 @@ def status(tutoria: TutoriaConfigurada) -> StatusRead:
 
 
 @router.get("/messages")
-def listar(session: SessaoDaRequisicao) -> list[MessageRead]:
+def listar(account: Authenticated, session: SessaoDaRequisicao) -> list[MessageRead]:
     return [
-        MessageRead.model_validate(m) for m in listar_mensagens(session, USUARIO_UNICO)
+        MessageRead.model_validate(m)
+        for m in listar_mensagens(session, account.user_id)
     ]
 
 
-@router.post("/messages")
+@router.post("/messages", dependencies=[Depends(require_auth_csrf)])
 def enviar(
+    account: Authenticated,
     dados: MessageCreate,
     tutoria: TutoriaConfigurada,
     engine: Annotated[Engine, Depends(get_engine)],
@@ -103,7 +113,7 @@ def enviar(
     with fabrica() as session:
         preparo = preparar_turno(
             session,
-            user_id=USUARIO_UNICO,
+            user_id=account.user_id,
             client_message_id=dados.client_message_id,
             conteudo=dados.content,
             tutoria=tutoria,
@@ -149,8 +159,9 @@ def _em_sse(eventos: Generator[EventoDoTurno]) -> Generator[str]:
         eventos.close()
 
 
-@router.post("/actions/{action_id}/confirm")
+@router.post("/actions/{action_id}/confirm", dependencies=[Depends(require_auth_csrf)])
 def confirmar(
+    account: Authenticated,
     action_id: IdDaAcao,
     dados: ActionConfirm,
     session: SessaoDaRequisicao,
@@ -161,7 +172,7 @@ def confirmar(
     GRAVADOS e so depois viram 422/409: o commit vem antes de
     levantar, ou a falha morreria com a transacao."""
     resultado = confirmar_acao(
-        session, USUARIO_UNICO, action_id, dados.operation_id, clock=clock
+        session, account.user_id, action_id, dados.operation_id, clock=clock
     )
     session.commit()
     if isinstance(resultado, PrazoExpirado):
@@ -197,11 +208,14 @@ def confirmar(
     )
 
 
-@router.post("/actions/{action_id}/reject")
+@router.post("/actions/{action_id}/reject", dependencies=[Depends(require_auth_csrf)])
 def recusar(
-    action_id: IdDaAcao, session: SessaoDaRequisicao, clock: Relogio
+    account: Authenticated,
+    action_id: IdDaAcao,
+    session: SessaoDaRequisicao,
+    clock: Relogio,
 ) -> RejectRead:
-    acao = rejeitar_acao(session, USUARIO_UNICO, action_id, clock=clock)
+    acao = rejeitar_acao(session, account.user_id, action_id, clock=clock)
     session.commit()
     return RejectRead(action=ActionRead.model_validate(acao))
 

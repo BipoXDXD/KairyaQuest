@@ -15,6 +15,7 @@ arquivo ter a rota no app de "producao" -- exatamente o que
 """
 
 import threading
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Annotated
 
@@ -93,7 +94,12 @@ def roteador_do_relogio(relogio: RelogioDoE2E) -> APIRouter:
 
 
 def montar_app_do_e2e(
-    producao: FastAPI, relogio: RelogioDoE2E, *, falso_url: str | None = None
+    producao: FastAPI,
+    relogio: RelogioDoE2E,
+    *,
+    falso_url: str | None = None,
+    roteadores_extras: Sequence[APIRouter] = (),
+    ao_resetar: Callable[[], None] | None = None,
 ) -> FastAPI:
     """O app que o uvicorn do E2E serve: as rotas de controle e, sob elas, o
     app de producao inteiro, com o relogio dele trocado por `relogio`.
@@ -115,6 +121,10 @@ def montar_app_do_e2e(
     if falso_url is not None:
         rastreador = RastreadorDePedidos()
         externo.add_middleware(ContaPedidos, rastreador=rastreador)
-        externo.include_router(roteador_do_reset(rastreador, falso_url))
+        externo.include_router(
+            roteador_do_reset(rastreador, falso_url, ao_resetar=ao_resetar)
+        )
+    for router in roteadores_extras:
+        externo.include_router(router)
     externo.mount("/", producao)
     return externo

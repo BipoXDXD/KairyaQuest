@@ -201,7 +201,7 @@ sobrescrever: o worktree fica criado, mas o bootstrap não roda.
 | `make check-supply-chain-npm` | Confere o lock e o backport instalado. Compara os relatórios bruto e final do Trivy com a mesma base e reprova achados HIGH ou CRITICAL ativos. |
 | `make check-web` | Confere o backport e os consumidores antes de executar ESLint (`--max-warnings 0`), depois Prettier em modo verificação, depois TypeScript sem emissão (`tsc -b`), depois Vitest com cobertura exigida de 100%, nesta ordem. |
 | `make check-api` | `uv lock --check`, depois Ruff lint, depois Ruff `format --check`, depois mypy estrito sobre `src tests alembic`, os dois scripts de publicação, `scripts/check_wheel.py`, `scripts/turntable_params.py`, `scripts/varrer_traces.py` e `scripts/picomatch_backport.py`, depois pytest com cobertura (relatórios no terminal, em `htmlcov/` e em `coverage.xml`). Detalhe na seção 4. |
-| `make check-proxy` | Testa por HTTP o `docker/nginx.conf` com Docker Compose. Verifica o desafio Basic e o 401, o acesso com credencial sintética sem repasse de `Authorization` em `/api/*` e as exceções de `/health` e `/ready`. |
+| `make check-proxy` | Testa por HTTP o `docker/nginx.conf` com Docker Compose: shell público igual para anônimo e duas contas, MIME de instalação, passagem de cookies/CSRF/contexto com descarte de `Authorization`, respostas e erros `no-store`, ausência de permissão CORS e saúde pública somente por GET, com limite de requisições. O upstream é sintético; autenticação e autorização reais pertencem aos testes da API. |
 | `make check-e2e` | **Desde o Incremento B**, pré-requisito `reset-test-db`; depois a conferência do backport instalado e o build de produção do frontend com `VITE_API_URL=/api` e o Playwright em Chromium, com axe-core. Detalhe na seção 4. |
 | `make check-handoff` | `scripts/check-handoff.sh`: reprova a branch cujo `git diff origin/main...HEAD` toca `docs/HANDOFF.md`, exceto as branches `wt/consolidar-handoff*`. A branch vem de `FQ_HANDOFF_BRANCH`, que o `check-push.sh` preenche com a ref enviada (o worktree do push é destacado). O handoff de cada PR mora em `docs/handoff/`. |
 | `make check-secrets` | Instala o Gitleaks (idempotente) e varre o repositório inteiro em busca de segredos, com `--config .gitleaks.toml`. |
@@ -716,9 +716,14 @@ Os hashes, a prova de instalação e os relatórios ficam no artefato
 do job. Outros achados altos ou críticos ativos reprovam o alvo.
 
 O `check-proxy` usa as imagens-base fixadas em `docker/web.Dockerfile` e
-`docker/api.Dockerfile`, com um backend de teste que sinaliza a presença
-do cabeçalho. O Compose de teste sobe uma rede interna por execução, sem
-portas publicadas, e usa apenas credenciais sintéticas. O alvo pode rodar
+`docker/api.Dockerfile`, com um upstream controlado de cookies, cabeçalhos
+e respostas. O shell de teste contém somente conteúdo genérico e a mesma
+URL privada é consultada alternando duas contas sintéticas. O alvo verifica
+o transporte e a política de cache do Nginx; não substitui as provas de
+sessão, CSRF e autorização por recurso com PostgreSQL e cookies reais no
+`check-api`, nem comprova TLS, instalação ou produção. O Compose de teste
+sobe uma rede interna por execução, sem portas publicadas, e usa apenas
+dados sintéticos, sem segredo Basic. O alvo pode rodar
 isoladamente com Docker Compose e as duas imagens no cache local. Em
 cache frio, o Docker baixa essas imagens. O Compose segue a arquitetura
 nativa do daemon. O E2E de navegador continua usando o proxy do Vite.

@@ -16,7 +16,6 @@ from fastapi import APIRouter, Depends, Header, Path, Query, status
 
 from kairyaquest.core.clock import Clock, get_clock
 from kairyaquest.core.database import SessaoDaRequisicao
-from kairyaquest.core.usuario_unico import USUARIO_UNICO
 from kairyaquest.modules.missions.cycle_service import leitura_da_avulsa, ler_missao
 from kairyaquest.modules.missions.domain import OrigemDoReagendamento
 from kairyaquest.modules.missions.idempotency import (
@@ -46,8 +45,17 @@ from kairyaquest.modules.missions.service import (
 )
 from kairyaquest.modules.progression.schemas import RewardRead
 from kairyaquest.modules.progression.service import recompensa_da_missao
+from kairyaquest.modules.users.auth_dependencies import (
+    Authenticated,
+    get_authenticated_account,
+    require_auth_csrf,
+)
 
-router = APIRouter(prefix="/api/missions", tags=["missions"])
+router = APIRouter(
+    prefix="/api/missions",
+    tags=["missions"],
+    dependencies=[Depends(get_authenticated_account)],
+)
 
 # O identificador da missao no caminho, limitado a faixa da coluna `id` (int4).
 # Sem o teto, `/api/missions/99999999999/complete` chegava ao banco e estourava
@@ -57,8 +65,11 @@ router = APIRouter(prefix="/api/missions", tags=["missions"])
 IdDaMissao = Annotated[int, Path(ge=1, le=MAIOR_INTEIRO_DA_COLUNA)]
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_auth_csrf)]
+)
 def criar(
+    account: Authenticated,
     dados: MissionCreate,
     session: SessaoDaRequisicao,
     clock: Annotated[Clock, Depends(get_clock)],
@@ -90,7 +101,7 @@ def criar(
         validar_limites_da_avulsa(dados.estimated_minutes, dados.deadline, agora)
         return criar_missao(
             session,
-            user_id=USUARIO_UNICO,
+            user_id=account.user_id,
             instructions=dados.instructions,
             completion_criterion=dados.completion_criterion,
             difficulty=dados.difficulty,
@@ -103,7 +114,7 @@ def criar(
         if chave is None
         else criar_com_chave(
             session,
-            user_id=USUARIO_UNICO,
+            user_id=account.user_id,
             chave=chave,
             impressao=impressao_do_pedido(dados),
             agora=agora,
@@ -116,6 +127,7 @@ def criar(
 
 @router.get("")
 def listar(
+    account: Authenticated,
     session: SessaoDaRequisicao,
     consulta: Annotated[MissionListQuery, Query()],
 ) -> list[MissionRead]:
@@ -135,15 +147,16 @@ def listar(
         MissionRead.da_leitura(leitura_da_avulsa(missao))
         for missao in listar_pagina_de_missoes(
             session,
-            USUARIO_UNICO,
+            account.user_id,
             limite=consulta.limit,
             depois_de=consulta.depois_de(),
         )
     ]
 
 
-@router.post("/{mission_id}/complete")
+@router.post("/{mission_id}/complete", dependencies=[Depends(require_auth_csrf)])
 def concluir(
+    account: Authenticated,
     mission_id: IdDaMissao,
     dados: MissionComplete,
     session: SessaoDaRequisicao,
@@ -164,7 +177,7 @@ def concluir(
     """
     missao = concluir_missao(
         session,
-        USUARIO_UNICO,
+        account.user_id,
         mission_id,
         dados.operation_id,
         clock=clock,
@@ -185,8 +198,9 @@ def concluir(
     return MissionCompletionRead.da_leitura_e_recompensa(lida, recompensa)
 
 
-@router.post("/{mission_id}/start")
+@router.post("/{mission_id}/start", dependencies=[Depends(require_auth_csrf)])
 def iniciar(
+    account: Authenticated,
     mission_id: IdDaMissao,
     dados: MissionStart,
     session: SessaoDaRequisicao,
@@ -195,14 +209,15 @@ def iniciar(
     """Inicia a missao (F1). 200, como a conclusao: muda o estado de um recurso
     que ja existia, e o reenvio da mesma chave devolve o mesmo corpo."""
     missao = iniciar_missao(
-        session, USUARIO_UNICO, mission_id, dados.operation_id, clock=clock
+        session, account.user_id, mission_id, dados.operation_id, clock=clock
     )
     session.commit()
     return MissionRead.da_leitura(ler_missao(session, missao, clock()))
 
 
-@router.post("/{mission_id}/reschedule")
+@router.post("/{mission_id}/reschedule", dependencies=[Depends(require_auth_csrf)])
 def reagendar(
+    account: Authenticated,
     mission_id: IdDaMissao,
     dados: MissionRescheduleIn,
     session: SessaoDaRequisicao,
@@ -211,7 +226,7 @@ def reagendar(
     """Reagenda o prazo pela tela (F6), com `origin = usuario`."""
     missao = reagendar_missao(
         session,
-        USUARIO_UNICO,
+        account.user_id,
         mission_id,
         dados.operation_id,
         novo_prazo=dados.new_deadline,

@@ -55,7 +55,9 @@ def _acao_falhou(codigo: str) -> TutorAction:
 
 
 @pytest.fixture
-def sessao() -> Iterator[_SessaoQueSoCommita]:
+def sessao(
+    authenticated_transport: None,
+) -> Iterator[_SessaoQueSoCommita]:
     falsa = _SessaoQueSoCommita()
     sobrepostos: dict[Any, Any] = {
         get_session: lambda: falsa,

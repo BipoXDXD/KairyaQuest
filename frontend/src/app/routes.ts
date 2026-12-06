@@ -1,0 +1,83 @@
+/** Paths públicos da aplicação; dados privados nunca fazem parte destes literais. */
+export const APP_PATHS = {
+  headquarters: '/headquarters',
+  campaigns: '/campaigns',
+  flashcards: '/flashcards',
+  drafts: '/drafts',
+  login: '/account/login',
+  register: '/account/register',
+  verifyEmail: '/account/verify-email',
+  forgotPassword: '/account/forgot-password',
+  resetPassword: '/account/reset-password',
+  sessions: '/account/sessions',
+} as const
+
+export type AppRoute =
+  | Readonly<{ kind: 'headquarters' }>
+  | Readonly<{ kind: 'campaigns' }>
+  | Readonly<{ kind: 'flashcards'; deckId: number | null }>
+  | Readonly<{ kind: 'drafts' }>
+  | Readonly<{ kind: 'login' }>
+  | Readonly<{ kind: 'register' }>
+  | Readonly<{ kind: 'verify-email' }>
+  | Readonly<{ kind: 'forgot-password' }>
+  | Readonly<{ kind: 'reset-password' }>
+  | Readonly<{ kind: 'sessions' }>
+  | Readonly<{ kind: 'not-found' }>
+
+/**
+ * Reconhece paths internos sem a normalização permissiva de URL (dot segments,
+ * barras invertidas ou percent-encoding). Query e fragmento não entram na rota.
+ */
+export function parseAppRoute(input: string): AppRoute {
+  const pathname = input.split(/[?#]/u, 1)[0]
+  switch (pathname) {
+    case '/':
+    case APP_PATHS.headquarters:
+      return { kind: 'headquarters' }
+    case APP_PATHS.campaigns:
+      return { kind: 'campaigns' }
+    case APP_PATHS.flashcards:
+      return { kind: 'flashcards', deckId: null }
+    case APP_PATHS.drafts:
+      return { kind: 'drafts' }
+    case APP_PATHS.login:
+      return { kind: 'login' }
+    case APP_PATHS.register:
+      return { kind: 'register' }
+    case APP_PATHS.verifyEmail:
+      return { kind: 'verify-email' }
+    case APP_PATHS.forgotPassword:
+      return { kind: 'forgot-password' }
+    case APP_PATHS.resetPassword:
+      return { kind: 'reset-password' }
+    case APP_PATHS.sessions:
+      return { kind: 'sessions' }
+  }
+
+  const deckPrefix = `${APP_PATHS.flashcards}/`
+  if (pathname.startsWith(deckPrefix)) {
+    const identifier = pathname.slice(deckPrefix.length)
+    const deckId = Number(identifier)
+    if (Number.isSafeInteger(deckId) && deckId > 0 && String(deckId) === identifier) {
+      return { kind: 'flashcards', deckId }
+    }
+  }
+  return { kind: 'not-found' }
+}
+
+/** Retorno após autenticação: só área de produto canônica, sem dados na URL. */
+export function safeReturnPath(input: string | null | undefined): string {
+  if (!input || /[?#]/u.test(input)) return APP_PATHS.headquarters
+
+  switch (parseAppRoute(input).kind) {
+    case 'headquarters':
+      return APP_PATHS.headquarters
+    case 'campaigns':
+    case 'flashcards':
+    case 'drafts':
+      return input
+    default:
+      return APP_PATHS.headquarters
+  }
+}

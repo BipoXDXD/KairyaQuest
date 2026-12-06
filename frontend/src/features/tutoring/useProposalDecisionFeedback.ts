@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useActivity, useFlightActivity } from '../../shared/activity/useActivity'
 import type { ActionRead } from './types'
 import type { ActionKeys } from './useActionKeys'
 import { useDecideAction, type DecisionState } from './useDecideAction'
@@ -76,6 +77,11 @@ export function useProposalDecisionFeedback(
     changed: localChanged,
     missionCreated,
   })
+  const { port: activityPort } = useActivity()
+  const decisionFlight = useFlightActivity(
+    activityPort,
+    state.status === 'confirming' || state.status === 'rejecting',
+  )
 
   useLayoutEffect(() => {
     mounted.current = true
@@ -184,6 +190,7 @@ export function useProposalDecisionFeedback(
   const start = (expected: Attempt['expected'], send: () => void) => {
     // A segunda chamada no mesmo tick não pode substituir a origem da primeira.
     if (busy.current) return
+    if (!decisionFlight.begin()) return
     busy.current = true
     const active = document.activeElement
     attempt.current = {
@@ -207,6 +214,7 @@ export function useProposalDecisionFeedback(
       send()
     } catch (error) {
       // operationIdFor pode lançar ANTES de useDecideAction adquirir sua guarda.
+      decisionFlight.abort()
       busy.current = false
       attempt.current = null
       throw error

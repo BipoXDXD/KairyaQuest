@@ -7,6 +7,7 @@ rollback dela desfaz tudo; o teardown remove so a PROPRIA chave.
 """
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -15,10 +16,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
+from kairyaquest.core.clock import get_clock
+from kairyaquest.core.config import ConfiguracaoDeAuth
 from kairyaquest.core.database import get_session
 from kairyaquest.core.idioma import Idioma
 from kairyaquest.core.usuario_unico import USUARIO_UNICO
 from kairyaquest.main import app
+from kairyaquest.modules.users.auth_crypto import hash_password
+from kairyaquest.modules.users.auth_dependencies import get_auth_configuration
+from kairyaquest.modules.users.auth_domain import AccountState
+from kairyaquest.modules.users.auth_models import UserCredential
+from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.models import User
 from kairyaquest.modules.users.service import atualizar_idioma, ler_idioma
 
@@ -30,19 +38,74 @@ INEXISTENTE = 987_654
 def client(session: Session) -> Iterator[TestClient]:
     """Cliente cuja requisicao usa a SESSAO DO TESTE. Ver `test_missions_api.py`."""
     app.dependency_overrides[get_session] = lambda: session
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.pop(get_session, None)
+    now = datetime(2026, 12, 5, 12, tzinfo=UTC)
+    config = ConfiguracaoDeAuth(
+        _env_file=None,
+        auth_public_origin="https://study.example.org",
+        auth_csrf_secret="c" * 32,
+        auth_abuse_secret="a" * 32,
+    )
+    user = session.get(User, USUARIO_UNICO)
+    assert user is not None
+    user.state = AccountState.ACTIVE
+    session.add(
+        UserCredential(
+            user_id=user.id,
+            canonical_email="profile@example.org",
+            delivery_email="profile@example.org",
+            password_hash=hash_password("frase longa de perfil"),
+            email_verified_at=now,
+            security_generation=1,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    session.flush()
+    _row, raw, _revocation = create_session(
+        session,
+        email="profile@example.org",
+        password="frase longa de perfil",
+        config=config,
+        clock=lambda: now,
+    )
+    app.dependency_overrides[get_auth_configuration] = lambda: config
+    app.dependency_overrides[get_clock] = lambda: lambda: now
+    try:
+        with TestClient(app, base_url="https://study.example.org") as c:
+            c.cookies.set(
+                "__Host-kairyaquest-session", raw, domain="study.example.org", path="/"
+            )
+            c.headers.update(
+                {
+                    "Origin": "https://study.example.org",
+                    "X-CSRF-Token": c.get("/api/auth/csrf").json()["csrf_token"],
+                }
+            )
+            yield c
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(get_auth_configuration, None)
+        app.dependency_overrides.pop(get_clock, None)
 
 
 def _locale_gravado(session: Session) -> str | None:
     return session.scalar(select(User.locale).where(User.id == USUARIO_UNICO))
 
 
-def test_get_me_devolve_exatamente_nome_e_idioma(client: TestClient) -> None:
+def test_get_me_preserva_nome_idioma_e_acrescenta_identidade(
+    client: TestClient,
+) -> None:
     resposta = client.get("/api/me")
     assert resposta.status_code == 200
-    assert set(resposta.json()) == {"display_name", "locale"}
+    assert set(resposta.json()) == {
+        "display_name",
+        "locale",
+        "account_id",
+        "session_id",
+        "email",
+        "email_verified",
+        "offline_until",
+    }
 
 
 def test_get_me_devolve_o_nome_semeado(client: TestClient) -> None:
@@ -197,3 +260,15 @@ def test_atualizar_idioma_de_usuario_inexistente_falha_alto(
     """Nenhuma linha afetada e defeito, e nao 200 sobre nada gravado."""
     with pytest.raises(RuntimeError, match="afetou 0"):
         atualizar_idioma(session, INEXISTENTE, Idioma.EN)
+
+
+@pytest.mark.parametrize("locale", [None, Idioma.EN])
+def test_servico_puro_de_perfil_preserva_nome_e_idioma_sem_identidade_ficticia(
+    session: Session, locale: Idioma | None
+) -> None:
+    from kairyaquest.modules.users.service import ler_me
+
+    if locale is not None:
+        atualizar_idioma(session, USUARIO_UNICO, locale)
+    profile = ler_me(session, USUARIO_UNICO)
+    assert profile.model_dump() == {"display_name": "Estudante", "locale": locale}

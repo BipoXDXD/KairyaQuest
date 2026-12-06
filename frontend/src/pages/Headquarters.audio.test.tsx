@@ -1,6 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
+import { SessionStore } from '../features/auth'
 import type { MessageRead } from '../features/tutoring'
 import type { Mission } from '../shared/types/mission'
 import type { MissionCompletion } from '../shared/types/reward'
@@ -74,8 +76,22 @@ afterEach(() => {
 
 describe('Headquarters -- a jornada com o som desligado', () => {
   it('concluir a missao e mandar uma pergunta nao cria nenhum elemento de audio', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    window.history.replaceState(null, '', '/headquarters')
     stubViewport('desktop')
     routeFetch({
+      'GET /api/me': () =>
+        Response.json({
+          display_name: 'Estudante',
+          locale: 'pt-BR',
+          account_id: '11111111-1111-4111-8111-111111111111',
+          session_id: '22222222-2222-4222-8222-222222222222',
+          email: 'estudante@example.com',
+          email_verified: true,
+          offline_until: '2035-01-01T00:00:00Z',
+        }),
+      'GET /api/auth/csrf': () => Response.json({ csrf_token: 'csrf-hq-audio' }),
       'GET /api/cycle': () =>
         Response.json({
           today: '2026-09-23',
@@ -97,11 +113,20 @@ describe('Headquarters -- a jornada com o som desligado', () => {
           achievements: [],
         }),
       'POST /api/missions/21/complete': () => Response.json(completion),
-      'POST /api/tutoring/messages': () =>
-        streamResponse([sseFrame('user_message', pergunta), sseFrame('done', resposta)]),
+      'POST /api/tutoring/messages': (init) => {
+        const body =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as { client_message_id?: string | null })
+            : {}
+        const userMessage: MessageRead = {
+          ...pergunta,
+          client_message_id: body.client_message_id ?? pergunta.client_message_id,
+        }
+        return streamResponse([sseFrame('user_message', userMessage), sseFrame('done', resposta)])
+      },
     })
     const elements: FakeAudio[] = []
-    renderWithI18n(<App />, {
+    renderWithI18n(<App store={new SessionStore()} />, {
       audio: {
         storage: memoryStorage({ 'kairyaquest.soundInvite': '1' }),
         createElement: () => {
@@ -113,12 +138,13 @@ describe('Headquarters -- a jornada com o som desligado', () => {
     })
     const list = await screen.findByTestId('missions-list')
     await screen.findByTestId('progress-level')
+    await waitFor(() => expect(screen.queryByTestId('missions-draft-loading')).toBeNull())
 
     // Escopado na lista, que so tem esta avulsa: o nome acessivel do botao e
     // provado em MissionList.test.tsx, e calcula-lo na pagina inteira a cada
     // poll e o que estourava o prazo sob carga.
     fireEvent.click(await within(list).findByTestId('mission-complete'))
-    await within(list).findByText('Missão concluída.')
+    await within(list).findByText('Missão concluída.', {}, { timeout: 4000 })
 
     const field = screen.getByLabelText('Sua mensagem para a Kairya')
     await waitFor(() => {

@@ -61,6 +61,7 @@ def _resposta(session: Session, pergunta: TutorMessage, **ajustes: Any) -> Tutor
 
 def _acao(session: Session, resposta: TutorMessage, **ajustes: Any) -> TutorAction:
     campos: dict[str, Any] = {
+        "user_id": resposta.user_id,
         "message_id": resposta.id,
         "kind": TipoDeAcao.CRIAR_MISSAO,
         "payload": PAYLOAD,
@@ -97,14 +98,7 @@ def _cru(session: Session, sql: str, **parametros: Any) -> None:
 
 
 def _outro_usuario(session: Session) -> int:
-    """Um segundo usuario, so para isolar o caso `uma_gerando_por_usuario`.
-
-    Sem ele, as DUAS perguntas do caso (nascem `completa`, por forca do
-    `ck_tutor_messages_forma`) seriam do MESMO usuario -- e sob o predicado
-    mutado (`status = 'completa'` no lugar de `'gerando'`) a segunda pergunta
-    ja colidiria sozinha, antes de a resposta `gerando` ser alcancada. O
-    caso pegaria a mutacao pelo motivo errado.
-    """
+    """Um segundo usuario para provar geracoes simultaneas em contas distintas."""
     return int(
         session.execute(
             text(
@@ -163,26 +157,11 @@ _VIOLACOES: list[tuple[str, Caso]] = [
         lambda s: (lambda p: (_resposta(s, p), _resposta(s, p)))(_pergunta(s)),
     ),
     (
-        # As duas perguntas sao de usuarios DIFERENTES (ver `_outro_usuario`):
-        # a unica colisao possivel fica sendo a das duas RESPOSTAS `gerando`,
-        # que aqui sim sao do mesmo usuario (`_resposta` usa ESTUDANTE por
-        # padrao, independente de quem fez a pergunta).
-        "uq_tutor_messages_uma_gerando_por_usuario",
-        lambda s: (
-            _resposta(s, _pergunta(s, "c-1"), status=StatusDaMensagem.GERANDO),
-            _resposta(
-                s,
-                _pergunta(s, "c-2", user_id=_outro_usuario(s)),
-                status=StatusDaMensagem.GERANDO,
-            ),
-        ),
-    ),
-    (
         "ck_tutor_actions_kind",
         lambda s: _cru(
             s,
-            "INSERT INTO tutor_actions (message_id, kind, payload, state, "
-            "created_at) VALUES (:m, 'delete_mission', '{}', 'proposta', now())",
+            "INSERT INTO tutor_actions (user_id, message_id, kind, payload, state, "
+            "created_at) VALUES (1, :m, 'delete_mission', '{}', 'proposta', now())",
             m=_resposta(s, _pergunta(s)).id,
         ),
     ),
@@ -195,9 +174,9 @@ _VIOLACOES: list[tuple[str, Caso]] = [
         "ck_tutor_actions_state",
         lambda s: _cru(
             s,
-            "INSERT INTO tutor_actions (message_id, kind, payload, state, "
+            "INSERT INTO tutor_actions (user_id, message_id, kind, payload, state, "
             "created_at, decided_at) VALUES "
-            "(:m, 'create_mission', '{}', 'confirmada', now(), now())",
+            "(1, :m, 'create_mission', '{}', 'confirmada', now(), now())",
             m=_resposta(s, _pergunta(s)).id,
         ),
     ),
@@ -248,6 +227,21 @@ def test_o_banco_recusa(session: Session, restricao: str, caso: Caso) -> None:
     with pytest.raises(IntegrityError) as recusa:
         caso(session)
     assert restricao in str(recusa.value.orig)
+
+
+def test_apenas_uma_resposta_gerando_por_conta(session: Session) -> None:
+    # A preparacao fica fora da recusa esperada: indice mutado para "completa"
+    # falha aqui, em vez de satisfazer a recusa pelo motivo errado.
+    primeira = _pergunta(session, "gerando-1")
+    segunda = _pergunta(session, "gerando-2")
+    outro = _outro_usuario(session)
+    terceira = _pergunta(session, "gerando-3", user_id=outro)
+    _resposta(session, primeira, status=StatusDaMensagem.GERANDO)
+    _resposta(session, terceira, user_id=outro, status=StatusDaMensagem.GERANDO)
+    with pytest.raises(
+        IntegrityError, match="uq_tutor_messages_uma_gerando_por_usuario"
+    ):
+        _resposta(session, segunda, status=StatusDaMensagem.GERANDO)
 
 
 def test_a_resposta_guarda_o_modelo_substituto(session: Session) -> None:
@@ -313,7 +307,7 @@ def test_missao_criada_por_acao_nao_pode_ser_apagada_por_baixo(
     with pytest.raises(IntegrityError) as recusa:
         session.execute(delete(Mission).where(Mission.id == missao.id))
         session.flush()
-    assert "tutor_actions_mission_id_fkey" in str(recusa.value.orig)
+    assert "fk_tutor_actions_mission_owner" in str(recusa.value.orig)
 
 
 def _checks(session: Session, tabela: str) -> dict[str, str]:
@@ -348,6 +342,10 @@ def test_o_modelo_descreve_os_mesmos_checks_que_a_migracao(
     # e comparado.
     for restricao in list(espelho.constraints):
         if isinstance(restricao, UniqueConstraint):
-            espelho.constraints.discard(restricao)
+            if list(restricao.columns.keys()) == ["user_id", "id"]:
+                # A FK autorreferente da resposta exige este alvo composto.
+                restricao.name = "uq_espelho_tutor_messages_user_id_id"
+            else:
+                espelho.constraints.discard(restricao)
     espelho.create(session.connection())
     assert _checks(session, f"espelho_{tabela}") == _checks(session, tabela)

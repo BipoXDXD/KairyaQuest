@@ -288,14 +288,14 @@ def test_api_funciona_sem_url_de_teste_e_descarta_a_engine_no_fim(
             prontidao = c.get("/ready")
             primeira_engine = database._engine
             perfil = c.get("/api/me")
-            # O /ready e a rota de negocio usam a mesma engine.
+            # O /ready cria a engine; /me sem auth configurada falha fechada.
             assert database._engine is primeira_engine
         assert saude.status_code == 200
         assert saude.json() == {"status": "ok"}
         assert prontidao.status_code == 200
         assert prontidao.json() == {"status": "ok", "database": "ok"}
-        assert perfil.status_code == 200
-        assert perfil.json()["display_name"] == "Estudante"
+        assert perfil.status_code == 503
+        assert perfil.json()["code"] == "auth_unavailable"
         assert primeira_engine is not None
         assert primeira_engine.url == banco_migrado.url
         # O desligamento do app descarta a engine (pendencia 14): a

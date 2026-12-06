@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from integration.authenticated_client import authenticated_client
 from kairyaquest.core.clock import get_clock
 from kairyaquest.core.database import get_session
 from kairyaquest.main import app
@@ -26,10 +27,10 @@ AGORA = datetime(2026, 9, 18, 15, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def client(session: Session) -> Iterator[TestClient]:
+def client(legacy_account: None, session: Session) -> Iterator[TestClient]:
     """Cliente cuja requisicao usa a SESSAO DO TESTE. Ver `test_missions_api.py`."""
     app.dependency_overrides[get_session] = lambda: session
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     app.dependency_overrides.pop(get_session, None)
 

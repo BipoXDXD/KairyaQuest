@@ -596,6 +596,7 @@ def test_listar_traz_as_acoes_embutidas(session: Session) -> None:
     session.flush()
     session.add(
         TutorAction(
+            user_id=ESTUDANTE,
             message_id=resposta.id,
             kind="create_mission",
             payload=PROPOSTA_VALIDA,
@@ -794,7 +795,15 @@ def test_a_recusa_vence_o_limite_total_estourado_no_proprio_fim(
     nesse ultimo evento: a resposta chegou ate o fim, e o motivo verdadeiro e
     a recusa."""
     falso.roteiro = Roteiro(blocos=(Texto(("nao",)),), stop_reason="content_filter")
-    leituras = iter([AGORA, AGORA, AGORA + timedelta(seconds=61)])
+    leituras = iter(
+        [
+            AGORA,
+            AGORA,
+            AGORA,
+            AGORA + timedelta(seconds=61),
+            AGORA + timedelta(seconds=61),
+        ]
+    )
     preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id("recusa-tempo")))
     eventos = list(
         _transmitir(fabrica, tutoria, preparo, relogio=lambda: next(leituras))

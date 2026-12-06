@@ -1,6 +1,8 @@
 import type { Ref } from 'react'
 import { LanternTrail, type LanternTrailHandle } from '../features/campaigns'
 import { useT } from '../shared/i18n/useT'
+import type { SessionScope } from '../shared/types/account'
+import type { ActivityPort } from '../shared/types/activity'
 import { AreaHero } from './AreaHero'
 import { CAMPAIGNS_HEADING_ID } from './headings'
 
@@ -20,9 +22,15 @@ import { CAMPAIGNS_HEADING_ID } from './headings'
 export function Campaigns({
   ref,
   onOpenHeadquarters,
+  scope,
+  activity,
+  initialResourceKey,
 }: {
   ref?: Ref<LanternTrailHandle>
   onOpenHeadquarters?: () => void
+  scope?: SessionScope
+  activity?: ActivityPort
+  initialResourceKey?: string
 } = {}) {
   const t = useT()
   return (
@@ -33,7 +41,13 @@ export function Campaigns({
         title={t('campaigns.page.title')}
         note={t('campaigns.page.subtitle')}
       />
-      <LanternTrail ref={ref} onOpenHeadquarters={onOpenHeadquarters} />
+      <LanternTrail
+        ref={ref}
+        onOpenHeadquarters={onOpenHeadquarters}
+        scope={scope}
+        activity={activity}
+        initialResourceKey={initialResourceKey}
+      />
     </section>
   )
 }

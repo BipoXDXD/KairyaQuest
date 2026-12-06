@@ -1,10 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { SessionStore } from './features/auth'
 import type { Cycle } from './features/missions'
 import type { Progress } from './features/progression'
 import type { ActionRead, MessageRead } from './features/tutoring'
 import { CAMPAIGNS_HEADING_ID, HEADQUARTERS_HEADING_ID } from './pages/headings'
+import type { MeRead } from './shared/types/account'
 import type { Mission } from './shared/types/mission'
 import { controlledStream, sseFrame } from './test/sse'
 import { requestsTo, routeFetch, type Route } from './test/fetchRoutes'
@@ -12,6 +15,33 @@ import { fakeAudio, memoryStorage, type FakeAudio } from './test/audioDoubles'
 import { flushPendingEffects } from './test/flushEffects'
 import { renderWithI18n } from './test/i18n'
 import { stubViewport } from './test/viewport'
+
+const AUTH_ACCOUNT: MeRead = {
+  display_name: 'Estudante',
+  locale: 'pt-BR',
+  account_id: '11111111-1111-4111-8111-111111111111',
+  session_id: '22222222-2222-4222-8222-222222222222',
+  email: 'estudante@example.com',
+  email_verified: true,
+  offline_until: '2035-01-01T00:00:00Z',
+}
+
+let appStore: SessionStore
+
+function authRouteFetch(routes: Record<string, Route>) {
+  return routeFetch({
+    'GET /api/me': () => Response.json(AUTH_ACCOUNT),
+    'GET /api/auth/csrf': () => Response.json({ csrf_token: 'csrf-app-test' }),
+    ...routes,
+  })
+}
+
+beforeEach(() => {
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+  window.history.replaceState(null, '', '/headquarters')
+  appStore = new SessionStore()
+})
 
 /**
  * O que o Quartel-General busca na montagem: ciclo, missoes, status,
@@ -23,7 +53,7 @@ import { stubViewport } from './test/viewport'
  */
 function stubPage(plan: unknown = null) {
   stubViewport('desktop')
-  return routeFetch({
+  return authRouteFetch({
     'GET /api/cycle': () =>
       Response.json({
         today: '2026-09-23',
@@ -54,6 +84,7 @@ async function settleHeadquarters() {
   await screen.findByTestId('tutor-greeting')
   await screen.findByTestId('cycle-no-plan')
   await screen.findByTestId('progress-level')
+  await waitFor(() => expect(screen.getByTestId('tutor-input')).not.toHaveAttribute('readonly'))
 }
 
 describe('App', () => {
@@ -64,9 +95,9 @@ describe('App', () => {
   it('monta o Quartel-General como tela inicial', async () => {
     stubPage()
 
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
 
-    expect(screen.getByTestId('headquarters')).toBeVisible()
+    expect(await screen.findByTestId('headquarters')).toBeVisible()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/Quartel-General/)
     await settleHeadquarters()
   })
@@ -74,8 +105,9 @@ describe('App', () => {
   it('sem opções de áudio, o convite de som não aparece', async () => {
     stubPage()
 
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
 
+    await screen.findByTestId('headquarters')
     expect(screen.queryByTestId('sound-invite')).toBeNull()
     await settleHeadquarters()
   })
@@ -83,9 +115,9 @@ describe('App', () => {
   it('com o convite pendente, o cartão fica acima do Quartel-General', async () => {
     stubPage()
 
-    renderWithI18n(<App />, { audio: { storage: memoryStorage({}) } })
+    renderWithI18n(<App store={appStore} />, { audio: { storage: memoryStorage({}) } })
 
-    const invite = screen.getByTestId('sound-invite')
+    const invite = await screen.findByTestId('sound-invite')
     const headquarters = screen.getByTestId('headquarters')
     expect(
       invite.compareDocumentPosition(headquarters) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -96,10 +128,11 @@ describe('App', () => {
   it('so a raiz do App pinta o fundo e fixa a altura minima; a do Quartel-General so organiza o layout', async () => {
     stubPage()
 
-    const { container } = renderWithI18n(<App />)
+    const { container } = renderWithI18n(<App store={appStore} />)
 
+    const headquarters = await screen.findByTestId('headquarters')
     const raizDoApp = container.firstElementChild
-    const raizDoQuartel = screen.getByTestId('headquarters').parentElement
+    const raizDoQuartel = headquarters.parentElement
     expect(raizDoApp).toHaveClass('min-h-screen', 'bg-bg-canvas', 'text-text-primary')
     // Duplicar `min-h-screen` na pagina soma a altura da navegacao no celular:
     // a tela curta ganha uma rolagem sem conteudo (medido: 905px contra 844px).
@@ -112,9 +145,9 @@ describe('App', () => {
   it('abre no Quartel-General, marcado como area atual na navegacao', async () => {
     stubPage()
 
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
 
-    expect(screen.getByRole('navigation', { name: 'Áreas' })).toBeInTheDocument()
+    expect(await screen.findByRole('navigation', { name: 'Áreas' })).toBeInTheDocument()
     expect(screen.getByTestId('nav-headquarters')).toHaveAttribute('aria-current', 'page')
     expect(screen.getByTestId('nav-campaigns')).not.toHaveAttribute('aria-current')
     expect(screen.queryByTestId('campaigns')).not.toBeInTheDocument()
@@ -123,7 +156,7 @@ describe('App', () => {
 
   it('Campanhas abre pela navegacao: o titulo dela recebe o foco e o Quartel-General fica oculto', async () => {
     stubPage()
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await settleHeadquarters()
 
     fireEvent.click(screen.getByTestId('nav-campaigns'))
@@ -142,7 +175,7 @@ describe('App', () => {
 
   it('voltar ao Quartel-General devolve o foco ao titulo dele e desmonta Campanhas', async () => {
     stubPage()
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await settleHeadquarters()
 
     fireEvent.click(screen.getByTestId('nav-campaigns'))
@@ -160,7 +193,7 @@ describe('App', () => {
 
   it('so um main visivel; o do Quartel-General oculto tem o proprio hidden', async () => {
     stubPage()
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await settleHeadquarters()
 
     fireEvent.click(screen.getByTestId('nav-campaigns'))
@@ -175,7 +208,7 @@ describe('App', () => {
 
   it('o rascunho da Kairya sobrevive a ida e volta por Campanhas, sem remontar nada', async () => {
     const fetchMock = stubPage()
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await settleHeadquarters()
     fireEvent.change(screen.getByTestId('tutor-input'), {
       target: { value: 'Como estudo recursao?' },
@@ -198,7 +231,7 @@ describe('App', () => {
   it('trocar de área corta a voz da fala, e voltar não fala de novo', async () => {
     stubPage()
     const elements: FakeAudio[] = []
-    renderWithI18n(<App />, {
+    renderWithI18n(<App store={appStore} />, {
       audio: {
         storage: memoryStorage({
           'kairyaquest.sound': '{"voice":true,"sfx":true}',
@@ -241,7 +274,7 @@ describe('App', () => {
 
   it('cada abertura de Campanhas busca a trilha de novo', async () => {
     const fetchMock = stubPage()
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await settleHeadquarters()
 
     // ida
@@ -290,7 +323,7 @@ describe('App', () => {
       special: { availability: 'bloqueada', progress: 3, mission: null },
     }
     stubPage(planoComHojeDisponivel)
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await settleHeadquarters()
 
     fireEvent.click(screen.getByTestId('nav-campaigns'))
@@ -374,7 +407,7 @@ function returnRoutes(
   progress: () => Response | Promise<Response>,
 ) {
   stubViewport('desktop')
-  return routeFetch({
+  return authRouteFetch({
     'GET /api/cycle': (_init, call) => (call === 1 ? Response.json(oldCycle) : cycle()),
     'GET /api/progress': (_init, call) => (call === 1 ? Response.json(progressAt(20)) : progress()),
     'GET /api/missions': () => Response.json([]),
@@ -388,6 +421,7 @@ async function initialDaily() {
   await screen.findByText('Diária de 2026-10-04')
   await screen.findByTestId('progress-level')
   await screen.findByTestId('tutor-greeting')
+  await waitFor(() => expect(screen.getByTestId('tutor-input')).not.toHaveAttribute('readonly'))
 }
 
 describe('App: retorno ao Quartel-General', () => {
@@ -407,7 +441,7 @@ describe('App: retorno ao Quartel-General', () => {
       () => cycle,
       () => progress,
     )
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await initialDaily()
     const input = screen.getByTestId('tutor-input')
     const card = screen.getByTestId('cycle').querySelector('[data-mission-id="700"]')
@@ -446,7 +480,7 @@ describe('App: retorno ao Quartel-General', () => {
       () =>
         ++progressCalls === 1 ? Response.json({}, { status: 503 }) : Response.json(progressAt(60)),
     )
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await initialDaily()
     fireEvent.click(screen.getByTestId('nav-campaigns'))
     await screen.findAllByTestId('trail-day')
@@ -477,22 +511,28 @@ describe('App: retorno ao Quartel-General', () => {
     )
     // Mantém as rotas GET reais do componente e controla só o envio em stream.
     const fetchGet = globalThis.fetch
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((url: string, init?: RequestInit) =>
-        init?.method === 'POST' ? Promise.resolve(stream.response) : fetchGet(url, init),
-      ),
+    const fetchStub = vi.fn((url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? Promise.resolve(stream.response) : fetchGet(url, init),
     )
-    renderWithI18n(<App />)
+    vi.stubGlobal('fetch', fetchStub)
+    renderWithI18n(<App store={appStore} />)
     await initialDaily()
     fireEvent.change(screen.getByTestId('tutor-input'), { target: { value: 'Uma pista' } })
     fireEvent.click(screen.getByTestId('tutor-send'))
+    await waitFor(() =>
+      expect(fetchStub).toHaveBeenCalledWith(
+        expect.stringContaining('/tutoring/messages'),
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    )
+    const postCall = fetchStub.mock.calls.find(([, init]) => init?.method === 'POST')!
+    const sentBody = JSON.parse(String(postCall[1]!.body)) as { client_message_id: string }
     const question = {
       id: 800,
       role: 'user',
       content: 'Uma pista',
       status: 'completa',
-      client_message_id: 'c800',
+      client_message_id: sentBody.client_message_id,
       reply_to_id: null,
       error_code: null,
       fallback_model: null,
@@ -503,7 +543,7 @@ describe('App: retorno ao Quartel-General', () => {
       stream.push(sseFrame('user_message', question))
       stream.push(sseFrame('delta', { text: 'Prefixo' }))
     })
-    expect(screen.getByTestId('tutor-partial')).toHaveTextContent('Prefixo')
+    expect(await screen.findByTestId('tutor-partial')).toHaveTextContent('Prefixo')
     fireEvent.click(screen.getByTestId('nav-campaigns'))
     await screen.findAllByTestId('trail-day')
     await act(async () => {
@@ -522,7 +562,7 @@ describe('App: retorno ao Quartel-General', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('nav-headquarters'))
     })
-    expect(screen.getByText('Resposta completa')).toBeVisible()
+    expect(await screen.findByText('Resposta completa')).toBeVisible()
     expect(screen.getByTestId('tutor-live')).toHaveTextContent('Kairya terminou de responder.')
     expect(requestsTo(fetchMock, 'GET /api/tutoring/messages')).toHaveLength(1)
     expect(screen.getByText('Diária de 2026-10-05')).toBeVisible()
@@ -625,7 +665,7 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
 
   it('mantém main, tutor-panel, bolha e anúncio únicos e visíveis entre QG e Campanhas', async () => {
     stubPage()
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await settleHeadquarters()
 
     expect(screen.getAllByRole('main')).toHaveLength(1)
@@ -656,7 +696,7 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
         action: { ...createProposal, state: 'executada', mission_id: 40 },
         mission: { id: 40, instructions: createProposal.payload.instructions },
       })
-    const fetchMock = routeFetch({
+    const fetchMock = authRouteFetch({
       'GET /api/cycle': () =>
         Response.json({
           today: '2026-09-23',
@@ -673,7 +713,7 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
       'POST /api/tutoring/actions/5/confirm': confirmed,
     })
 
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await screen.findByTestId('missions-empty')
 
     fireEvent.click(await screen.findByTestId('proposal-confirm'))
@@ -691,7 +731,7 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
     const post = new Promise<Response>((resolve) => {
       resolver = resolve
     })
-    const fetchMock = routeFetch({
+    const fetchMock = authRouteFetch({
       'GET /api/cycle': () =>
         Response.json({
           today: '2026-09-23',
@@ -713,8 +753,13 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
       'POST /api/missions/7/complete': () => post,
     })
 
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
+    await screen.findByTestId('missions-list')
+    await waitFor(() => expect(screen.queryByTestId('missions-draft-loading')).toBeNull())
     fireEvent.click(await screen.findByTestId('mission-complete'))
+    await waitFor(() =>
+      expect(requestsTo(fetchMock, 'POST /api/missions/7/complete')).toHaveLength(1),
+    )
     fireEvent.click(await screen.findByTestId('proposal-confirm'))
 
     await screen.findByTestId('proposal-created')
@@ -739,7 +784,7 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
   it('confirmar propose_plan no QG atualiza ciclo/quadro/progresso, fala weekPlanCreated e link leva a Campanhas com foco', async () => {
     stubViewport('desktop')
     let hasPlan = false
-    const fetchMock = routeFetch({
+    const fetchMock = authRouteFetch({
       'GET /api/cycle': () => Response.json(hasPlan ? newCycle : { ...newCycle, mission: null }),
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressAt(20)),
@@ -756,7 +801,7 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
       },
     })
 
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await screen.findByTestId('cycle-no-plan')
 
     fireEvent.click(await screen.findByTestId('proposal-confirm'))
@@ -779,7 +824,7 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
   it('confirmar propose_plan em Campanhas atualiza a trilha e confirmar create_mission leva ao QG', async () => {
     stubViewport('desktop')
     let planCreated = false
-    const fetchMock = routeFetch({
+    const fetchMock = authRouteFetch({
       'GET /api/cycle': () => Response.json({ ...newCycle, mission: null }),
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressAt(20)),
@@ -803,7 +848,7 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
         }),
     })
 
-    renderWithI18n(<App />)
+    renderWithI18n(<App store={appStore} />)
     await screen.findByTestId('missions-empty')
 
     fireEvent.click(screen.getByTestId('nav-campaigns'))

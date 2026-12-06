@@ -13,8 +13,9 @@ sobre o que existe (decisao P6 do plano do B).
 
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Text, select, type_coerce
 from sqlalchemy.exc import IntegrityError
@@ -60,6 +61,10 @@ from kairyaquest.modules.missions.models import (
     MissionEvidence,
     WeeklyPlan,
 )
+from kairyaquest.modules.missions.plan_fingerprint import creation_fingerprint
+
+if TYPE_CHECKING:
+    from kairyaquest.modules.missions.cycle_schemas import PlanCreationReceipt
 
 # O nome da restricao do plano repetido: reconhece QUAL IntegrityError e o
 # 409, pelo mesmo motivo de `UNICIDADE_DA_OPERACAO` em service.py.
@@ -319,7 +324,26 @@ def criar_plano(
     hoje = dia_de(agora)
     _validar_alcance_da_semana(semana, hoje)
 
-    plano = WeeklyPlan(user_id=user_id, week_start=semana, created_at=agora)
+    # A fronteira comum recebe os valores já normalizados dos dois chamadores
+    # (POST e Kairya). Não revalida o serviço nem muda as recusas do banco.
+    # Import local evita o ciclo: os schemas também descrevem as leituras daqui.
+    from kairyaquest.modules.missions.cycle_schemas import (
+        BonusCreate,
+        DailyCreate,
+        PlanCreate,
+    )
+
+    entrada = PlanCreate.model_construct(
+        week_start=semana,
+        days=[DailyCreate.model_construct(**asdict(nova)) for nova in diarias],
+        bonus=BonusCreate.model_construct(**asdict(especial)),
+    )
+    plano = WeeklyPlan(
+        user_id=user_id,
+        week_start=semana,
+        created_at=agora,
+        creation_fingerprint=creation_fingerprint(entrada),
+    )
     session.add(plano)
     try:
         session.flush()
@@ -361,6 +385,26 @@ def criar_plano(
     )
     session.flush()
     return _ler_plano(session, plano, agora)
+
+
+def read_plan_receipt(
+    session: Session, *, user_id: int, week_start: date
+) -> PlanCreationReceipt:
+    """Lê só a prova original do dono, inclusive depois de encerrar a semana."""
+    from kairyaquest.modules.missions.cycle_schemas import PlanCreationReceipt
+
+    row = session.execute(
+        select(
+            WeeklyPlan.id, WeeklyPlan.week_start, WeeklyPlan.creation_fingerprint
+        ).where(WeeklyPlan.user_id == user_id, WeeklyPlan.week_start == week_start)
+    ).one_or_none()
+    if row is None:
+        raise MissaoNaoEncontradaError("recibo do plano nao encontrado")
+    return PlanCreationReceipt(
+        plan_id=row.id,
+        week_start=row.week_start,
+        creation_fingerprint=row.creation_fingerprint,
+    )
 
 
 def _ler_plano_com_sequencia(

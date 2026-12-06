@@ -1781,3 +1781,1412 @@ it('libera decisões da leitura silenciosa superada por recarga sem abortar GET 
   expect(silentSignal.aborted).toBe(false)
   expect(requestsTo(fetchMock, SEND)).toHaveLength(2)
 })
+
+describe('useTutorConversation: recuperação local por conta', () => {
+  const scopeA = { accountId: 'a', sessionId: 'sa', epoch: 1, offlineUntil: '2035-01-01T00:00:00Z' }
+  let database: import('../../shared/storage/localDatabase').LocalDatabase
+  beforeEach(async () => {
+    const { IDBFactory, IDBKeyRange } = await import('fake-indexeddb')
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const { openLocalDatabase } = await import('../../shared/storage/localDatabase')
+    database = await openLocalDatabase()
+    await database.activateSession(scopeA)
+    const { setSessionContext } = await import('../../shared/api/sessionContext')
+    setSessionContext({ scope: scopeA, csrfToken: 'test-csrf' })
+  })
+  afterEach(async () => {
+    database.close()
+    const { setSessionContext } = await import('../../shared/api/sessionContext')
+    setSessionContext({ scope: null, csrfToken: null })
+  })
+
+  it('reload_unknown_turn_reuses_exact_message sem enviar ao reabrir', async () => {
+    const saved = new Map<string, MessageRead>()
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([...saved.values()]),
+      [SEND]: (init, call) => {
+        const body = jsonBody(init!) as { client_message_id: string; content: string }
+        const q = question(10, body.content, body.client_message_id)
+        saved.set(body.client_message_id, q)
+        return call === 1
+          ? streamResponse([])
+          : streamResponse([
+              sseFrame('user_message', q),
+              sseFrame('done', answer(11, 10, 'Resposta')),
+            ])
+      },
+    })
+    const first = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(first.result.current.canEdit).toBe(true))
+    act(() => first.result.current.setDraft('  Como estudar?  '))
+    await waitFor(() => expect(first.result.current.draftStatus.status).toBe('saved'))
+    act(() => first.result.current.submit())
+    await waitFor(() => expect(first.result.current.send.status).toBe('unknown'))
+    first.unmount()
+    const reopened = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+    expect(reopened.result.current.draft).toBe('  Como estudar?  ')
+    expect(reopened.result.current.retryTarget).toEqual({
+      clientMessageId: ID_1,
+      content: 'Como estudar?',
+    })
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(1)
+    act(() => reopened.result.current.retry())
+    await waitFor(() => expect(reopened.result.current.send.status).toBe('idle'))
+    expect(sent(fetchMock, 1)).toEqual({ client_message_id: ID_1, content: 'Como estudar?' })
+    expect(sent(fetchMock, 2)).toEqual({ client_message_id: ID_1, content: 'Como estudar?' })
+    expect(saved.size).toBe(1)
+    expect(reopened.result.current.messages.map((m) => m.id)).toEqual([10, 11])
+    const { listOperations } = await import('../../shared/storage/pendingOperations')
+    await waitFor(async () => expect(await listOperations(scopeA)).toEqual([]))
+  })
+
+  it('failed_prepare_prevents_post e conserva o texto', async () => {
+    const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Minha pergunta'))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('saved'))
+    const operations = await import('../../shared/storage/pendingOperations')
+    vi.spyOn(operations, 'prepareOperation').mockRejectedValueOnce(new Error('disco sem espaço'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('error'))
+    expect(hook.result.current.draft).toBe('Minha pergunta')
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+  })
+
+  it('typing_while_streaming_keeps_new_draft também ao reabrir', async () => {
+    const stream = controlledStream()
+    routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: () => stream.response })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Primeira pergunta'))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('saved'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('sending'))
+    act(() => hook.result.current.setDraft('Texto novo'))
+    act(() => stream.push(sseFrame('user_message', question(10, 'Primeira pergunta', ID_1))))
+    act(() => stream.push(sseFrame('done', answer(11, 10, 'Resposta antiga'))))
+    stream.close()
+    await waitFor(() => expect(hook.result.current.send.status).toBe('idle'))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('saved'))
+    expect(hook.result.current.draft).toBe('Texto novo')
+    hook.unmount()
+    const reopened = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+    expect(reopened.result.current.draft).toBe('Texto novo')
+  })
+
+  async function seedDraft(content: string, revision = 1) {
+    const { saveDraft } = await import('../../shared/storage/draftRepository')
+    const { tutorDraftCodec } = await import('./tutorDraft')
+    const now = Date.now()
+    return saveDraft(
+      scopeA,
+      {
+        kind: 'tutor-message',
+        resourceKey: 'tutor:composer',
+        payload: { content, revision },
+        updatedAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 30 * 86400000).toISOString(),
+      },
+      null,
+      tutorDraftCodec,
+    )
+  }
+
+  it('bloqueia edição e envio até ler o banco, sem substituir texto recuperado', async () => {
+    const saved = await seedDraft('Texto recuperado', 7)
+    const drafts = await import('../../shared/storage/draftRepository')
+    let release!: (value: typeof saved) => void
+    vi.spyOn(drafts, 'readDraft').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    expect(hook.result.current.canEdit).toBe(false)
+    act(() => {
+      hook.result.current.setDraft('Não pode sobrescrever')
+      hook.result.current.submit()
+      hook.result.current.retry()
+    })
+    expect(hook.result.current.canSubmit).toBe(false)
+    await act(async () => release(saved))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    expect(hook.result.current.draft).toBe('Texto recuperado')
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+  })
+
+  it('uma hidratação de A atrasada não altera B, nem por callback antigo', async () => {
+    const saved = await seedDraft('Texto de A')
+    const drafts = await import('../../shared/storage/draftRepository')
+    let release!: (value: typeof saved) => void
+    vi.spyOn(drafts, 'readDraft').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+    const hook = renderHook(({ scope }) => useTutorConversation(scope), {
+      initialProps: { scope: scopeA },
+    })
+    const oldEdit = hook.result.current.setDraft
+    const scopeB = { ...scopeA, accountId: 'b', sessionId: 'sb', epoch: 2 }
+    await database.activateSession(scopeB)
+    const { setSessionContext } = await import('../../shared/api/sessionContext')
+    setSessionContext({ scope: scopeB, csrfToken: 'b-csrf' })
+    hook.rerender({ scope: scopeB })
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Texto de B'))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('saved'))
+    await act(async () => {
+      release(saved)
+      oldEdit('A tardio')
+    })
+    expect(hook.result.current.draft).toBe('Texto de B')
+    expect(hook.result.current.messages).toEqual([])
+  })
+
+  it.each(['account', 'epoch', 'legacy'] as const)(
+    'scope do gesto precede prepare pendente: %s',
+    async (variant) => {
+      const operations = await import('../../shared/storage/pendingOperations')
+      const realPrepare = operations.prepareOperation
+      let release!: () => void
+      const paused = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let prepared = false
+      vi.spyOn(operations, 'prepareOperation').mockImplementationOnce(async (scope, operation) => {
+        await realPrepare(scope, operation)
+        prepared = true
+        await paused
+      })
+      const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+      const hook = renderHook(
+        ({ scope }) => useTutorConversation(variant === 'legacy' ? undefined : scope),
+        { initialProps: { scope: scopeA } },
+      )
+      await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+      act(() => hook.result.current.setDraft('Corpo privado de A'))
+      act(() => hook.result.current.submit())
+      await waitFor(() => expect(prepared).toBe(true))
+      const oldSubmit = hook.result.current.submit
+      const scopeB = {
+        ...scopeA,
+        accountId: variant === 'epoch' ? 'a' : 'b',
+        sessionId: 'sb',
+        epoch: 2,
+      }
+      await database.activateSession(scopeB)
+      const { setSessionContext } = await import('../../shared/api/sessionContext')
+      setSessionContext({ scope: scopeB, csrfToken: 'b-csrf' })
+      hook.rerender({ scope: scopeB })
+      await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+      act(() => hook.result.current.setDraft('Texto novo da sessão atual'))
+      await act(async () => {
+        release()
+        oldSubmit()
+      })
+      await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('saved'))
+      expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+      expect(hook.result.current.draft).toBe('Texto novo da sessão atual')
+      expect(hook.result.current.messages).toEqual([])
+    },
+  )
+
+  it('fechar durante o stream conserva operação antes do primeiro evento', async () => {
+    const stream = controlledStream()
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () => stream.response,
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Pergunta antes de fechar'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(1))
+    hook.unmount()
+    const reopened = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+    expect(reopened.result.current.send.status).toBe('unknown')
+    expect(reopened.result.current.retryTarget).toEqual({
+      clientMessageId: ID_1,
+      content: 'Pergunta antes de fechar',
+    })
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(1)
+    expect(new Headers(requestsTo(fetchMock, SEND)[0]?.headers).get('X-Session-ID')).toBe('sa')
+  })
+
+  it('eventos e histórico de A que chegam após trocar conta não aparecem em B', async () => {
+    const stream = controlledStream()
+    let releaseHistory!: (response: Response) => void
+    const fetchMock = routeFetch({
+      [HISTORY]: (_init, call) =>
+        call === 2
+          ? new Promise((resolve) => {
+              releaseHistory = resolve
+            })
+          : Response.json([]),
+      [SEND]: () => stream.response,
+    })
+    const hook = renderHook(({ scope }) => useTutorConversation(scope), {
+      initialProps: { scope: scopeA },
+    })
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('A'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(1))
+    act(() => hook.result.current.reloadHistory())
+    const scopeB = { ...scopeA, accountId: 'b', sessionId: 'sb', epoch: 2 }
+    await database.activateSession(scopeB)
+    const { setSessionContext } = await import('../../shared/api/sessionContext')
+    await act(async () => {
+      setSessionContext({ scope: scopeB, csrfToken: 'b' })
+      stream.push(
+        sseFrame('user_message', question(10, 'A', ID_1)) +
+          sseFrame('delta', { text: 'Privado' }) +
+          sseFrame('done', answer(11, 10, 'Resposta de A')),
+      )
+      hook.rerender({ scope: scopeB })
+      releaseHistory(Response.json([question(10, 'A', ID_1)]))
+    })
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    expect(hook.result.current.send).toEqual({ status: 'idle', answer: null })
+    expect(hook.result.current.messages).toEqual([])
+    expect(hook.result.current.draft).toBe('')
+  })
+
+  it('uma resposta recuperada reconcilia apenas a operação correspondente e conserva o draft novo', async () => {
+    const firstFetch = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () => streamResponse([]),
+    })
+    const first = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(first.result.current.canEdit).toBe(true))
+    act(() => first.result.current.setDraft('Antiga'))
+    act(() => first.result.current.submit())
+    await waitFor(() => expect(first.result.current.send.status).toBe('unknown'))
+    act(() => first.result.current.setDraft('Nova pergunta'))
+    await waitFor(() => expect(first.result.current.draftStatus.status).toBe('saved'))
+    first.unmount()
+    expect(requestsTo(firstFetch, SEND)).toHaveLength(1)
+    const fetchMock = routeFetch({
+      [HISTORY]: () =>
+        Response.json([question(10, 'Antiga', ID_1), answer(11, 10, 'Já respondida')]),
+      [SEND]: NO_SEND,
+    })
+    const reopened = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+    await waitFor(() => expect(reopened.result.current.retryTarget).toBeNull())
+    expect(reopened.result.current.draft).toBe('Nova pergunta')
+    const { listOperations } = await import('../../shared/storage/pendingOperations')
+    await waitFor(async () => expect(await listOperations(scopeA)).toEqual([]))
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+  })
+
+  it('conflito CAS preserva o texto local e a revisão da outra aba sem POST', async () => {
+    const drafts = await import('../../shared/storage/draftRepository')
+    const { tutorDraftCodec } = await import('./tutorDraft')
+    const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    await seedDraft('Outra aba')
+    act(() => hook.result.current.setDraft('Minha edição'))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('error'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('idle'))
+    expect(hook.result.current.draft).toBe('Minha edição')
+    expect(
+      (await drafts.readDraft(scopeA, 'tutor:composer', tutorDraftCodec))?.payload.content,
+    ).toBe('Outra aba')
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+  })
+
+  it('user_message de outro envio e resposta de outra pergunta não reconciliam o campo', async () => {
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () =>
+        streamResponse([
+          sseFrame('user_message', question(12, 'Outra pergunta', 'outro-id')),
+          sseFrame('done', answer(13, 12, 'Resposta alheia')),
+        ]),
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Minha pergunta'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('unknown'))
+    expect(hook.result.current.draft).toBe('Minha pergunta')
+    expect(hook.result.current.messages).toEqual([])
+    expect(sent(fetchMock, 1).content).toBe('Minha pergunta')
+  })
+
+  async function seedOperation(
+    body: unknown = { client_message_id: ID_1, content: 'Antiga' },
+    extra: Partial<import('../../shared/storage/pendingOperations').PendingOperation> = {},
+  ) {
+    const { prepareOperation } = await import('../../shared/storage/pendingOperations')
+    await prepareOperation(scopeA, {
+      ownerId: 'a',
+      kind: 'tutor-message',
+      resourceKey: 'tutor:composer',
+      operationId: ID_1,
+      requestBody: body,
+      fingerprint: JSON.stringify(body),
+      state: 'unknown',
+      createdAt: '2026-12-04T12:00:00Z',
+      ...extra,
+    })
+  }
+
+  it('deltas após user_message alheio não entram no parcial', async () => {
+    routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () =>
+        streamResponse([
+          sseFrame('user_message', question(10, 'Alheia', ID_2)),
+          sseFrame('delta', { text: 'Parcial de outra pergunta' }),
+        ]),
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Minha pergunta'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('unknown'))
+    expect(hook.result.current.send).toMatchObject({ partial: '', question: null })
+  })
+
+  it.each([
+    { client_message_id: ID_1, content: 1 },
+    { client_message_id: 1, content: 'Antiga' },
+    { client_message_id: ID_2, content: 'Antiga' },
+    { client_message_id: ID_1, content: 'Antiga', extra: true },
+  ])(
+    'dados de operação incompatíveis bloqueiam hidratação sem sobrescrever o banco: %j',
+    async (body) => {
+      await seedOperation(body)
+      const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+      const hook = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('error'))
+      expect(hook.result.current.canEdit).toBe(false)
+      act(() => {
+        hook.result.current.setDraft('Outro texto')
+        hook.result.current.submit()
+      })
+      const { listOperations } = await import('../../shared/storage/pendingOperations')
+      expect((await listOperations(scopeA))[0]?.requestBody).toEqual(body)
+      expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+    },
+  )
+
+  it('fingerprint divergente não autoriza reenvio do corpo corrompido', async () => {
+    await seedOperation(undefined, { fingerprint: 'incompatível' })
+    const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('error'))
+    expect(hook.result.current.canEdit).toBe(false)
+    act(() => hook.result.current.retry())
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+  })
+
+  it('não hidrata operação de outra feature ou recurso e permite recuperar falha de leitura explicitamente', async () => {
+    await seedOperation(undefined, { kind: 'evidence' })
+    await seedOperation(
+      { client_message_id: ID_2, content: 'Outra' },
+      { operationId: ID_2, resourceKey: 'outro' },
+    )
+    const drafts = await import('../../shared/storage/draftRepository')
+    vi.spyOn(drafts, 'readDraft').mockRejectedValueOnce(
+      new Error('armazenamento temporariamente indisponível'),
+    )
+    routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('error'))
+    act(() => hook.result.current.reloadHistory())
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    expect(hook.result.current.retryTarget).toBeNull()
+  })
+
+  it('troca de contexto sem rerender durante await impede fetch do corpo capturado em A', async () => {
+    const operations = await import('../../shared/storage/pendingOperations')
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let waiting = false
+    vi.spyOn(operations, 'prepareOperation').mockImplementationOnce(async () => {
+      waiting = true
+      await gate
+    })
+    const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+    const hook = renderHook(() => useTutorConversation())
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('A privada'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(waiting).toBe(true))
+    const { setSessionContext } = await import('../../shared/api/sessionContext')
+    setSessionContext({ scope: { ...scopeA, accountId: 'b', epoch: 2 }, csrfToken: 'b' })
+    await act(async () => release())
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+    expect(hook.result.current.draft).toBe('A privada')
+  })
+
+  it('troca para estado sem identidade remove conteúdo e bloqueia callback antigo', async () => {
+    routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+    const hook = renderHook(() => useTutorConversation())
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Texto de A'))
+    const oldEdit = hook.result.current.setDraft
+    const { setSessionContext } = await import('../../shared/api/sessionContext')
+    setSessionContext({ scope: null, csrfToken: null })
+    hook.rerender()
+    expect(hook.result.current.draft).toBe('')
+    expect(hook.result.current.canEdit).toBe(true)
+    act(() => oldEdit('A não volta'))
+    expect(hook.result.current.draft).toBe('')
+  })
+
+  it('dois gestos no mesmo tick preparam e enviam uma única operação', async () => {
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () => streamResponse([]),
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Pergunta única'))
+    act(() => {
+      const submit = hook.result.current.submit
+      submit()
+      submit()
+    })
+    await waitFor(() => expect(hook.result.current.send.status).toBe('unknown'))
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(1)
+  })
+
+  it.each(['resolve', 'reject'] as const)(
+    'gravação pendente de A não publica estado depois da troca: %s',
+    async (result) => {
+      const drafts = await import('../../shared/storage/draftRepository')
+      const originalSave = drafts.saveDraft
+      let release!: () => void
+      let waiting = false
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      vi.spyOn(drafts, 'saveDraft').mockImplementationOnce(async (...args) => {
+        const saved = await originalSave(...args)
+        waiting = true
+        await gate
+        if (result === 'reject') throw new Error('Falha tardia do armazenamento')
+        return saved
+      })
+      const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+      const hook = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+      act(() => {
+        hook.result.current.setDraft('A')
+        hook.result.current.setDraft('A mais recente')
+      })
+      act(() => hook.result.current.submit())
+      await waitFor(() => expect(waiting).toBe(true))
+      expect(hook.result.current.draftStatus.status).toBe('saving')
+      const { setSessionContext } = await import('../../shared/api/sessionContext')
+      setSessionContext({ scope: { ...scopeA, accountId: 'b', epoch: 2 }, csrfToken: 'b' })
+      await act(async () => release())
+      expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+      expect(hook.result.current.draftStatus.status).toBe('saving')
+    },
+  )
+
+  it.each(['resolve', 'reject'] as const)(
+    'hidratação encerrada não aplica conclusão tardia: %s',
+    async (result) => {
+      const saved = await seedDraft('Texto de A')
+      const drafts = await import('../../shared/storage/draftRepository')
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      vi.spyOn(drafts, 'readDraft').mockImplementationOnce(async () => {
+        await gate
+        if (result === 'reject') throw new Error('Falha de leitura tardia')
+        return saved
+      })
+      routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+      const hook = renderHook(() => useTutorConversation(scopeA))
+      const { setSessionContext } = await import('../../shared/api/sessionContext')
+      setSessionContext({ scope: { ...scopeA, accountId: 'b', epoch: 2 }, csrfToken: 'b' })
+      await act(async () => release())
+      expect(hook.result.current.canEdit).toBe(false)
+      expect(hook.result.current.draftStatus.status).toBe('loading')
+      expect(hook.result.current.draft).toBe('')
+    },
+  )
+
+  it.each(['gerando', 'interrompida', 'falhou'] as const)(
+    'histórico %s mantém decisão de retry coerente sem enviar automaticamente',
+    async (status) => {
+      await seedOperation()
+      const q = question(10, 'Antiga', ID_1)
+      const a = answer(11, 10, '', status)
+      const fetchMock = routeFetch({ [HISTORY]: () => Response.json([q, a]), [SEND]: NO_SEND })
+      const hook = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+      const operations = await import('../../shared/storage/pendingOperations')
+      // Uma falha histórica não identifica a tentativa unknown atual (I2).
+      expect(await operations.listOperations(scopeA)).toHaveLength(1)
+      expect(hook.result.current.retryTarget).toEqual({ clientMessageId: ID_1, content: 'Antiga' })
+      expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+    },
+  )
+
+  it('falha ao encerrar operação conserva corpo e texto novo, e reabrir reconcilia sem POST', async () => {
+    const operations = await import('../../shared/storage/pendingOperations')
+    vi.spyOn(operations, 'settleOperation').mockRejectedValue(new Error('Falha local ao encerrar'))
+    const stream = controlledStream()
+    const q = question(10, 'Antiga', ID_1)
+    const a = answer(11, 10, 'Persistida')
+    let completed = false
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json(completed ? [q, a] : []),
+      [SEND]: () => stream.response,
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Antiga'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(1))
+    act(() => hook.result.current.setDraft('Nova pergunta'))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('saved'))
+    act(() => {
+      stream.push(sseFrame('user_message', q) + sseFrame('done', a))
+      completed = true
+    })
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('error'))
+    expect(hook.result.current.draft).toBe('Nova pergunta')
+    expect((await operations.listOperations(scopeA))[0]?.requestBody).toEqual({
+      client_message_id: ID_1,
+      content: 'Antiga',
+    })
+    hook.unmount()
+    vi.mocked(operations.settleOperation).mockRestore()
+    const reopened = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+    await waitFor(() => expect(reopened.result.current.retryTarget).toBeNull())
+    expect(reopened.result.current.draft).toBe('Nova pergunta')
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(1)
+  })
+
+  it.each(['resolve', 'reject'] as const)(
+    'reconciliação do histórico antiga não afeta sessão nova: %s',
+    async (result) => {
+      await seedOperation()
+      const operations = await import('../../shared/storage/pendingOperations')
+      let release!: () => void
+      let waiting = false
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const realSettle = operations.settleOperation
+      vi.spyOn(operations, 'settleOperation').mockImplementationOnce(async (...args) => {
+        waiting = true
+        await gate
+        if (result === 'reject') throw new Error('Falha antiga')
+        await realSettle(...args)
+      })
+      const q = question(10, 'Antiga', ID_1)
+      routeFetch({
+        [HISTORY]: (_init, call) => Response.json(call === 1 ? [q, answer(11, 10, 'Fim')] : []),
+        [SEND]: NO_SEND,
+      })
+      const hook = renderHook(({ scope }) => useTutorConversation(scope), {
+        initialProps: { scope: scopeA },
+      })
+      await waitFor(() => expect(waiting).toBe(true))
+      // Mantém o mesmo contexto HTTP até o settle terminar, mas desmonta A:
+      // o abort da montagem é uma guarda independente da identidade HTTP.
+      hook.unmount()
+      await act(async () => release())
+      const reopened = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+      expect(reopened.result.current.messages).toEqual([])
+      expect(reopened.result.current.draftStatus.status).not.toBe('error')
+    },
+  )
+
+  it('falha tardia ao encerrar envio de A não altera o editor de B', async () => {
+    const operations = await import('../../shared/storage/pendingOperations')
+    let reject!: (error: Error) => void
+    let waiting = false
+    vi.spyOn(operations, 'settleOperation').mockImplementationOnce(() => {
+      waiting = true
+      return new Promise((_resolve, no) => {
+        reject = no
+      })
+    })
+    const q = question(10, 'Antiga', ID_1)
+    routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () =>
+        streamResponse([sseFrame('user_message', q), sseFrame('done', answer(11, 10, 'Fim'))]),
+    })
+    const hook = renderHook(({ scope }) => useTutorConversation(scope), {
+      initialProps: { scope: scopeA },
+    })
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Antiga'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(waiting).toBe(true))
+    const scopeB = { ...scopeA, accountId: 'b', sessionId: 'sb', epoch: 2 }
+    await database.activateSession(scopeB)
+    const { setSessionContext } = await import('../../shared/api/sessionContext')
+    setSessionContext({ scope: scopeB, csrfToken: 'b' })
+    hook.rerender({ scope: scopeB })
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Texto de B'))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('saved'))
+    await act(async () => reject(new Error('Falha antiga')))
+    expect(hook.result.current.draftStatus.status).toBe('saved')
+    expect(hook.result.current.draft).toBe('Texto de B')
+    expect(hook.result.current.send).toEqual({ status: 'idle', answer: null })
+  })
+
+  it('unknown não expira com o rascunho e retry mantém o corpo exato', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T12:00:00Z'))
+    await seedDraft('Antiga')
+    await seedOperation()
+    vi.mocked(Date.now).mockReturnValue(Date.parse('2027-02-04T12:00:00Z'))
+    const q = question(10, 'Antiga', ID_1)
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () =>
+        streamResponse([sseFrame('user_message', q), sseFrame('done', answer(11, 10, 'Fim'))]),
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    expect(hook.result.current.draft).toBe('')
+    expect(hook.result.current.retryTarget).toEqual({ clientMessageId: ID_1, content: 'Antiga' })
+    act(() => hook.result.current.retry())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('idle'))
+    expect(sent(fetchMock, 1)).toEqual({ client_message_id: ID_1, content: 'Antiga' })
+  })
+
+  it('editar e voltar ao mesmo texto enquanto envia ainda conserva a nova revisão', async () => {
+    const stream = controlledStream()
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () => stream.response,
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Pergunta'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(1))
+    act(() => {
+      hook.result.current.setDraft('Mudou')
+      hook.result.current.setDraft('Pergunta')
+    })
+    act(() => stream.push(sseFrame('user_message', question(10, 'Pergunta', ID_1))))
+    await waitFor(() => expect(hook.result.current.send.status).toBe('writing'))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('saved'))
+    expect(hook.result.current.draft).toBe('Pergunta')
+    stream.close()
+  })
+
+  it('falha ao preparar retry conserva a operação desconhecida e o próximo retry usa o mesmo ID', async () => {
+    await seedOperation()
+    const operations = await import('../../shared/storage/pendingOperations')
+    const q = question(10, 'Antiga', ID_1)
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () =>
+        streamResponse([sseFrame('user_message', q), sseFrame('done', answer(11, 10, 'Fim'))]),
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    vi.spyOn(operations, 'prepareOperation').mockRejectedValueOnce(new Error('Falha local'))
+    act(() => hook.result.current.retry())
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('error'))
+    expect(hook.result.current.retryTarget).toEqual({ clientMessageId: ID_1, content: 'Antiga' })
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+    act(() => hook.result.current.retry())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('idle'))
+    expect(sent(fetchMock, 1)).toEqual({ client_message_id: ID_1, content: 'Antiga' })
+  })
+
+  it('callbacks de decisão e reload da árvore antiga não mudam B', async () => {
+    const proposal = decidedActions[0]!
+    const message = { ...answer(11, 10, 'B'), actions: [proposal] }
+    const fetchMock = routeFetch({
+      [HISTORY]: (_init, call) => Response.json(call === 1 ? [] : [message]),
+      [SEND]: NO_SEND,
+    })
+    const hook = renderHook(({ scope }) => useTutorConversation(scope), {
+      initialProps: { scope: scopeA },
+    })
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    const oldUpdate = hook.result.current.updateAction
+    const oldReload = hook.result.current.reloadHistory
+    const scopeB = { ...scopeA, accountId: 'b', sessionId: 'sb', epoch: 2 }
+    await database.activateSession(scopeB)
+    const { setSessionContext } = await import('../../shared/api/sessionContext')
+    setSessionContext({ scope: scopeB, csrfToken: 'b' })
+    hook.rerender({ scope: scopeB })
+    await waitFor(() => expect(hook.result.current.messages).toEqual([message]))
+    act(() => oldUpdate({ ...proposal, state: 'recusada' } as ActionRead))
+    expect(hook.result.current.messages).toEqual([message])
+    act(() => oldReload())
+    await flushPromises()
+    expect(hook.result.current.messages).toEqual([message])
+    expect(requestsTo(fetchMock, HISTORY)).toHaveLength(2)
+  })
+
+  it('o corpo do retry é capturado antes do await e não acompanha mutação do alvo exposto', async () => {
+    await seedOperation()
+    const operations = await import('../../shared/storage/pendingOperations')
+    const realPrepare = operations.prepareOperation
+    let release!: () => void
+    let waiting = false
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    vi.spyOn(operations, 'prepareOperation').mockImplementationOnce(async (...args) => {
+      await realPrepare(...args)
+      waiting = true
+      await gate
+    })
+    const q = question(10, 'Antiga', ID_1)
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () =>
+        streamResponse([sseFrame('user_message', q), sseFrame('done', answer(11, 10, 'Fim'))]),
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    const target = hook.result.current.retryTarget!
+    act(() => hook.result.current.retry())
+    await waitFor(() => expect(waiting).toBe(true))
+    target.content = 'Mutação depois do gesto'
+    await act(async () => release())
+    await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(1))
+    expect(sent(fetchMock, 1)).toEqual({ client_message_id: ID_1, content: 'Antiga' })
+  })
+
+  it('operações são recuperadas pela criação e não pela ordem aleatória dos IDs', async () => {
+    await seedOperation(
+      { client_message_id: ID_2, content: 'Mais antiga' },
+      { operationId: ID_2, createdAt: '2026-12-04T01:00:00Z' },
+    )
+    await seedOperation()
+    routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    expect(hook.result.current.retryTarget).toEqual({ clientMessageId: ID_1, content: 'Antiga' })
+    const { listOperations } = await import('../../shared/storage/pendingOperations')
+    expect(await listOperations(scopeA)).toHaveLength(2)
+  })
+
+  it('error sem confirmação da pergunta correspondente não encerra uma operação desconhecida', async () => {
+    await seedOperation()
+    routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () =>
+        streamResponse([
+          sseFrame('user_message', question(10, 'Outra', ID_2)),
+          sseFrame('error', { code: 'provedor_indisponivel' }),
+        ]),
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.retry())
+    await waitFor(() => expect(hook.result.current.send.status).not.toBe('sending'))
+    expect(hook.result.current.send.status).toBe('unknown')
+    const { listOperations } = await import('../../shared/storage/pendingOperations')
+    expect(await listOperations(scopeA)).toHaveLength(1)
+  })
+
+  it('error confirmado da pergunta correspondente encerra unknown sem apagar texto novo', async () => {
+    await seedOperation()
+    const q = question(10, 'Antiga', ID_1)
+    routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () =>
+        streamResponse([
+          sseFrame('user_message', q),
+          sseFrame('error', { code: 'provedor_indisponivel' }),
+        ]),
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Texto novo'))
+    act(() => hook.result.current.retry())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('failed'))
+    const { listOperations } = await import('../../shared/storage/pendingOperations')
+    await waitFor(async () => expect(await listOperations(scopeA)).toEqual([]))
+    expect(hook.result.current.draft).toBe('Texto novo')
+    expect(hook.result.current.retryTarget).toEqual({ clientMessageId: ID_1, content: 'Antiga' })
+  })
+
+  it('retry de prepared promove a operação a unknown antes do primeiro POST', async () => {
+    await seedOperation(undefined, { state: 'prepared' })
+    const stream = controlledStream()
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () => stream.response,
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.retry())
+    await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(1))
+    const { listOperations } = await import('../../shared/storage/pendingOperations')
+    expect((await listOperations(scopeA))[0]?.state).toBe('unknown')
+    stream.close()
+  })
+
+  it.each([
+    [409, 'mensagem_em_andamento'],
+    [503, 'provedor_nao_configurado'],
+    [429, 'limite_diario_da_tutoria'],
+    [422, null],
+  ])(
+    'I1: retry HTTP %i não resolve unknown anterior e reabertura conserva ID/corpo',
+    async (status, code) => {
+      await seedOperation()
+      await seedDraft('Composer novo', 9)
+      const operations = await import('../../shared/storage/pendingOperations')
+      const original = (await operations.listOperations(scopeA))[0]!
+      const realSettle = operations.settleOperation
+      const settlements: Promise<void>[] = []
+      vi.spyOn(operations, 'settleOperation').mockImplementation((...args) => {
+        const work = realSettle(...args)
+        settlements.push(work)
+        return work
+      })
+      const other = question(20, 'Outra pergunta em voo', ID_2)
+      const fetchMock = routeFetch({
+        [HISTORY]: () => Response.json([other, answer(21, 20, '', 'gerando')]),
+        [SEND]: () => Response.json({ code }, { status }),
+      })
+      const first = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(first.result.current.canEdit).toBe(true))
+      act(() => first.result.current.retry())
+      await waitFor(() => expect(first.result.current.send.status).toBe('failed'))
+      await act(async () => {
+        await Promise.all(settlements)
+      })
+      first.unmount()
+      const reopened = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+      expect(await operations.listOperations(scopeA)).toEqual([original])
+      expect(reopened.result.current.retryTarget).toEqual({
+        clientMessageId: ID_1,
+        content: 'Antiga',
+      })
+      expect(reopened.result.current.draft).toBe('Composer novo')
+      expect(requestsTo(fetchMock, SEND)).toHaveLength(1)
+      expect(sent(fetchMock, 1)).toEqual({ client_message_id: ID_1, content: 'Antiga' })
+    },
+  )
+
+  it.each([false, true])(
+    'I2: final SSE aguarda settle antes do próximo retry; histórico falhado=%s',
+    async (keepFailedHistory) => {
+      await seedOperation()
+      await seedDraft('Composer novo', 9)
+      const operations = await import('../../shared/storage/pendingOperations')
+      const realSettle = operations.settleOperation
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let settling = false
+      vi.spyOn(operations, 'settleOperation').mockImplementation(async (...args) => {
+        settling = true
+        await gate
+        await realSettle(...args)
+      })
+      const q = question(10, 'Antiga', ID_1)
+      const failed = answer(11, 10, '', 'falhou')
+      let posts = 0
+      const fetchMock = routeFetch({
+        [HISTORY]: () => Response.json(keepFailedHistory && posts > 0 ? [q, failed] : []),
+        [SEND]: () => {
+          posts += 1
+          return posts === 1
+            ? streamResponse([
+                sseFrame('user_message', q),
+                sseFrame('error', { code: 'provedor_indisponivel' }),
+              ])
+            : streamResponse([])
+        },
+      })
+      const hook = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+      act(() => hook.result.current.retry())
+      await waitFor(() => expect(settling).toBe(true))
+      try {
+        act(() => hook.result.current.retry())
+        await flushPromises()
+        await act(async () => {
+          await operations.listOperations(scopeA)
+        })
+        expect(requestsTo(fetchMock, SEND)).toHaveLength(1)
+      } finally {
+        await act(async () => release())
+      }
+      await waitFor(() => expect(hook.result.current.send.status).toBe('failed'))
+      act(() => hook.result.current.retry())
+      await waitFor(() => expect(hook.result.current.send.status).toBe('unknown'))
+      expect(await operations.listOperations(scopeA)).toMatchObject([
+        { requestBody: { client_message_id: ID_1, content: 'Antiga' }, state: 'unknown' },
+      ])
+      hook.unmount()
+      const reopened = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+      await waitFor(() => expect(reopened.result.current.history.status).toBe('loaded'))
+      expect(await operations.listOperations(scopeA)).toHaveLength(1)
+      expect(reopened.result.current.retryTarget).toEqual({
+        clientMessageId: ID_1,
+        content: 'Antiga',
+      })
+      expect(reopened.result.current.draft).toBe('Composer novo')
+      expect(requestsTo(fetchMock, SEND)).toHaveLength(2)
+      expect(sent(fetchMock, 1)).toEqual(sent(fetchMock, 2))
+    },
+  )
+
+  it('I2: settle do histórico é serializado com o prepare explícito e preserva a operação posterior', async () => {
+    await seedOperation()
+    await seedDraft('Composer novo', 9)
+    const operations = await import('../../shared/storage/pendingOperations')
+    const realSettle = operations.settleOperation
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let settling = false
+    vi.spyOn(operations, 'settleOperation').mockImplementationOnce(async (...args) => {
+      settling = true
+      await gate
+      await realSettle(...args)
+    })
+    const q = question(10, 'Antiga', ID_1)
+    const fetchMock = routeFetch({
+      [HISTORY]: (_init, call) =>
+        Response.json(call === 1 ? [q, answer(11, 10, 'Já completa')] : []),
+      [SEND]: () => streamResponse([]),
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(settling).toBe(true))
+    try {
+      act(() => hook.result.current.retry())
+      await flushPromises()
+      await act(async () => {
+        await operations.listOperations(scopeA)
+      })
+      expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+    } finally {
+      await act(async () => release())
+    }
+    await waitFor(() => expect(hook.result.current.send.status).toBe('unknown'))
+    expect(await operations.listOperations(scopeA)).toHaveLength(1)
+    hook.unmount()
+    const reopened = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+    expect(await operations.listOperations(scopeA)).toHaveLength(1)
+    expect(reopened.result.current.retryTarget).toEqual({
+      clientMessageId: ID_1,
+      content: 'Antiga',
+    })
+    expect(reopened.result.current.draft).toBe('Composer novo')
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(1)
+  })
+
+  it('I2: reabrir antes do commit antigo conserva a fila e o retry posterior', async () => {
+    await seedOperation()
+    const operations = await import('../../shared/storage/pendingOperations')
+    const realSettle = operations.settleOperation
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let settling = false
+    vi.spyOn(operations, 'settleOperation').mockImplementationOnce(async (...args) => {
+      settling = true
+      await gate
+      await realSettle(...args)
+    })
+    const q = question(10, 'Antiga', ID_1)
+    let posts = 0
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () => {
+        posts += 1
+        return posts === 1
+          ? streamResponse([
+              sseFrame('user_message', q),
+              sseFrame('error', { code: 'provedor_indisponivel' }),
+            ])
+          : streamResponse([])
+      },
+    })
+    const first = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(first.result.current.canEdit).toBe(true))
+    act(() => first.result.current.retry())
+    await waitFor(() => expect(settling).toBe(true))
+    first.unmount()
+    const reopened = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+    try {
+      act(() => reopened.result.current.retry())
+      await flushPromises()
+      await act(async () => {
+        await operations.listOperations(scopeA)
+      })
+      expect(requestsTo(fetchMock, SEND)).toHaveLength(1)
+    } finally {
+      await act(async () => release())
+    }
+    await waitFor(() => expect(reopened.result.current.send.status).toBe('unknown'))
+    expect(await operations.listOperations(scopeA)).toHaveLength(1)
+    reopened.unmount()
+    const again = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(again.result.current.canEdit).toBe(true))
+    expect(await operations.listOperations(scopeA)).toHaveLength(1)
+    expect(again.result.current.retryTarget).toEqual({ clientMessageId: ID_1, content: 'Antiga' })
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(2)
+  })
+
+  it('I2: resposta longa antiga não comprova finalização da tentativa unknown atual', async () => {
+    await seedOperation()
+    const q = question(10, 'Antiga', ID_1)
+    const a = {
+      ...answer(11, 10, 'Parcial', 'interrompida'),
+      error_code: 'resposta_longa' as const,
+    }
+    const operations = await import('../../shared/storage/pendingOperations')
+    const realSettle = operations.settleOperation
+    const pending: Promise<void>[] = []
+    vi.spyOn(operations, 'settleOperation').mockImplementation((...args) => {
+      const work = realSettle(...args)
+      pending.push(work)
+      return work
+    })
+    routeFetch({ [HISTORY]: () => Response.json([q, a]), [SEND]: NO_SEND })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    await waitFor(() => expect(hook.result.current.history.status).toBe('loaded'))
+    await act(async () => {
+      await Promise.all(pending)
+    })
+    expect(await operations.listOperations(scopeA)).toHaveLength(1)
+  })
+
+  it('I2: abortar leitura antiga libera retry após reabrir sem aceitar eventos tardios', async () => {
+    const stream = controlledStream()
+    let posts = 0
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () => {
+        posts += 1
+        return posts === 1 ? stream.response : streamResponse([])
+      },
+    })
+    const first = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(first.result.current.canEdit).toBe(true))
+    act(() => first.result.current.setDraft('Antiga'))
+    act(() => first.result.current.submit())
+    await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(1))
+    first.unmount()
+    const reopened = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+    act(() => reopened.result.current.setDraft('Texto novo'))
+    act(() => reopened.result.current.retry())
+    try {
+      await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(2))
+      await waitFor(() => expect(reopened.result.current.send.status).toBe('unknown'))
+    } finally {
+      stream.push(
+        sseFrame('user_message', question(10, 'Antiga', ID_1)) +
+          sseFrame('done', answer(11, 10, 'Antiga tardia')),
+      )
+      stream.close()
+    }
+    await flushPromises()
+    expect(reopened.result.current.send.status).toBe('unknown')
+    expect(reopened.result.current.draft).toBe('Texto novo')
+    expect(reopened.result.current.messages).toEqual([])
+    const { listOperations } = await import('../../shared/storage/pendingOperations')
+    expect(await listOperations(scopeA)).toHaveLength(1)
+  })
+
+  it.each([false, true])(
+    'I2: reconciliações duplicadas não repetem delete; desmontar=%s',
+    async (unmountBeforeCommit) => {
+      await seedOperation()
+      const operations = await import('../../shared/storage/pendingOperations')
+      const realSettle = operations.settleOperation
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let deletes = 0
+      vi.spyOn(operations, 'settleOperation').mockImplementation(async (...args) => {
+        deletes += 1
+        await gate
+        await realSettle(...args)
+      })
+      const q = question(10, 'Antiga', ID_1)
+      const fetchMock = routeFetch({
+        [HISTORY]: () => Response.json([q, answer(11, 10, 'Completa')]),
+        [SEND]: NO_SEND,
+      })
+      const hook = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(deletes).toBe(1))
+      try {
+        act(() => hook.result.current.setDraft('Novo draft'))
+        await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('saved'))
+        if (unmountBeforeCommit) hook.unmount()
+      } finally {
+        await act(async () => release())
+      }
+      await waitFor(async () => expect(await operations.listOperations(scopeA)).toEqual([]))
+      await flushPromises()
+      expect(deletes).toBe(1)
+      if (!unmountBeforeCommit) hook.unmount()
+      const reopened = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+      expect(reopened.result.current.draft).toBe('Novo draft')
+      expect(reopened.result.current.retryTarget).toBeNull()
+      expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+    },
+  )
+
+  it('I2: falha no settle libera retry sem perder unknown diante de histórico falhado', async () => {
+    await seedOperation()
+    const operations = await import('../../shared/storage/pendingOperations')
+    vi.spyOn(operations, 'settleOperation').mockRejectedValueOnce(
+      new Error('commit local recusado'),
+    )
+    const q = question(10, 'Antiga', ID_1)
+    let posts = 0
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json(posts > 0 ? [q, answer(11, 10, '', 'falhou')] : []),
+      [SEND]: () => {
+        posts += 1
+        return posts === 1
+          ? streamResponse([
+              sseFrame('user_message', q),
+              sseFrame('error', { code: 'provedor_indisponivel' }),
+            ])
+          : streamResponse([])
+      },
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.retry())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('failed'))
+    expect(hook.result.current.draftStatus.status).toBe('error')
+    act(() => hook.result.current.retry())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('unknown'))
+    expect(await operations.listOperations(scopeA)).toHaveLength(1)
+    hook.unmount()
+    const reopened = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+    expect(await operations.listOperations(scopeA)).toHaveLength(1)
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(2)
+  })
+
+  it('flushDraftWrites drena tail estável das edições sem aguardar o stream', async () => {
+    const drafts = await import('../../shared/storage/draftRepository')
+    const realSave = drafts.saveDraft
+    let firstRelease!: () => void
+    let secondRelease!: () => void
+    const gates = [
+      new Promise<void>((resolve) => {
+        firstRelease = resolve
+      }),
+      new Promise<void>((resolve) => {
+        secondRelease = resolve
+      }),
+    ]
+    let saves = 0
+    vi.spyOn(drafts, 'saveDraft').mockImplementation(async (...args) => {
+      const number = saves
+      saves += 1
+      await gates[number]
+      return realSave(...args)
+    })
+    const stream = controlledStream()
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: () => stream.response,
+    })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    try {
+      expect(hook.result.current.hasPendingDraftWrites()).toBe(false)
+      act(() => hook.result.current.setDraft('Primeira'))
+      await waitFor(() => expect(saves).toBe(1))
+      let flushed = false
+      const flushing = hook.result.current.flushDraftWrites().then(() => {
+        flushed = true
+      })
+      expect(hook.result.current.hasPendingDraftWrites()).toBe(true)
+      act(() => hook.result.current.setDraft('Segunda'))
+      await act(async () => firstRelease())
+      await waitFor(() => expect(saves).toBe(2))
+      expect(flushed).toBe(false)
+      await act(async () => {
+        secondRelease()
+        await flushing
+      })
+      expect(hook.result.current.hasPendingDraftWrites()).toBe(false)
+      const { tutorDraftCodec } = await import('./tutorDraft')
+      expect((await drafts.readDraft(scopeA, 'tutor:composer', tutorDraftCodec))?.payload).toEqual({
+        content: 'Segunda',
+        revision: 2,
+      })
+      act(() => hook.result.current.submit())
+      await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(1))
+      await expect(hook.result.current.flushDraftWrites()).resolves.toBeUndefined()
+      expect(hook.result.current.hasPendingDraftWrites()).toBe(false)
+      expect(hook.result.current.send.status).toBe('sending')
+    } finally {
+      firstRelease()
+      secondRelease()
+      stream.close()
+    }
+  })
+
+  it('flushDraftWrites repropaga erro local e só confirma após recuperação persistida', async () => {
+    const drafts = await import('../../shared/storage/draftRepository')
+    const { LocalStorageError } = await import('../../shared/storage/types')
+    const error = new LocalStorageError('quota_exceeded', 'Sem espaço para salvar')
+    vi.spyOn(drafts, 'saveDraft').mockRejectedValueOnce(error)
+    routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Texto preservado'))
+    await waitFor(() => expect(hook.result.current.draftStatus.status).toBe('error'))
+    expect(hook.result.current.hasPendingDraftWrites()).toBe(true)
+    await expect(hook.result.current.flushDraftWrites()).rejects.toBe(error)
+    expect(hook.result.current.draft).toBe('Texto preservado')
+    act(() => hook.result.current.setDraft('Texto recuperado'))
+    await act(async () => {
+      await hook.result.current.flushDraftWrites()
+    })
+    expect(hook.result.current.hasPendingDraftWrites()).toBe(false)
+    const { tutorDraftCodec } = await import('./tutorDraft')
+    expect(
+      (await drafts.readDraft(scopeA, 'tutor:composer', tutorDraftCodec))?.payload.content,
+    ).toBe('Texto recuperado')
+  })
+
+  it('corrida multiaba: settle atrasado de tentativa antiga da aba 1 não apaga retry ativo da aba 2', async () => {
+    const operations = await import('../../shared/storage/pendingOperations')
+    const tutorDraft = await import('./tutorDraft')
+    // Abas reais nao compartilham a fila em memoria `withTutorOperation`; ambas
+    // disputam apenas o registro duravel em IndexedDB.
+    vi.spyOn(tutorDraft, 'withTutorOperation').mockImplementation((_scope, _key, work) => work())
+    const realSettle = operations.settleOperation
+    let releaseStaleSettle!: () => void
+    const staleSettleGate = new Promise<void>((resolve) => {
+      releaseStaleSettle = resolve
+    })
+    let settleStarted = false
+    let settleDone!: () => void
+    const settleFinished = new Promise<void>((resolve) => {
+      settleDone = resolve
+    })
+    let settleCalls = 0
+    vi.spyOn(operations, 'settleOperation').mockImplementation(async (...args) => {
+      settleCalls += 1
+      if (settleCalls === 1) {
+        settleStarted = true
+        await staleSettleGate
+        await realSettle(...args)
+        settleDone()
+        return
+      }
+      await realSettle(...args)
+    })
+
+    let releaseSecond!: (response: Response) => void
+    const secondPost = new Promise<Response>((resolve) => {
+      releaseSecond = resolve
+    })
+    let posts = 0
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: (init) => {
+        posts += 1
+        if (posts === 1) {
+          const firstBody = jsonBody(init!) as { client_message_id: string }
+          return streamResponse([
+            sseFrame(
+              'user_message',
+              question(10, 'Pergunta multiaba', firstBody.client_message_id),
+            ),
+            sseFrame('error', { code: 'provedor_indisponivel' }),
+          ])
+        }
+        return secondPost
+      },
+    })
+
+    const tab1 = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(tab1.result.current.canEdit).toBe(true))
+    act(() => tab1.result.current.setDraft('Pergunta multiaba'))
+    act(() => tab1.result.current.submit())
+    await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(1))
+    const cmid = sent(fetchMock, 1).client_message_id
+    await waitFor(() => expect(settleStarted).toBe(true))
+
+    // Antes que o settle atrasado da aba 1 rode, aba 2 carrega `unknown` e reenvia com o mesmo ID.
+    const tab2 = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(tab2.result.current.canEdit).toBe(true))
+    expect(tab2.result.current.retryTarget).toEqual({
+      clientMessageId: cmid,
+      content: 'Pergunta multiaba',
+    })
+
+    act(() => tab2.result.current.retry())
+    await waitFor(() => expect(requestsTo(fetchMock, SEND)).toHaveLength(2))
+    expect(sent(fetchMock, 2)).toEqual({
+      client_message_id: cmid,
+      content: 'Pergunta multiaba',
+    })
+
+    // Agora o settle antigo da aba 1 finalmente executa com sua cerca antiga: NAO deve apagar o registro da aba 2.
+    releaseStaleSettle()
+    await act(async () => {
+      await settleFinished
+    })
+    await waitFor(() => expect(tab1.result.current.send.status).toBe('failed'))
+
+    expect(await operations.readOperation(scopeA, cmid)).toMatchObject({
+      operationId: cmid,
+      state: 'unknown',
+    })
+
+    // Mesmo que aba 2 receba resposta interrompida sem confirmacao e feche, a operacao permanece recuperavel.
+    releaseSecond(streamResponse([sseFrame('error', { code: 'provedor_indisponivel' })]))
+    await waitFor(() => expect(tab2.result.current.send.status).toBe('unknown'))
+    tab1.unmount()
+    tab2.unmount()
+
+    const reopened = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(reopened.result.current.canEdit).toBe(true))
+    expect(reopened.result.current.retryTarget).toEqual({
+      clientMessageId: cmid,
+      content: 'Pergunta multiaba',
+    })
+  })
+})

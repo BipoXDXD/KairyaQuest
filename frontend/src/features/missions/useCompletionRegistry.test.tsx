@@ -68,6 +68,16 @@ describe('useCompletionRegistry -- as chaves', () => {
 })
 
 describe('useCompletionRegistry -- a recarga', () => {
+  it('o flush do editor sem persistência não espera um POST em andamento', async () => {
+    const { reload, result } = renderRegistry()
+    result.current.registry.started()
+    act(() => result.current.reload())
+    await expect(result.current.flushDraftWrites()).resolves.toBeUndefined()
+    expect(result.current.hasPendingDraftWrites()).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
+    act(() => result.current.registry.settled())
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
   it('sem conclusao em voo, recarrega na hora e nao entra em espera', () => {
     const { reload, result } = renderRegistry()
 

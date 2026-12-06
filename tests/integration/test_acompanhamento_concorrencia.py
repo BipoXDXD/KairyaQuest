@@ -473,6 +473,7 @@ def test_conflito_de_chave_gravado_apos_a_consulta_no_reagendamento(
         with Session(bind=banco_migrado) as intrusa:
             intrusa.add(
                 MissionOperation(
+                    user_id=ESTUDANTE,
                     operation_id="resched-intrusa",
                     mission_id=outra_missao_commitada,
                     kind="reschedule",

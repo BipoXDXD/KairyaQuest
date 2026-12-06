@@ -1,0 +1,379 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SessionStore } from '../features/auth'
+import { setSessionContext } from '../shared/api/sessionContext'
+import { DRAFT_TTL_MS } from '../shared/storage/codecs'
+import { saveDraft } from '../shared/storage/draftRepository'
+import { openLocalDatabase } from '../shared/storage/localDatabase'
+import { registerLocalWriteFlusher } from '../shared/storage/localSessionBridge'
+import { DRAFTS_HEADING_ID, FLASHCARDS_HEADING_ID } from '../pages/headings'
+import type { MeRead, SessionScope } from '../shared/types/account'
+import { routeFetch } from '../test/fetchRoutes'
+import { renderWithI18n } from '../test/i18n'
+import { stubViewport } from '../test/viewport'
+import { AppShell } from './AppShell'
+import { APP_PATHS } from './routes'
+
+const scopeA: SessionScope = {
+  accountId: '11111111-1111-4111-8111-111111111111',
+  sessionId: '22222222-2222-4222-8222-222222222222',
+  epoch: 1,
+  offlineUntil: '2035-01-01T00:00:00Z',
+}
+
+const accountA: MeRead = {
+  display_name: 'Ana',
+  locale: 'pt-BR',
+  account_id: scopeA.accountId,
+  session_id: scopeA.sessionId,
+  email: 'ana@example.com',
+  email_verified: true,
+  offline_until: '2035-01-01T00:00:00Z',
+}
+
+function stubPrivateApis() {
+  return routeFetch({
+    'GET /api/cycle': () =>
+      Response.json({
+        today: '2026-09-23',
+        mission: null,
+        streak: 0,
+        days_to_milestone: 7,
+        special: null,
+        late_daily: null,
+      }),
+    'GET /api/missions': () => Response.json([]),
+    'GET /api/progress': () =>
+      Response.json({
+        xp_total: 10,
+        level: 1,
+        level_floor_xp: 0,
+        next_level_xp: 100,
+        achievements: [],
+      }),
+    'GET /api/tutoring/status': () => Response.json({ available: true }),
+    'GET /api/tutoring/messages': () => Response.json([]),
+    'GET /api/plans/current': () => Response.json({ plan: null, streak: 0, days_to_milestone: 7 }),
+    'GET /api/flashcards/decks': () => Response.json({ items: [], next_cursor: null }),
+    'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
+  })
+}
+
+beforeEach(async () => {
+  stubViewport('desktop')
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+  const db = await openLocalDatabase()
+  await db.activateSession(scopeA)
+  setSessionContext({ scope: scopeA, csrfToken: 'csrf-a' })
+  window.history.replaceState(null, '', APP_PATHS.headquarters)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('AppShell', () => {
+  it('mantem QG montado/oculto ao navegar para Flashcards e Rascunhos, sem foco no QG oculto, preservando chat/rascunho', async () => {
+    stubPrivateApis()
+    const store = new SessionStore()
+    renderWithI18n(
+      <AppShell
+        scope={scopeA}
+        account={accountA}
+        offlineReady={false}
+        store={store}
+        workerRegistration={{ status: 'unsupported' }}
+      />,
+    )
+
+    const hq = await screen.findByTestId('headquarters')
+    expect(hq).toBeVisible()
+    const input = await screen.findByTestId('tutor-input')
+    await waitFor(() => expect(input).not.toHaveAttribute('readonly'))
+    fireEvent.change(input, { target: { value: 'rascunho continuo' } })
+
+    // Vai para Flashcards via link real no SideNav e move foco apos carregar chunk lazy
+    fireEvent.click(screen.getByTestId('nav-flashcards'))
+    expect(await screen.findByTestId('flashcards')).toBeVisible()
+    await waitFor(() => expect(document.getElementById(FLASHCARDS_HEADING_ID)).toHaveFocus())
+    expect(window.location.pathname).toBe(APP_PATHS.flashcards)
+    expect(hq).toHaveAttribute('hidden')
+    expect(screen.getByTestId('tutor-input')).toHaveValue('rascunho continuo')
+    // Apenas 1 main e 1 tutor-panel
+    expect(screen.getAllByRole('main')).toHaveLength(1)
+    expect(screen.getAllByTestId('tutor-panel')).toHaveLength(1)
+
+    // Vai para Rascunhos (lazy) com foco no titulo e Sessoes (onde UpdateNotice unsupported aparece) e volta ao QG
+    fireEvent.click(screen.getByTestId('nav-drafts'))
+    expect(await screen.findByTestId('drafts-page')).toBeVisible()
+    await waitFor(() => expect(document.getElementById(DRAFTS_HEADING_ID)).toHaveFocus())
+
+    fireEvent.click(screen.getByTestId('nav-sessions'))
+    expect(await screen.findByTestId('sessions-page')).toBeVisible()
+    expect(screen.getByText(/A atualização do app não está disponível aqui/)).toBeVisible()
+
+    fireEvent.click(screen.getByTestId('nav-headquarters'))
+    expect(hq).not.toHaveAttribute('hidden')
+    expect(screen.getByTestId('tutor-input')).toHaveValue('rascunho continuo')
+  })
+
+  it('coordena UpdateNotice com ActivityPort, coloca produtores em readonly durante frozen e dispara flushers', async () => {
+    stubPrivateApis()
+    let pendingWrite = true
+    const flushed = vi.fn(async () => {
+      pendingWrite = false
+    })
+    const stopFlusher = registerLocalWriteFlusher(scopeA, {
+      flush: flushed,
+      hasPendingWrites: () => pendingWrite,
+    })
+
+    const waitingWorker = Object.assign(new EventTarget(), {
+      state: 'installed' as ServiceWorkerState,
+      postMessage: vi.fn((msg: { type?: string }, transfer: Transferable[]) => {
+        if (msg?.type === 'KAIRYAQUEST_GET_BUILD') {
+          ;(transfer[0] as MessagePort).postMessage({
+            type: 'KAIRYAQUEST_BUILD',
+            buildId: 'build-2',
+          })
+        }
+      }),
+    })
+    const reg = Object.assign(new EventTarget(), {
+      waiting: waitingWorker,
+      installing: null,
+    }) as unknown as ServiceWorkerRegistration
+    const container = Object.assign(new EventTarget(), { controller: null })
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: container,
+    })
+
+    const store = new SessionStore()
+    renderWithI18n(
+      <AppShell
+        scope={scopeA}
+        account={accountA}
+        offlineReady={true}
+        store={store}
+        workerRegistration={Promise.resolve({ status: 'registered', registration: reg })}
+      />,
+    )
+
+    expect(await screen.findByRole('button', { name: /Atualizar/i })).toBeVisible()
+    // Clique em atualizar entra em saving -> frozen bloqueia editor da Kairya
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Atualizar/i }))
+    })
+    await waitFor(() => expect(flushed).toHaveBeenCalled())
+    expect(await screen.findByText(/Atualização em andamento/)).toBeVisible()
+    await waitFor(() => expect(screen.getByTestId('tutor-input')).toHaveAttribute('readonly'))
+    stopFlusher()
+  })
+
+  it('mostra NotFoundPage para rota desconhecida e permite retornar ao Quartel-General', async () => {
+    stubPrivateApis()
+    window.history.replaceState(null, '', '/rota-desconhecida')
+    const store = new SessionStore()
+    renderWithI18n(
+      <AppShell scope={scopeA} account={accountA} store={store} workerRegistration={null} />,
+    )
+
+    expect(await screen.findByTestId('not-found-page')).toBeVisible()
+    fireEvent.click(screen.getByRole('link', { name: 'Ir ao Quartel-General' }))
+    expect(await screen.findByTestId('headquarters')).toBeVisible()
+    expect(window.location.pathname).toBe(APP_PATHS.headquarters)
+  })
+
+  it('exibe avisos offline e failed de worker, navega via TutorPanel e abre todos os tipos de rascunho', async () => {
+    routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () =>
+        Response.json([
+          {
+            id: 21,
+            instructions: 'Resolver 5 exercicios',
+            completion_criterion: 'Corrigidos',
+            difficulty: 2,
+            estimated_minutes: 30,
+            mission_type: 'avulsa',
+            day: null,
+            deadline: '2026-09-24T00:00:00-03:00',
+            state: 'pendente',
+            availability: 'disponivel',
+            started_at: null,
+            completed_at: null,
+            xp: 50,
+            actual_duration_minutes: null,
+            verification: null,
+            evidence: null,
+            evaluation: null,
+            reschedules: [],
+          },
+        ]),
+      'GET /api/progress': () =>
+        Response.json({
+          xp_total: 10,
+          level: 1,
+          level_floor_xp: 0,
+          next_level_xp: 100,
+          achievements: [],
+        }),
+      'GET /api/tutoring/status': () => Response.json({ available: true }),
+      'GET /api/tutoring/messages': () => Response.json([]),
+      'GET /api/plans/current': () =>
+        Response.json({ plan: null, streak: 0, days_to_milestone: 7 }),
+      'GET /api/flashcards/decks': () => Response.json({ items: [], next_cursor: null }),
+      'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
+    })
+    const now = new Date().toISOString()
+    const expiresAt = new Date(Date.parse(now) + DRAFT_TTL_MS).toISOString()
+    const rawCodec = { encode: (v: unknown) => v, decode: (v: unknown) => v }
+    for (const [kind, resourceKey, payload] of [
+      [
+        'tutor-message',
+        `${scopeA.accountId}:tutor:message`,
+        { text: 'Pergunta salva', updatedAt: now },
+      ],
+      ['evidence', `${scopeA.accountId}:mission:21`, { text: 'Prova', updatedAt: now }],
+      ['reschedule', `${scopeA.accountId}:reschedule`, { text: 'Prazo', updatedAt: now }],
+      ['weekly-plan', `${scopeA.accountId}:weekly-plan:2026-09-21`, { weekStart: '2026-09-21' }],
+      ['card-editor', `${scopeA.accountId}:flashcards:editor`, { front: 'F', back: 'B' }],
+      ['card-suggestion', `${scopeA.accountId}:flashcards:suggestion`, { sourceText: 'Texto' }],
+    ] as const) {
+      await saveDraft(
+        scopeA,
+        {
+          kind,
+          resourceKey,
+          payload,
+          updatedAt: now,
+          expiresAt,
+        },
+        null,
+        rawCodec,
+      )
+    }
+
+    const store = new SessionStore()
+    renderWithI18n(
+      <AppShell
+        scope={scopeA}
+        account={accountA}
+        offline={true}
+        store={store}
+        workerRegistration={Promise.resolve({ status: 'failed', reason: 'error' })}
+      />,
+    )
+
+    expect(await screen.findByText(/Modo offline ativo/)).toBeVisible()
+
+    // Ir para Sessoes verifica UpdateNotice failed
+    fireEvent.click(screen.getByTestId('nav-sessions'))
+    expect(await screen.findByTestId('sessions-page')).toBeVisible()
+    expect(screen.getByText(/Não foi possível verificar novas versões/)).toBeVisible()
+
+    // Abre todos os tipos de rascunho na pagina Rascunhos (total 6)
+    const expectations: Array<[RegExp, () => Promise<void>]> = [
+      [
+        /Abrir rascunho: Conversa com a Kairya/,
+        async () => {
+          expect(await screen.findByTestId('tutor-input')).toBeVisible()
+        },
+      ],
+      [
+        /Abrir rascunho: Evidência de missão/,
+        async () => {
+          await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.headquarters))
+        },
+      ],
+      [
+        /Abrir rascunho: Reagendamento/,
+        async () => {
+          await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.headquarters))
+        },
+      ],
+      [
+        /Abrir rascunho: Plano semanal/,
+        async () => {
+          expect(await screen.findByTestId('campaigns')).toBeVisible()
+        },
+      ],
+      [
+        /Abrir rascunho: Cartão de estudo/,
+        async () => {
+          expect(await screen.findByTestId('flashcards')).toBeVisible()
+        },
+      ],
+      [
+        /Abrir rascunho: Sugestão de cartões/,
+        async () => {
+          expect(await screen.findByTestId('flashcards')).toBeVisible()
+        },
+      ],
+    ]
+    // Fecha painel da Kairya para testar abertura via rascunho tutor-message
+    fireEvent.click(screen.getByTestId('tutor-panel-toggle'))
+    for (const [buttonPattern, assertOpened] of expectations) {
+      if (window.location.pathname !== APP_PATHS.drafts) {
+        fireEvent.click(screen.getByTestId('nav-drafts'))
+        expect(await screen.findByTestId('drafts-page')).toBeVisible()
+      }
+      const btn = await screen.findByRole('button', { name: buttonPattern })
+      fireEvent.click(btn)
+      await assertOpened()
+    }
+  })
+
+  it('ignora resolucao tardia de workerRegistration apos desmontagem', async () => {
+    routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () =>
+        Response.json({
+          xp_total: 10,
+          level: 1,
+          level_floor_xp: 0,
+          next_level_xp: 100,
+          achievements: [],
+        }),
+      'GET /api/tutoring/status': () => Response.json({ available: true }),
+      'GET /api/tutoring/messages': () => Response.json([]),
+    })
+    let resolveWorker!: (value: { status: 'unsupported' }) => void
+    const workerPromise = new Promise<{ status: 'unsupported' }>((resolve) => {
+      resolveWorker = resolve
+    })
+    const view = renderWithI18n(
+      <AppShell
+        scope={scopeA}
+        account={accountA}
+        store={new SessionStore()}
+        workerRegistration={workerPromise}
+      />,
+    )
+    view.unmount()
+    await act(async () => {
+      resolveWorker({ status: 'unsupported' })
+    })
+  })
+})

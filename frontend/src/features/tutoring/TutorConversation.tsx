@@ -14,6 +14,7 @@ import { applyShortcut, SHORTCUT_KEYS } from './shortcuts'
 import type { ActionRead, MessageRead, MessageStatus } from './types'
 import type { UseTutorConversationResult } from './useTutorConversation'
 import type { TutorStatus } from './useTutorStatus'
+import { runSyncActivity, useActivity, useFlightActivity } from '../../shared/activity/useActivity'
 import { FailureMessage } from '../../shared/i18n/FailureMessage'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { plural } from '../../shared/i18n/plural'
@@ -230,16 +231,18 @@ const NOTICE = 'mt-2 flex flex-col items-start gap-2 text-sm'
 function FailureNotice({
   conversation,
   canRetry,
+  onRetry,
 }: {
   conversation: UseTutorConversationResult
   /** Falso com a Kairya indisponivel ou sem status: reenviar so daria 503. */
   canRetry: boolean
+  onRetry: () => void
 }) {
   const t = useT()
-  const { send, retryTarget, retry } = conversation
+  const { send, retryTarget } = conversation
   const retryButton =
     retryTarget === null || !canRetry ? null : (
-      <Button data-testid="tutor-retry" onClick={retry}>
+      <Button data-testid="tutor-retry" onClick={onRetry}>
         {t('tutoring.retry')}
       </Button>
     )
@@ -290,7 +293,7 @@ export function TutorConversation({
   renderAction,
   inputRef,
 }: {
-  conversation: UseTutorConversationResult
+  conversation: UseTutorConversationResult & { canEdit?: boolean }
   status: TutorStatus
   onReloadStatus: () => void
   /** O cartao de uma acao proposta pela Kairya, montado pelo painel. */
@@ -298,6 +301,7 @@ export function TutorConversation({
   inputRef?: Ref<HTMLTextAreaElement>
 }) {
   const t = useT()
+  const { port: activityPort, snapshot: activitySnapshot } = useActivity()
   const counterId = useId()
   const localInputRef = useRef<HTMLTextAreaElement | null>(null)
   const pendingSelection = useRef<number | null>(null)
@@ -307,7 +311,10 @@ export function TutorConversation({
     (send.status === 'failed' && send.failure.action === 'unavailable')
   const dailyLimitReached = send.status === 'failed' && send.failure.action === 'daily-limit'
   const inputDisabled = unavailable || dailyLimitReached || status.status !== 'available'
+  const canEdit = conversation.canEdit ?? true
+  const readOnly = activitySnapshot.frozen || !canEdit
   const busy = send.status === 'sending' || send.status === 'writing'
+  const sendFlight = useFlightActivity(activityPort, busy)
   const shortcutTexts = SHORTCUT_KEYS.map((key) => t(key))
 
   useImperativeHandle(inputRef, () => localInputRef.current!, [])
@@ -327,9 +334,11 @@ export function TutorConversation({
       field.focus()
       field.setSelectionRange(next.length, next.length)
     } else {
-      pendingSelection.current = next.length
-      conversation.setDraft(next)
-      field.focus()
+      runSyncActivity(activityPort, () => {
+        pendingSelection.current = next.length
+        conversation.setDraft(next)
+        field.focus()
+      })
     }
   }
 
@@ -369,14 +378,25 @@ export function TutorConversation({
             <PartialAnswer send={send} />
           </ol>
         ) : null}
-        <FailureNotice conversation={conversation} canRetry={!inputDisabled} />
+        <FailureNotice
+          conversation={conversation}
+          canRetry={!inputDisabled && !activitySnapshot.frozen}
+          onRetry={() => {
+            if (sendFlight.begin()) {
+              conversation.retry()
+            }
+          }}
+        />
       </div>
 
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault()
-          conversation.submit()
+          if (readOnly || !conversation.canSubmit) return
+          if (sendFlight.begin()) {
+            conversation.submit()
+          }
         }}
       >
         <div
@@ -391,7 +411,7 @@ export function TutorConversation({
               <button
                 key={key}
                 type="button"
-                disabled={inputDisabled || busy}
+                disabled={inputDisabled || busy || readOnly}
                 onClick={() => handleShortcut(label)}
                 className="min-h-11 rounded-pill border border-border-strong bg-bg-raised px-3 py-2 text-sm text-text-primary hover:border-action-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60 motion-safe:transition-colors motion-safe:duration-150"
               >
@@ -413,9 +433,14 @@ export function TutorConversation({
           rows={3}
           value={conversation.draft}
           disabled={inputDisabled}
+          readOnly={readOnly}
+          aria-readonly={readOnly ? true : undefined}
           aria-describedby={length.counter === null ? undefined : counterId}
           onChange={(event) => {
-            conversation.setDraft(event.target.value)
+            const nextValue = event.target.value
+            runSyncActivity(activityPort, () => {
+              conversation.setDraft(nextValue)
+            })
           }}
           className="w-full resize-none rounded-ui border border-border-strong bg-bg-canvas px-3 py-2 font-body text-base text-text-primary placeholder:text-text-muted hover:border-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60"
         />
@@ -427,7 +452,7 @@ export function TutorConversation({
             type="submit"
             variant="primary"
             data-testid="tutor-send"
-            disabled={inputDisabled || !conversation.canSubmit}
+            disabled={inputDisabled || !conversation.canSubmit || readOnly}
           >
             {t(busy ? 'tutoring.send.busy' : 'tutoring.send.idle')}
           </Button>

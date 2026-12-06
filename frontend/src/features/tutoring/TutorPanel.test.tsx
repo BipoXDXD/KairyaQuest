@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { createRef } from 'react'
 import type { Locale } from '../../shared/i18n/locale'
 import { translate } from '../../shared/i18n/catalog'
 import { en } from '../../shared/i18n/messages/en'
@@ -11,7 +12,7 @@ import { KairyaBubble, useKairya } from '../kairya'
 import { PANEL_OPEN_KEY } from './panelPreference'
 import { describeQuestionLength } from './questionLimit'
 import { TutorConversation } from './TutorConversation'
-import { TutorPanel } from './TutorPanel'
+import { TutorPanel, type TutorPanelHandle } from './TutorPanel'
 import type { ActionRead, MessageRead } from './types'
 import type { UseTutorConversationResult } from './useTutorConversation'
 
@@ -2393,5 +2394,32 @@ describe('TutorPanel: a expressao da Kairya durante o chat', () => {
     fireEvent.click(screen.getByTestId('tutor-sheet-open'))
     fireEvent.click(await screen.findByTestId('proposal-campaigns-link'))
     expect(screen.queryByTestId('tutor-sheet')).toBeNull()
+  })
+
+  it('ref.open() abre e foca o compositor no desktop e abre a folha no celular', async () => {
+    routeFetch({
+      [STATUS]: () => Response.json({ available: true }),
+      [HISTORY]: () => Response.json([]),
+    })
+    stubViewport('desktop')
+    const desktopRef = createRef<TutorPanelHandle>()
+    const desktopView = renderWithI18n(<TutorPanel ref={desktopRef} boardHref={BOARD_HREF} />)
+    fireEvent.click(screen.getByTestId('tutor-panel-toggle'))
+    expect(screen.queryByTestId('tutor-input')).toBeNull()
+    act(() => {
+      desktopRef.current?.open()
+    })
+    expect(await screen.findByTestId('tutor-input')).toBeVisible()
+    expect(screen.getByTestId('tutor-panel-toggle')).toHaveAttribute('aria-expanded', 'true')
+    desktopView.unmount()
+
+    stubViewport('mobile')
+    const mobileRef = createRef<TutorPanelHandle>()
+    renderWithI18n(<TutorPanel ref={mobileRef} boardHref={BOARD_HREF} />)
+    expect(screen.queryByTestId('tutor-sheet')).toBeNull()
+    act(() => {
+      mobileRef.current?.open()
+    })
+    expect(await screen.findByTestId('tutor-sheet')).toBeVisible()
   })
 })

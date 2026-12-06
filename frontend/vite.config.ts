@@ -1,9 +1,86 @@
 import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import type { Plugin } from 'vite'
+import {
+  createPrecacheManifest,
+  PUBLIC_BUILD_ASSETS,
+  renderWorkerManifest,
+} from './src/pwa/buildAssets.ts'
+
+/** Adapta bytes finais do Vite; a allowlist e sua validação ficam no código testado. */
+function pwaBuildManifest(): Plugin {
+  return {
+    name: 'kairyaquest-precache-manifest',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const files = Object.values(bundle)
+          .filter(
+            (file) =>
+              file.fileName !== 'sw.js' &&
+              (file.type === 'chunk' ||
+                file.fileName === 'index.html' ||
+                file.fileName.endsWith('.css')),
+          )
+          .map((file) => ({
+            path: `/${file.fileName}`,
+            revision: createHash('sha256')
+              .update(file.type === 'chunk' ? file.code : file.source)
+              .digest('hex'),
+            mime:
+              file.type === 'chunk'
+                ? 'text/javascript'
+                : file.fileName === 'index.html'
+                  ? 'text/html'
+                  : 'text/css',
+            public: true,
+          }))
+        for (const file of PUBLIC_BUILD_ASSETS) {
+          const source = readFileSync(new URL(`./public${file.path}`, import.meta.url))
+          files.push({
+            ...file,
+            revision: createHash('sha256').update(source).digest('hex'),
+            public: true,
+          })
+        }
+        const validated = createPrecacheManifest(files, 'pending')
+        const manifest = {
+          ...validated,
+          buildId: createHash('sha256').update(JSON.stringify(validated.assets)).digest('hex'),
+        }
+        this.emitFile({
+          type: 'asset',
+          fileName: 'precache-manifest.json',
+          source: JSON.stringify(manifest),
+        })
+        const worker = bundle['sw.js']
+        if (worker) {
+          if (worker.type !== 'chunk') throw new Error('O worker deve ser um chunk JavaScript.')
+          worker.code = renderWorkerManifest(worker.code, manifest)
+        }
+      },
+    },
+  }
+}
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), pwaBuildManifest()],
+  build: {
+    rolldownOptions: {
+      input: {
+        app: new URL('./index.html', import.meta.url).pathname,
+        sw: new URL('./src/pwa/sw-entry.ts', import.meta.url).pathname,
+      },
+      output: {
+        entryFileNames: (chunk) => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js'),
+      },
+    },
+  },
   // O navegador nunca fala com a porta do backend. Ele pede `/api/...` para a
   // propria origem do Vite, e o proxy encaminha -- entao nao existe pedido
   // cross-origin e o backend nao precisa de CORSMiddleware. Autorizar origem

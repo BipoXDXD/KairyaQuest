@@ -54,20 +54,24 @@ def _missao(session: Session, instrucoes: str = "Ler o capitulo 3") -> int:
     return missao.id
 
 
-def _operacao(session: Session, mission_id: int, chave: str, kind: str) -> None:
+def _operacao(
+    session: Session, mission_id: int, chave: str, kind: str, *, legado: bool = False
+) -> None:
+    campos = "operation_id, mission_id, kind"
+    valores = ":o, :m, :k"
+    if not legado:
+        campos = "user_id, " + campos
+        valores = "1, " + valores
     session.execute(
-        text(
-            "INSERT INTO mission_operations (operation_id, mission_id, kind) "
-            "VALUES (:o, :m, :k)"
-        ),
+        text(f"INSERT INTO mission_operations ({campos}) VALUES ({valores})"),
         {"o": chave, "m": mission_id, "k": kind},
     )
 
 
 INSERIR = (
-    "INSERT INTO mission_reschedules (mission_id, operation_id, {extra}"
+    "INSERT INTO mission_reschedules (user_id, mission_id, operation_id, {extra}"
     "previous_deadline, new_deadline, reason, origin, rescheduled_at) "
-    "VALUES (:m, :o, {valor}:antes, :depois, 'falta_de_tempo', 'usuario', :em)"
+    "VALUES (1, :m, :o, {valor}:antes, :depois, 'falta_de_tempo', 'usuario', :em)"
 )
 INSERIR_SEM_TIPO = text(INSERIR.format(extra="", valor=""))
 INSERIR_COM_TIPO = text(INSERIR.format(extra="operation_kind, ", valor=":tipo, "))
@@ -147,12 +151,13 @@ def test_a_fk_composta_substituiu_a_simples_e_apaga_em_cascata(
     assert FK_ANTIGA not in fks
     elo = fks[FK_DO_ELO]
     assert elo["constrained_columns"] == [
+        "user_id",
         "operation_id",
         "mission_id",
         "operation_kind",
     ]
     assert elo["referred_table"] == "mission_operations"
-    assert elo["referred_columns"] == ["operation_id", "mission_id", "kind"]
+    assert elo["referred_columns"] == ["user_id", "operation_id", "mission_id", "kind"]
     assert elo["options"]["ondelete"] == "CASCADE"
 
 
@@ -177,7 +182,7 @@ def historico_legado_inconsistente(banco_migrado: Engine) -> Iterator[int]:
     command.downgrade(cfg, _anterior_a_0010())
     with Session(bind=banco_migrado) as sessao:
         mission_id = _missao(sessao)
-        _operacao(sessao, mission_id, "op-h-legado", "complete")
+        _operacao(sessao, mission_id, "op-h-legado", "complete", legado=True)
         sessao.execute(
             text(
                 "INSERT INTO mission_reschedules (mission_id, operation_id, "

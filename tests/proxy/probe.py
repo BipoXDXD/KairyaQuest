@@ -1,79 +1,189 @@
-"""Regressões HTTP executadas dentro da rede do Compose de teste."""
+"""Contrato HTTP do Nginx real; a autorização do backend tem sua matriz A/B."""
 
 import json
 import unittest
-from base64 import b64encode
-from http.client import HTTPConnection
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection, HTTPMessage
 
-API_PATH = "/api/missions"
-HEALTH_PATHS = ("/health", "/ready")
+COOKIE = "__Host-kairyaquest-session"
+ORIGIN = "https://study.example.org"
 
 
 def request(
-    method: str, path: str, credentials: bytes | None = None
-) -> tuple[int, str | None, bytes]:
-    headers = {}
-    if credentials is not None:
-        headers["Authorization"] = "Basic " + b64encode(credentials).decode("ascii")
-
+    method: str, path: str, headers: dict[str, str] | None = None, body: bytes = b""
+) -> tuple[int, HTTPMessage, bytes]:
     connection = HTTPConnection("proxy", 8080, timeout=5)
     try:
-        connection.request(method, path, headers=headers)
+        connection.request(method, path, headers=headers or {}, body=body)
         with connection.getresponse() as response:
-            return (
-                response.status,
-                response.getheader("WWW-Authenticate"),
-                response.read(),
-            )
+            return response.status, response.headers, response.read()
     finally:
         connection.close()
 
 
-class ProxyAuthTest(unittest.TestCase):
-    def test_api_exige_credencial(self) -> None:
-        for method in ("GET", "POST"):
-            with self.subTest(method=method):
-                status, challenge, _ = request(method, API_PATH)
+class PublicShellPrivateApiTest(unittest.TestCase):
+    def assert_no_store(self, headers: HTTPMessage) -> None:
+        self.assertEqual(headers.get_all("Cache-Control"), ["private, no-store"])
+        self.assertIsNone(headers.get("WWW-Authenticate"))
+        self.assertIsNone(headers.get("Access-Control-Allow-Origin"))
+        self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(headers.get("X-Frame-Options"), "DENY")
+        self.assertEqual(headers.get("Referrer-Policy"), "same-origin")
+        self.assertEqual(headers.get("X-Robots-Tag"), "noindex, nofollow")
+
+    def test_public_shell_is_identical_for_anonymous_and_two_accounts(self) -> None:
+        bodies = []
+        for cookie in (None, "account-a", "account-b"):
+            for path in ("/", "/headquarters", "/flashcards/synthetic-deck"):
+                with self.subTest(cookie=cookie, path=path):
+                    status, headers, body = request(
+                        "GET",
+                        path,
+                        {} if cookie is None else {"Cookie": f"{COOKIE}={cookie}"},
+                    )
+                    self.assertEqual(status, 200)
+                    self.assert_no_store(headers)
+                    self.assertTrue(
+                        headers.get("Content-Type", "").startswith("text/html")
+                    )
+                    bodies.append(body)
+        self.assertEqual(len(set(bodies)), 1)
+        self.assertIn(b"KairyaQuest synthetic public shell", bodies[0])
+        self.assertNotIn(b"account-a", bodies[0])
+        self.assertNotIn(b"account-b", bodies[0])
+
+    def test_public_installation_files_have_real_mime_types(self) -> None:
+        for path, content_type, marker in (
+            ("/sw.js", "application/javascript", b"synthetic-worker"),
+            (
+                "/manifest.webmanifest",
+                "application/manifest+json",
+                b"synthetic-manifest",
+            ),
+        ):
+            with self.subTest(path=path):
+                status, headers, body = request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertTrue(
+                    headers.get("Content-Type", "").startswith(content_type)
+                )
+                self.assertIn(marker, body)
+                self.assert_no_store(headers)
+
+    def test_anonymous_and_basic_requests_reach_cookie_authorization(self) -> None:
+        for headers in ({}, {"Authorization": "Basic c3ludGhldGljOnRlc3Q="}):
+            with self.subTest(headers=headers):
+                status, response_headers, body = request("GET", "/api/me", headers)
                 self.assertEqual(status, 401)
-                self.assertTrue((challenge or "").lower().startswith("basic "))
+                self.assert_no_store(response_headers)
+                self.assertEqual(json.loads(body), {"code": "authentication_required"})
 
-    def test_api_rejeita_senha_invalida(self) -> None:
-        status, challenge, _ = request("GET", API_PATH, b"proxy-probe:senha-incorreta")
-        self.assertEqual(status, 401)
-        self.assertTrue((challenge or "").lower().startswith("basic "))
-
-    def test_api_aceita_credencial_sem_repassar_authorization(self) -> None:
-        for method in ("GET", "POST"):
-            with self.subTest(method=method):
-                status, _, body = request(
-                    method, API_PATH, b"proxy-probe:SomenteTesteDoProxy"
+    def test_same_url_returns_the_cookie_account_without_cacheable_response(
+        self,
+    ) -> None:
+        for account in ("account-a", "account-b", "account-a"):
+            with self.subTest(account=account):
+                status, headers, body = request(
+                    "GET", "/api/me", {"Cookie": f"{COOKIE}={account}"}
                 )
                 self.assertEqual(status, 200)
-                self.assertEqual(
-                    json.loads(body),
-                    {
-                        "path": API_PATH,
-                        "method": method,
-                        "authorization_present": False,
-                    },
-                )
+                self.assert_no_store(headers)
+                self.assertEqual(json.loads(body), {"account": account})
 
-    def test_health_e_ready_permitem_get_sem_credencial(self) -> None:
-        for path in HEALTH_PATHS:
+    def test_other_account_resource_retains_backend_404(self) -> None:
+        status, headers, body = request(
+            "GET", "/api/only-a", {"Cookie": f"{COOKIE}=account-b"}
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(json.loads(body), {"code": "not_found"})
+        self.assert_no_store(headers)
+
+    def test_private_errors_have_no_store_even_when_upstream_offers_public_cache(
+        self,
+    ) -> None:
+        for expected in (400, 403, 409, 415, 422, 429, 500, 503):
+            with self.subTest(status=expected):
+                status, headers, body = request(
+                    "GET", f"/api/status/{expected}", {"Cookie": f"{COOKIE}=account-a"}
+                )
+                self.assertEqual(status, expected)
+                self.assertEqual(json.loads(body), {"status": expected})
+                self.assert_no_store(headers)
+
+    def test_cookie_csrf_session_origin_and_multiple_set_cookie_survive_proxy(
+        self,
+    ) -> None:
+        status, headers, body = request(
+            "POST",
+            "/api/probe",
+            {
+                "Cookie": f"{COOKIE}=account-a",
+                "X-CSRF-Token": "synthetic-csrf",
+                "X-Session-ID": "synthetic-session",
+                "Origin": ORIGIN,
+                "Content-Type": "application/json",
+                "Authorization": "Bearer discarded",
+            },
+            b'{"synthetic":"body"}',
+        )
+        self.assertEqual(status, 200)
+        self.assert_no_store(headers)
+        self.assertEqual(
+            headers.get_all("Set-Cookie"),
+            [
+                "synthetic-one=a; Secure; HttpOnly; SameSite=Lax; Path=/",
+                "synthetic-two=b; Secure; HttpOnly; SameSite=Lax; Path=/",
+            ],
+        )
+        self.assertEqual(
+            json.loads(body),
+            {
+                "authorization_present": False,
+                "cookie_matches": True,
+                "csrf_matches": True,
+                "session_matches": True,
+                "origin_matches": True,
+                "json_body_matches": True,
+            },
+        )
+
+    def test_external_preflight_does_not_receive_cors_permission(self) -> None:
+        status, headers, body = request(
+            "OPTIONS",
+            "/api/me",
+            {
+                "Origin": "https://attacker.invalid",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,x-csrf-token",
+            },
+        )
+        self.assertEqual(status, 405)
+        self.assertEqual(json.loads(body), {"code": "method_not_allowed"})
+        self.assert_no_store(headers)
+        self.assertIsNone(headers.get("Access-Control-Allow-Headers"))
+        self.assertIsNone(headers.get("Access-Control-Allow-Credentials"))
+
+    def test_health_and_ready_are_public_get_only(self) -> None:
+        for path in ("/health", "/ready"):
             with self.subTest(path=path):
-                status, challenge, body = request("GET", path)
+                status, headers, body = request("GET", path)
                 self.assertEqual(status, 200)
-                self.assertIsNone(challenge)
-                self.assertEqual(
-                    json.loads(body),
-                    {"path": path, "method": "GET", "authorization_present": False},
-                )
-
-    def test_health_e_ready_rejeitam_post(self) -> None:
-        for path in HEALTH_PATHS:
-            with self.subTest(path=path):
-                status, _, _ = request("POST", path)
+                self.assertEqual(json.loads(body), {"status": "ok"})
+                self.assert_no_store(headers)
+                status, headers, _ = request("POST", path)
                 self.assertEqual(status, 403)
+                self.assert_no_store(headers)
+
+    def test_z_health_rate_limit_still_refuses_excess_without_cache(self) -> None:
+        # Último cenário: a janela de saúde é compartilhada por IP e não deve
+        # interferir nos GETs funcionais acima. Nenhum sleep ou quota exata.
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            responses = list(pool.map(lambda _: request("GET", "/health"), range(32)))
+        statuses = {status for status, _, _ in responses}
+        self.assertIn(503, statuses)
+        self.assertLessEqual(statuses, {200, 503})
+        for _, headers, _ in responses:
+            self.assert_no_store(headers)
 
 
 if __name__ == "__main__":

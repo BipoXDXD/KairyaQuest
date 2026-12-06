@@ -53,17 +53,18 @@ def _missao(session: Session) -> int:
 def _operacao(session: Session, mission_id: int, chave: str, kind: str) -> None:
     session.execute(
         text(
-            "INSERT INTO mission_operations (operation_id, mission_id, kind) "
-            "VALUES (:o, :m, :k)"
+            "INSERT INTO mission_operations (user_id, operation_id, mission_id, kind) "
+            "VALUES (1, :o, :m, :k)"
         ),
         {"o": chave, "m": mission_id, "k": kind},
     )
 
 
 INSERIR_REAGENDAMENTO = text(
-    "INSERT INTO mission_reschedules (mission_id, operation_id, previous_deadline, "
+    "INSERT INTO mission_reschedules "
+    "(user_id, mission_id, operation_id, previous_deadline, "
     "new_deadline, reason, origin, rescheduled_at) "
-    "VALUES (:m, :o, :antes, :depois, :motivo, :origem, :em)"
+    "VALUES (1, :m, :o, :antes, :depois, :motivo, :origem, :em)"
 )
 
 
@@ -112,9 +113,10 @@ def test_o_historico_sai_em_ordem_de_gravacao(session: Session) -> None:
         _operacao(session, mission_id, f"op-o{i}", "reschedule")
         session.execute(
             text(
-                "INSERT INTO mission_reschedules (id, mission_id, operation_id, "
+                "INSERT INTO mission_reschedules "
+                "(id, user_id, mission_id, operation_id, "
                 "previous_deadline, new_deadline, reason, origin, rescheduled_at) "
-                "VALUES (:id, :m, :o, :antes, :depois, 'falta_de_tempo', "
+                "VALUES (:id, 1, :m, :o, :antes, :depois, 'falta_de_tempo', "
                 "'usuario', :em)"
             ),
             {
@@ -225,8 +227,9 @@ def test_a_acao_de_reagendar_e_aceita_e_outra_nao(session: Session) -> None:
         {"p": pergunta},
     ).scalar_one()
     inserir = text(
-        "INSERT INTO tutor_actions (message_id, kind, payload, state, created_at) "
-        "VALUES (:r, :k, '{}'::jsonb, 'proposta', now())"
+        "INSERT INTO tutor_actions "
+        "(user_id, message_id, kind, payload, state, created_at) "
+        "VALUES (1, :r, :k, '{}'::jsonb, 'proposta', now())"
     )
     session.execute(inserir, {"r": resposta, "k": "reschedule_mission"})
     with pytest.raises(IntegrityError) as erro, session.begin_nested():
@@ -290,8 +293,8 @@ def acao_de_reagendar_commitada(banco_migrado: Engine) -> Iterator[int]:
         ).scalar_one()
         sessao.execute(
             text(
-                "INSERT INTO tutor_actions (message_id, kind, payload, state, "
-                "created_at) VALUES (:r, 'reschedule_mission', '{}'::jsonb, "
+                "INSERT INTO tutor_actions (user_id, message_id, kind, payload, state, "
+                "created_at) VALUES (1, :r, 'reschedule_mission', '{}'::jsonb, "
                 "'proposta', now())"
             ),
             {"r": resposta},

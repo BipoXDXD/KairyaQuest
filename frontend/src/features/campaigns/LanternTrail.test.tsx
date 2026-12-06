@@ -1,6 +1,9 @@
 import { createRef } from 'react'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setSessionContext } from '../../shared/api/sessionContext'
+import { openLocalDatabase } from '../../shared/storage/localDatabase'
 import { fakeAudio, memoryStorage, type FakeAudio } from '../../test/audioDoubles'
 import { requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { flushPendingEffects } from '../../test/flushEffects'
@@ -891,5 +894,23 @@ describe('LanternTrail -- a lanterna de hoje acende', () => {
     await waitFor(() => {
       expect(localStorage.getItem(LANTERN_REVEAL_KEY)).toBe(HOJE)
     })
+  })
+
+  it('monta WeekPlanEntry automaticamente quando initialResourceKey e fornecido na trilha carregada', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const scope = {
+      accountId: 'acc-1',
+      sessionId: 'sess-1',
+      epoch: 1,
+      offlineUntil: '2035-01-01T00:00:00Z',
+    }
+    const db = await openLocalDatabase()
+    await db.activateSession(scope)
+    setSessionContext({ scope, csrfToken: 'csrf-trail' })
+    servir(plano())
+    renderWithI18n(<LanternTrail scope={scope} initialResourceKey="acc-1:weekly-plan:2026-09-21" />)
+    expect(await screen.findByTestId('week-plan-form')).toBeVisible()
+    db.close()
   })
 })

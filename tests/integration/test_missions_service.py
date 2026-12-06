@@ -362,7 +362,12 @@ def test_chave_usada_em_outro_tipo_de_operacao_e_recusada(session: Session) -> N
     """
     mission_id = _criar(session)
     session.add(
-        MissionOperation(operation_id="op-abc", mission_id=mission_id, kind="start")
+        MissionOperation(
+            user_id=ESTUDANTE,
+            operation_id="op-abc",
+            mission_id=mission_id,
+            kind="start",
+        )
     )
     session.flush()
 

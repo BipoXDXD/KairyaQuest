@@ -1,8 +1,17 @@
 """Configuracao da aplicacao, lida do ambiente."""
 
+from ipaddress import ip_address
 from typing import Annotated, Literal, cast
 
-from pydantic import BeforeValidator, Field, SecretStr
+from pydantic import (
+    BeforeValidator,
+    EmailStr,
+    Field,
+    HttpUrl,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -44,7 +53,120 @@ class ConfiguracaoDeLog(BaseSettings):
     log_level: NivelDeLog = "INFO"
 
 
-class Settings(ConfiguracaoDeLog):
+def _recusar_booleano(valor: object) -> object:
+    if isinstance(valor, bool):
+        raise ValueError("valor booleano nao permitido para limite numerico")
+    return valor
+
+
+InteiroNaoNegativo = Annotated[int, BeforeValidator(_recusar_booleano), Field(ge=0)]
+InteiroPositivo = Annotated[int, BeforeValidator(_recusar_booleano), Field(ge=1)]
+
+
+class ConfiguracaoDeIA(ConfiguracaoDeLog):
+    """Politica da guarda compartilhada de IA; globais/tokens em 0 mantem fechado."""
+
+    ai_user_daily_requests: InteiroNaoNegativo = 60
+    ai_global_daily_requests: InteiroNaoNegativo = 0
+    ai_user_daily_tokens: InteiroNaoNegativo = 0
+    ai_global_daily_tokens: InteiroNaoNegativo = 0
+    ai_global_requests_per_minute: InteiroNaoNegativo = 0
+    ai_global_tokens_per_minute: InteiroNaoNegativo = 0
+    ai_user_concurrency: InteiroNaoNegativo = 1
+    ai_global_concurrency: InteiroNaoNegativo = 0
+    ai_reserved_ttl_seconds: InteiroNaoNegativo = 120
+
+
+class ConfiguracaoDeEmail(ConfiguracaoDeLog):
+    """Entrega opt-in; ler os defaults não exige banco nem inicia consumidor."""
+
+    email_enabled: bool = False
+    email_api_key: SecretStr | None = None
+    email_from: EmailStr | None = None
+    email_public_base_url: HttpUrl | None = None
+    email_daily_limit: InteiroNaoNegativo = 0
+    email_monthly_limit: InteiroNaoNegativo = 0
+    email_max_attempts: Annotated[
+        int, BeforeValidator(_recusar_booleano), Field(ge=1, le=3)
+    ] = 3
+    email_timeout_seconds: float = Field(default=10, gt=0, le=10)
+    email_lease_seconds: Annotated[
+        int, BeforeValidator(_recusar_booleano), Field(ge=60)
+    ] = 60
+
+    @field_validator("email_api_key")
+    @classmethod
+    def _chave_nao_branca(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().strip():
+            raise ValueError("chave de e-mail vazia")
+        return value
+
+    @field_validator("email_public_base_url")
+    @classmethod
+    def _origem_publica_https(cls, value: HttpUrl | None) -> HttpUrl | None:
+        if value is not None and (
+            value.scheme != "https"
+            or value.username is not None
+            or value.password is not None
+            or value.query is not None
+            or value.fragment is not None
+            or value.path not in (None, "/")
+        ):
+            raise ValueError("origem pública deve ser HTTPS sem credenciais ou caminho")
+        return value
+
+
+class ConfiguracaoDeAuth(ConfiguracaoDeEmail):
+    """Política de contas; ausências mantêm a autenticação indisponível."""
+
+    auth_public_origin: HttpUrl | None = None
+    auth_csrf_secret: SecretStr | None = None
+    auth_abuse_secret: SecretStr | None = None
+    auth_trusted_proxy_ips: tuple[str, ...] = ()
+    auth_session_idle_seconds: InteiroPositivo = 604800
+    auth_session_absolute_seconds: InteiroPositivo = 2592000
+    auth_offline_seconds: InteiroPositivo = 86400
+    auth_pre_session_seconds: InteiroPositivo = 1800
+    auth_login_email_per_minute: InteiroPositivo = 5
+    auth_login_origin_per_minute: InteiroPositivo = 30
+    auth_request_email_per_hour: InteiroPositivo = 3
+    auth_request_origin_per_hour: InteiroPositivo = 20
+
+    @field_validator("auth_csrf_secret", "auth_abuse_secret")
+    @classmethod
+    def _auth_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value().strip().encode()) < 32:
+            raise ValueError("segredo deve conter ao menos 32 bytes")
+        return value
+
+    @field_validator("auth_public_origin")
+    @classmethod
+    def _auth_origin(cls, value: HttpUrl | None) -> HttpUrl | None:
+        return cls._origem_publica_https(value)
+
+    @field_validator("auth_trusted_proxy_ips")
+    @classmethod
+    def _auth_proxies(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(str(ip_address(value)) for value in values)
+
+    @model_validator(mode="after")
+    def _auth_lifetimes(self) -> ConfiguracaoDeAuth:
+        if not (
+            self.auth_offline_seconds
+            <= self.auth_session_idle_seconds
+            <= self.auth_session_absolute_seconds
+        ):
+            raise ValueError("prazos de autenticacao incoerentes")
+        if (
+            self.auth_csrf_secret is not None
+            and self.auth_abuse_secret is not None
+            and self.auth_csrf_secret == self.auth_abuse_secret
+        ):
+            raise ValueError("segredos de finalidades distintas devem ser diferentes")
+        return self
+
+
+class Settings(ConfiguracaoDeAuth, ConfiguracaoDeIA):
     """Configuracao da aplicacao.
 
     A URL do banco e obrigatoria quando a aplicacao resolve a engine.

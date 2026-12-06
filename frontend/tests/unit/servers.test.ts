@@ -46,7 +46,7 @@ describe('enderecos', () => {
   it('com zero, sao as portas de sempre', () => {
     expect(enderecos(0)).toEqual({
       api: 'http://127.0.0.1:8100',
-      web: 'http://127.0.0.1:5273',
+      web: 'https://127.0.0.1:5273',
       falso: 'http://127.0.0.1:8150',
       galeria: 'http://127.0.0.1:5373',
     })
@@ -55,7 +55,7 @@ describe('enderecos', () => {
   it('desloca as quatro portas juntas', () => {
     expect(enderecos(7)).toEqual({
       api: 'http://127.0.0.1:8107',
-      web: 'http://127.0.0.1:5280',
+      web: 'https://127.0.0.1:5280',
       falso: 'http://127.0.0.1:8157',
       galeria: 'http://127.0.0.1:5380',
     })
@@ -85,7 +85,7 @@ describe('as constantes do modulo seguem KAIRYAQUEST_E2E_PORT_OFFSET', () => {
       servidores.GALERIA_URL,
     ]).toEqual([
       'http://127.0.0.1:8100',
-      'http://127.0.0.1:5273',
+      'https://127.0.0.1:5273',
       'http://127.0.0.1:8150',
       'http://127.0.0.1:5373',
     ])
@@ -101,7 +101,7 @@ describe('as constantes do modulo seguem KAIRYAQUEST_E2E_PORT_OFFSET', () => {
       servidores.GALERIA_URL,
     ]).toEqual([
       'http://127.0.0.1:8107',
-      'http://127.0.0.1:5280',
+      'https://127.0.0.1:5280',
       'http://127.0.0.1:8157',
       'http://127.0.0.1:5380',
     ])
@@ -127,16 +127,28 @@ describe('playwright.config.ts deriva TODAS as portas de servers.ts', () => {
     expect(servidores.map((s) => s?.url)).toEqual([
       'http://127.0.0.1:8157/_control/requests',
       'http://127.0.0.1:8107/ready',
-      'http://127.0.0.1:5280',
+      'https://127.0.0.1:5280',
       'http://127.0.0.1:5380/ui-gallery.html',
     ])
-    expect(config.use?.baseURL).toBe('http://127.0.0.1:5280')
+    expect(config.use?.baseURL).toBe('https://127.0.0.1:5280')
+    expect(config.use?.ignoreHTTPSErrors).toBe(false)
+    expect(config.use?.serviceWorkers).toBe('allow')
     expect(servidores[1]?.env).toEqual({
       KAIRYAQUEST_E2E_GROQ_URL: 'http://127.0.0.1:8157',
+      KAIRYAQUEST_AUTH_PUBLIC_ORIGIN: 'https://127.0.0.1:5280',
+      KAIRYAQUEST_AUTH_CSRF_SECRET: expect.any(String),
+      KAIRYAQUEST_AUTH_ABUSE_SECRET: expect.any(String),
+      KAIRYAQUEST_E2E_FAKE_EMAIL: '1',
       PYTHONPATH: 'tests',
     })
-    expect(servidores[1]?.command).toContain('uvicorn integration.e2e_app:app')
-    expect(servidores[2]?.env).toEqual({ API_PROXY_TARGET: 'http://127.0.0.1:8107' })
+    expect(servidores[1]?.command).toContain('uvicorn integration.e2e_app:app --no-proxy-headers')
+    expect(servidores[2]?.command).toMatch(/^node tests\/e2e\/https-preview\.mjs --port 5280$/)
+    expect(servidores[2]?.ignoreHTTPSErrors).toBe(true)
+    expect(servidores[2]?.env).toEqual({
+      API_PROXY_TARGET: 'http://127.0.0.1:8107',
+      KAIRYAQUEST_E2E_TLS_CERT: expect.stringContaining('e2e-cert.pem'),
+      KAIRYAQUEST_E2E_TLS_KEY: expect.stringContaining('e2e-key.pem'),
+    })
     expect(servidores[3]?.command).toMatch(
       /^npx vite --host 127\.0\.0\.1 --port 5380 --strictPort$/,
     )
@@ -153,6 +165,9 @@ describe('playwright.config.ts deriva TODAS as portas de servers.ts', () => {
     expect(projetos.map((p) => [p.name, p.testMatch, p.testIgnore, p.use?.baseURL])).toEqual([
       ['chromium', undefined, 'ui-states.spec.ts', undefined],
       ['ui-states', 'ui-states.spec.ts', undefined, 'http://127.0.0.1:5380'],
+    ])
+    expect(projetos[0]?.use?.launchOptions?.args).toEqual([
+      expect.stringMatching(/^--ignore-certificate-errors-spki-list=[A-Za-z0-9+/=]{43,44}$/),
     ])
   })
 })

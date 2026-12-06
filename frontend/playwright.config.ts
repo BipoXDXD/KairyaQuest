@@ -1,5 +1,11 @@
 import { defineConfig, devices } from '@playwright/test'
 import { API_URL, FALSO_URL, GALERIA_URL, REPO_ROOT, WEB_URL } from './tests/e2e/servers'
+import { ensureE2ETls } from './tests/e2e/tls'
+
+const tls = ensureE2ETls()
+
+const SYNTHETIC_AUTH_CSRF_SECRET = 'e2e-synthetic-csrf-secret-only-32chars-01'
+const SYNTHETIC_AUTH_ABUSE_SECRET = 'e2e-synthetic-abuse-secret-only-32chars-02'
 
 /**
  * As portas saem de `servers.ts`, a fonte unica -- nenhuma e escrita aqui.
@@ -31,6 +37,10 @@ export default defineConfig({
 
   use: {
     baseURL: WEB_URL,
+    // Nao usar ignoreHTTPSErrors no contexto do navegador: cookies __Host- e
+    // Service Worker real exigem certificado confiavel via SPKI allowlist.
+    ignoreHTTPSErrors: false,
+    serviceWorkers: 'allow',
     // Rastro apenas do que falhou -- em `test-results/`, que o .gitignore da
     // raiz ja ignora.
     trace: 'retain-on-failure',
@@ -61,7 +71,12 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: {
+        ...devices['Desktop Chrome'],
+        launchOptions: {
+          args: [`--ignore-certificate-errors-spki-list=${tls.spkiSha256}`],
+        },
+      },
       // Os estados da galeria tem servidor e projeto proprios (abaixo).
       testIgnore: 'ui-states.spec.ts',
     },
@@ -97,7 +112,7 @@ export default defineConfig({
     {
       // O script aponta KAIRYAQUEST_DATABASE_URL para o banco de TESTE antes
       // de trocar de processo para o uvicorn. Ver scripts/e2e-env.sh.
-      command: `./scripts/e2e-env.sh uv run uvicorn integration.e2e_app:app --host 127.0.0.1 --port ${porta(API_URL)}`,
+      command: `./scripts/e2e-env.sh uv run uvicorn integration.e2e_app:app --no-proxy-headers --host 127.0.0.1 --port ${porta(API_URL)}`,
       cwd: REPO_ROOT,
       // `/ready` e nao `/health`: o `/health` responde 200 sem tocar no banco,
       // entao ele aprovaria uma API que nao consegue consultar nada. O
@@ -114,15 +129,19 @@ export default defineConfig({
         // `scripts/e2e-env.sh` RECUSA subir com qualquer endereco fora do
         // loopback e impoe a chave ficticia -- a do .env nunca chega aqui.
         KAIRYAQUEST_E2E_GROQ_URL: FALSO_URL,
+        KAIRYAQUEST_AUTH_PUBLIC_ORIGIN: WEB_URL,
+        KAIRYAQUEST_AUTH_CSRF_SECRET: SYNTHETIC_AUTH_CSRF_SECRET,
+        KAIRYAQUEST_AUTH_ABUSE_SECRET: SYNTHETIC_AUTH_ABUSE_SECRET,
+        KAIRYAQUEST_E2E_FAKE_EMAIL: '1',
         PYTHONPATH: 'tests',
       },
     },
     {
-      // `vite preview` e nao `vite dev`: o que o cenario visita e o BUILD de
-      // producao, o mesmo artefato que iria para o ar. O `make check-e2e`
-      // roda o build antes, e e dele que o preview serve.
-      command: `npx vite preview --host 127.0.0.1 --port ${porta(WEB_URL)} --strictPort`,
+      // `vite preview` sobre HTTPS sintetico (certificado efemero de E2E),
+      // servindo o build de producao sem relaxar configuracoes de producao.
+      command: `node tests/e2e/https-preview.mjs --port ${porta(WEB_URL)}`,
       url: WEB_URL,
+      ignoreHTTPSErrors: true,
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: 'pipe',
@@ -133,6 +152,8 @@ export default defineConfig({
         // falhar: o cenario passaria contra o servidor errado. O `.env` nao
         // serve para isto: o Vite nao injeta o `.env` em `process.env`.
         API_PROXY_TARGET: API_URL,
+        KAIRYAQUEST_E2E_TLS_CERT: tls.certPath,
+        KAIRYAQUEST_E2E_TLS_KEY: tls.keyPath,
       },
     },
     {

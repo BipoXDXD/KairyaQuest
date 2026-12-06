@@ -1,5 +1,6 @@
 import { failedActionText } from './actionFailure'
 import type { DecisionState } from './useDecideAction'
+import { useActivity } from '../../shared/activity/useActivity'
 import { FailureMessage } from '../../shared/i18n/FailureMessage'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
@@ -55,13 +56,15 @@ export function DecisionControls({
   onRefresh: () => void
 }) {
   const t = useT()
+  const { snapshot } = useActivity()
   const failure = decision.status === 'failed' ? decision.failure : null
   const busy = decision.status === 'confirming' || decision.status === 'rejecting'
+  const blocked = busy || snapshot.frozen
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {failure?.action === 'refresh' ? (
-        <Button data-testid="proposal-refresh" onClick={onRefresh}>
+        <Button data-testid="proposal-refresh" disabled={snapshot.frozen} onClick={onRefresh}>
           {t('tutoring.decision.refresh')}
         </Button>
       ) : (
@@ -69,12 +72,12 @@ export function DecisionControls({
           <Button
             variant="primary"
             data-testid="proposal-confirm"
-            disabled={busy}
+            disabled={blocked}
             onClick={onConfirm}
           >
             {t(confirmLabel(decision))} <span className="sr-only">{target}</span>
           </Button>
-          <Button data-testid="proposal-reject" disabled={busy} onClick={onReject}>
+          <Button data-testid="proposal-reject" disabled={blocked} onClick={onReject}>
             {t(rejectLabel(decision))} <span className="sr-only">{target}</span>
           </Button>
         </>

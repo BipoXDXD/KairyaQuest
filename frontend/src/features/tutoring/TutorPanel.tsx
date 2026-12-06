@@ -1,4 +1,13 @@
-import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type Ref,
+} from 'react'
 import { announceAnswer } from './answerOutcome'
 import { readPanelOpen, writePanelOpen } from './panelPreference'
 import { ProposalCard } from './ProposalCard'
@@ -7,13 +16,21 @@ import { useActionKeys } from './useActionKeys'
 import { useIsDesktop } from './useIsDesktop'
 import { useTutorConversation, type SendState } from './useTutorConversation'
 import { useTutorStatus } from './useTutorStatus'
+import { ActivityProvider, useActivity } from '../../shared/activity/useActivity'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useAudio } from '../../shared/audio/useAudio'
 import { useT } from '../../shared/i18n/useT'
+import { registerLocalWriteFlusher } from '../../shared/storage/localSessionBridge'
+import type { SessionScope } from '../../shared/types/account'
+import type { ActivityPort } from '../../shared/types/activity'
 import { Button } from '../../shared/ui'
 import { KairyaFace, useKairya } from '../kairya'
 import type { ActionRead } from './types'
 import { useTutorPresence } from './useTutorPresence'
+
+export interface TutorPanelHandle {
+  open: () => void
+}
 
 /**
  * O que a regiao viva anuncia: o INICIO e o FIM da resposta, e nao cada
@@ -84,6 +101,9 @@ function focusables(root: HTMLElement): HTMLElement[] {
  * la.
  */
 export function TutorPanel({
+  ref,
+  scope,
+  activity,
   onMissionCreated,
   onActionConfirmed,
   boardHref,
@@ -92,6 +112,11 @@ export function TutorPanel({
   onGoToCampaigns,
   hidden = false,
 }: {
+  ref?: Ref<TutorPanelHandle>
+  /** Escopo da sessão autenticada para persistência de rascunhos/operações. */
+  scope?: SessionScope
+  /** Porta neutra de atividade (P5) para sincronizar edição/envio/decisão e congelamento. */
+  activity?: ActivityPort
   /** Uma proposta foi confirmada: a pagina recarrega o quadro. */
   onMissionCreated?: () => void
   /** Uma proposta foi confirmada, com o `kind` para sincronizar HQ e Campanhas. */
@@ -108,9 +133,17 @@ export function TutorPanel({
   hidden?: boolean
 }) {
   const t = useT()
+  const { port: activityPort } = useActivity(activity)
   const isDesktop = useIsDesktop()
   const { state: status, reload: reloadStatus } = useTutorStatus()
-  const conversation = useTutorConversation()
+  const conversation = useTutorConversation(scope)
+  useEffect(() => {
+    if (scope === undefined) return
+    return registerLocalWriteFlusher(scope, {
+      flush: conversation.flushDraftWrites,
+      hasPendingWrites: conversation.hasPendingDraftWrites,
+    })
+  }, [scope, conversation.flushDraftWrites, conversation.hasPendingDraftWrites])
   // As chaves de confirmacao, tambem aqui em cima: a recarga da conversa
   // remonta os cartoes, e a chave de um resultado desconhecido tem de voltar
   // no reenvio (pendencia 35).
@@ -236,11 +269,23 @@ export function TutorPanel({
 
   // A folha cobre a bolha: a fala sem legenda visivel e proibida (D15), entao
   // abrir corta a voz; so o clique que abre, nunca o desktop.
-  const openSheet = () => {
+  const openSheet = useCallback(() => {
     stopVoice()
     playSfx('panel_open')
     setSheetOpen(true)
-  }
+  }, [playSfx, stopVoice])
+
+  const openComposer = useCallback(() => {
+    if (isDesktop) {
+      setDesktopOpen(true)
+      writePanelOpen(true)
+      queueMicrotask(() => input.current?.focus())
+      return
+    }
+    openSheet()
+  }, [isDesktop, openSheet])
+
+  useImperativeHandle(ref, () => ({ open: openComposer }), [openComposer])
 
   const onSheetKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
@@ -269,41 +314,43 @@ export function TutorPanel({
   const toggleLabel = t(desktopOpen ? 'tutoring.panel.collapse' : 'tutoring.panel.expand')
 
   const body = (
-    <TutorConversation
-      conversation={conversation}
-      status={status}
-      onReloadStatus={reloadStatus}
-      renderAction={(action) => (
-        <ProposalCard
-          action={action}
-          keys={keys}
-          onChanged={conversation.updateAction}
-          onMissionCreated={() => handleConfirmed(action.kind)}
-          onRefresh={conversation.reloadHistory}
-          boardHref={boardHref}
-          // No celular a folha cobre a tela: seguir o link fecha a folha
-          // antes ou junto com a navegacao.
-          onGoToBoard={
-            onGoToBoard === undefined && isDesktop
-              ? undefined
-              : () => {
-                  onGoToBoard?.()
-                  if (!isDesktop) closeSheet()
-                }
-          }
-          campaignsHref={campaignsHref}
-          onGoToCampaigns={
-            onGoToCampaigns === undefined && isDesktop
-              ? undefined
-              : () => {
-                  onGoToCampaigns?.()
-                  if (!isDesktop) closeSheet()
-                }
-          }
-        />
-      )}
-      inputRef={input}
-    />
+    <ActivityProvider value={activityPort}>
+      <TutorConversation
+        conversation={conversation}
+        status={status}
+        onReloadStatus={reloadStatus}
+        renderAction={(action) => (
+          <ProposalCard
+            action={action}
+            keys={keys}
+            onChanged={conversation.updateAction}
+            onMissionCreated={() => handleConfirmed(action.kind)}
+            onRefresh={conversation.reloadHistory}
+            boardHref={boardHref}
+            // No celular a folha cobre a tela: seguir o link fecha a folha
+            // antes ou junto com a navegacao.
+            onGoToBoard={
+              onGoToBoard === undefined && isDesktop
+                ? undefined
+                : () => {
+                    onGoToBoard?.()
+                    if (!isDesktop) closeSheet()
+                  }
+            }
+            campaignsHref={campaignsHref}
+            onGoToCampaigns={
+              onGoToCampaigns === undefined && isDesktop
+                ? undefined
+                : () => {
+                    onGoToCampaigns?.()
+                    if (!isDesktop) closeSheet()
+                  }
+            }
+          />
+        )}
+        inputRef={input}
+      />
+    </ActivityProvider>
   )
 
   return (

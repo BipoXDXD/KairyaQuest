@@ -1,4 +1,12 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  getSessionContext,
+  assertSessionContext,
+  type SessionContext,
+} from '../../shared/api/sessionContext'
+import { LocalStorageError, type LocalStorageErrorCode } from '../../shared/storage/types'
+import type { SessionScope } from '../../shared/types/account'
+import { MissionDraftSession } from './missionDrafts'
 import { sameDraft } from './rescheduleDraft'
 import type { EvidenceDraft, OpenReschedule, RescheduleDraft } from './types'
 
@@ -8,6 +16,37 @@ import type { EvidenceDraft, OpenReschedule, RescheduleDraft } from './types'
  * mutasse contaminaria o rascunho "vazio" de todas as outras.
  */
 const EMPTY_DRAFT: Readonly<EvidenceDraft> = Object.freeze({ text: '', link: '' })
+
+class RegistryMemory {
+  readonly context: SessionContext
+  readonly session: MissionDraftSession | undefined
+  constructor(context: SessionContext, session: MissionDraftSession | undefined) {
+    this.context = context
+    this.session = session
+  }
+  readonly operationIds = { current: new Map<number, string>() }
+  readonly actionKeys = { current: new Map<string, string>() }
+  readonly drafts = { current: new Map<number, EvidenceDraft>() }
+  readonly sentReschedules = { current: new Map<number, RescheduleDraft>() }
+  readonly openReschedules = { current: new Map<number, OpenReschedule>() }
+  readonly retryPending = { current: new Set<number>() }
+  readonly completedPending = { current: new Set<number>() }
+  readonly inFlight = { current: 0 }
+  readonly reloadPending = { current: false }
+  waiting = false
+  startFlight(): void {
+    this.inFlight.current += 1
+  }
+  settleFlight(): void {
+    this.inFlight.current -= 1
+  }
+  setReloadPending(value: boolean): void {
+    this.reloadPending.current = value
+  }
+  setWaiting(value: boolean): void {
+    this.waiting = value
+  }
+}
 
 /**
  * As operacoes de escrita da missao que, alem do Concluir, tem chave no
@@ -25,6 +64,11 @@ export type MissionAction = 'start' | 'reschedule'
  * lugar so.
  */
 export interface CompletionRegistry {
+  readonly scope: SessionScope | undefined
+  readonly context: SessionContext
+  readonly persistence: MissionDraftSession | undefined
+  notifyDrafts: () => void
+  isCurrent: () => boolean
   /**
    * A chave (`operation_id`) da missao: a que ja existe no registro ou, se nao
    * houver, uma nova, que passa a ser dela ate `release`.
@@ -64,8 +108,8 @@ export interface CompletionRegistry {
   /** Guarda o reagendamento aberto da missao. */
   saveRescheduleDraft: (missionId: number, open: OpenReschedule) => void
   /**
-   * Apaga o reagendamento aberto: fechar o disclosure, o sucesso, a montagem
-   * do formulario com outro prazo e o sucesso do Concluir.
+   * Descarta o rascunho por gesto explícito. No modo privado, fechar o
+   * disclosure e receber outro prazo não chamam este método.
    */
   discardRescheduleDraft: (missionId: number) => void
   /**
@@ -109,6 +153,10 @@ export interface CompletionRegistry {
 
 export interface UseCompletionRegistryResult {
   registry: CompletionRegistry
+  draftReady: boolean
+  draftError: LocalStorageErrorCode | null
+  flushDraftWrites: () => Promise<void>
+  hasPendingDraftWrites: () => boolean
   /** Recarrega o quadro agora, ou assim que nao restar conclusao em voo. */
   reload: () => void
   /** Ha um pedido de recarga esperando uma conclusao em voo terminar. */
@@ -137,24 +185,68 @@ export interface UseCompletionRegistryResult {
  * O Reagendar guarda aqui tambem o rascunho aberto e o conteudo do ultimo envio
  * (pendencia 112): os dois sobrevivem a remontagem junto com a chave.
  *
- * Contador, chaves, rascunhos e retry pendente ficam em `useRef`: sao escritos
+ * Contador, chaves e rascunhos pertencem à memória desta sessão: são escritos
  * dentro de callbacks e consultados pelos leitores do registro, sem criar
  * chaves no render. Mudar um deles nao deve renderizar nada.
  * O que a tela mostra -- se ha espera -- e estado. O pedido pendente tem as duas formas porque
  * `settled` precisa le-lo na hora, sem esperar o proximo render.
  */
-export function useCompletionRegistry(reload: () => void): UseCompletionRegistryResult {
-  const operationIds = useRef(new Map<number, string>())
-  const actionKeys = useRef(new Map<string, string>())
-  const drafts = useRef(new Map<number, EvidenceDraft>())
-  const sentReschedules = useRef(new Map<number, RescheduleDraft>())
-  const openReschedules = useRef(new Map<number, OpenReschedule>())
-  const retryPending = useRef(new Set<number>())
-  // So chaves existentes entram: nao acumula o catalogo de concluidas.
-  const completedPending = useRef(new Set<number>())
-  const inFlight = useRef(0)
-  const reloadPending = useRef(false)
-  const [waitingForCompletion, setWaitingForCompletion] = useState(false)
+export function useCompletionRegistry(
+  reload: () => void,
+  scope?: SessionScope,
+): UseCompletionRegistryResult {
+  const context = getSessionContext()
+  const accountId = scope?.accountId
+  const sessionId = scope?.sessionId
+  const epoch = scope?.epoch
+  const offlineUntil = scope?.offlineUntil
+  const persistence = useMemo(
+    () =>
+      accountId === undefined ||
+      sessionId === undefined ||
+      epoch === undefined ||
+      offlineUntil === undefined
+        ? undefined
+        : new MissionDraftSession({ accountId, sessionId, epoch, offlineUntil }, context),
+    [accountId, sessionId, epoch, offlineUntil, context],
+  )
+  const [, updateDrafts] = useState(0)
+  const notify = useCallback(() => updateDrafts((value) => value + 1), [])
+  useEffect(() => {
+    if (persistence === undefined) return
+    persistence.mount()
+    void persistence.hydrate().then(
+      () => {
+        if (persistence.current()) notify()
+      },
+      (error: unknown) => {
+        if (persistence.current()) {
+          persistence.failed(error)
+          notify()
+        }
+      },
+    )
+    return () => persistence.unmount()
+  }, [persistence, notify])
+  const memory = useMemo(() => new RegistryMemory(context, persistence), [context, persistence])
+  const {
+    operationIds,
+    actionKeys,
+    drafts,
+    sentReschedules,
+    openReschedules,
+    retryPending,
+    completedPending,
+    inFlight,
+    reloadPending,
+  } = memory
+  const setWaitingForCompletion = useCallback(
+    (value: boolean) => {
+      memory.setWaiting(value)
+      notify()
+    },
+    [memory, notify],
+  )
 
   const registry = useMemo<CompletionRegistry>(() => {
     const pruneCompleted = () => {
@@ -166,7 +258,20 @@ export function useCompletionRegistry(reload: () => void): UseCompletionRegistry
       }
       completedPending.current.clear()
     }
-    return {
+    const base: CompletionRegistry = {
+      scope: persistence?.scope ?? context.scope ?? undefined,
+      context,
+      persistence,
+      notifyDrafts: notify,
+      isCurrent: () => {
+        if (persistence !== undefined) return persistence.current()
+        try {
+          assertSessionContext(context)
+          return true
+        } catch {
+          return false
+        }
+      },
       operationIdFor: (missionId) => {
         let operationId = operationIds.current.get(missionId)
         if (operationId === undefined) {
@@ -240,30 +345,84 @@ export function useCompletionRegistry(reload: () => void): UseCompletionRegistry
         pruneCompleted()
       },
       started: () => {
-        inFlight.current += 1
+        memory.startFlight()
       },
       settled: () => {
-        inFlight.current -= 1
+        memory.settleFlight()
         const shouldReload = inFlight.current === 0 && reloadPending.current
         if (shouldReload) {
-          reloadPending.current = false
+          memory.setReloadPending(false)
           setWaitingForCompletion(false)
         }
         // Nenhum voo nem pedido de recarga pendente antes de liberar chaves.
         pruneCompleted()
-        if (shouldReload) reload()
+        if (shouldReload && base.isCurrent()) reload()
       },
     }
-  }, [reload])
+    if (persistence === undefined) return base
+    return {
+      ...base,
+      operationIdFor: (id) => persistence.idFor(id, 'complete'),
+      actionKeyFor: (id, action) => persistence.idFor(id, action),
+      rescheduleKeyFor: (id) => persistence.idFor(id, 'reschedule'),
+      hasActionKey: (id, action) => persistence.operationFor(id, action) !== undefined,
+      isRetryPending: (id) => persistence.operationFor(id, 'complete') !== undefined,
+      sentRescheduleFor: (id) => persistence.sentRescheduleFor(id),
+      draftFor: (id) => persistence.draftFor(id),
+      rescheduleDraftFor: (id) => persistence.rescheduleFor(id),
+      saveDraft: (id, draft) => persistence.save(id, 'evidence', draft, notify),
+      saveRescheduleDraft: (id, draft) => persistence.save(id, 'reschedule', draft, notify),
+      discardDraft: (id) => persistence.discard(id, 'evidence', notify),
+      discardRescheduleDraft: (id) => persistence.discard(id, 'reschedule', notify),
+      // Um GET de missão concluída não identifica qual operação foi confirmada.
+      reconcileCompleted: () => {},
+    }
+  }, [
+    reload,
+    context,
+    persistence,
+    notify,
+    operationIds,
+    actionKeys,
+    drafts,
+    sentReschedules,
+    openReschedules,
+    retryPending,
+    completedPending,
+    inFlight,
+    reloadPending,
+    setWaitingForCompletion,
+    memory,
+  ])
 
   const requestReload = useCallback(() => {
+    if (!registry.isCurrent()) return
     if (inFlight.current > 0) {
-      reloadPending.current = true
+      memory.setReloadPending(true)
       setWaitingForCompletion(true)
       return
     }
     reload()
-  }, [reload])
+  }, [reload, registry, inFlight, setWaitingForCompletion, memory])
 
-  return { registry, reload: requestReload, waitingForCompletion }
+  return {
+    registry,
+    reload: requestReload,
+    waitingForCompletion: memory.waiting,
+    draftReady: persistence?.ready ?? true,
+    draftError:
+      persistence?.error == null
+        ? null
+        : persistence.error instanceof LocalStorageError
+          ? persistence.error.code
+          : 'unavailable',
+    flushDraftWrites: useCallback(
+      () => persistence?.flushDraftWrites() ?? Promise.resolve(),
+      [persistence],
+    ),
+    hasPendingDraftWrites: useCallback(
+      () => persistence?.hasPendingDraftWrites() ?? false,
+      [persistence],
+    ),
+  }
 }

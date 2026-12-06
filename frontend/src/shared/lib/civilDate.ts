@@ -38,7 +38,10 @@ function civilNoon(civil: string): Date {
   const year = Number(civil.slice(0, 4))
   const month = Number(civil.slice(5, 7))
   const day = Number(civil.slice(8, 10))
-  return new Date(Date.UTC(year, month - 1, day, 12))
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  date.setUTCHours(12, 0, 0, 0)
+  return date
 }
 
 /** "segunda-feira, 21/09" em `pt-BR`; "Monday, 09/21" em `en`. */

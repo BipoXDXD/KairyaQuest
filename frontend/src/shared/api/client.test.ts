@@ -1297,3 +1297,183 @@ describe('client', () => {
     })
   })
 })
+
+describe('contexto de conta e CSRF no transporte', () => {
+  const scope = {
+    accountId: 'a',
+    sessionId: '00000000-0000-4000-8000-000000000001',
+    epoch: 1,
+    offlineUntil: '2035-01-01T00:00:00Z',
+  }
+  beforeEach(() => {
+    vi.resetModules()
+    vi.stubEnv('VITE_API_URL', '/api')
+  })
+  afterEach(() => vi.unstubAllGlobals())
+  it('envia credenciais same-origin e sessão esperada em GET, mutação e SSE', async () => {
+    const client = await loadClient()
+    const context = await import('./sessionContext')
+    context.setSessionContext({ scope, csrfToken: 'csrf-a' })
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(streamResponse([sseFrame('done', {})]))
+    vi.stubGlobal('fetch', fetcher)
+    const options = { auth: 'context' as const, cache: 'force-cache' as const }
+    await client.requestJson('/private', undefined, options)
+    await client.postJson('/private', {}, options)
+    for await (const event of client.postStream('/stream', {}, undefined, options)) {
+      expect(event.event).toBe('done')
+    }
+    for (const [, init] of fetcher.mock.calls as [string, RequestInit][]) {
+      expect(init.credentials).toBe('same-origin')
+      expect(init.cache).toBe('no-store')
+      expect(new Headers(init.headers).get('X-Session-ID')).toBe(scope.sessionId)
+    }
+    expect(
+      new Headers((fetcher.mock.calls[0]?.[1] as RequestInit).headers).has('X-CSRF-Token'),
+    ).toBe(false)
+    expect(
+      new Headers((fetcher.mock.calls[1]?.[1] as RequestInit).headers).get('X-CSRF-Token'),
+    ).toBe('csrf-a')
+    expect(
+      new Headers((fetcher.mock.calls[2]?.[1] as RequestInit).headers).get('X-CSRF-Token'),
+    ).toBe('csrf-a')
+  })
+  it('recusa JSON tardio de A após troca para B', async () => {
+    const client = await loadClient()
+    const context = await import('./sessionContext')
+    context.setSessionContext({ scope, csrfToken: 'a' })
+    let resolveBody!: (value: unknown) => void
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () =>
+          new Promise((resolve) => {
+            resolveBody = resolve
+          }),
+      }),
+    )
+    const result = failureOf(client.requestJson('/private'))
+    await vi.waitFor(() => expect(resolveBody).toBeDefined())
+    context.setSessionContext({
+      scope: { ...scope, accountId: 'b', sessionId: 'b', epoch: 2 },
+      csrfToken: 'b',
+    })
+    resolveBody({ private: 'a' })
+    expect(await result).toMatchObject({ code: 'session_changed' })
+  })
+  it('recusa próximos eventos de SSE após mudança de época', async () => {
+    const client = await loadClient()
+    const context = await import('./sessionContext')
+    context.setSessionContext({ scope, csrfToken: 'a' })
+    const stream = controlledStream()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(stream.response))
+    const events = client.postStream('/stream', {})
+    stream.push(sseFrame('delta', { text: 'a' }))
+    expect((await events.next()).value).toEqual({ event: 'delta', data: { text: 'a' } })
+    context.setSessionContext({ scope: { ...scope, epoch: 2 }, csrfToken: 'a' })
+    const result = failureOf(events.next())
+    stream.push(sseFrame('delta', { text: 'segredo' }))
+    expect(await result).toMatchObject({ code: 'session_changed' })
+  })
+  it('pending-logout omite cookie, header de sessão e CSRF mesmo com conta B ativa', async () => {
+    const client = await loadClient()
+    const context = await import('./sessionContext')
+    context.setSessionContext({ scope, csrfToken: 'b' })
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ status: 'ok' }))
+    vi.stubGlobal('fetch', fetcher)
+    await client.postJson(
+      '/auth/pending-logout',
+      { session_id: 'old', revocation_token: 'limited' },
+      { auth: 'capability' },
+    )
+    const init = fetcher.mock.calls[0]?.[1] as RequestInit
+    expect(init.credentials).toBe('omit')
+    expect(init.cache).toBe('no-store')
+    expect(new Headers(init.headers).has('X-Session-ID')).toBe(false)
+    expect(new Headers(init.headers).has('X-CSRF-Token')).toBe(false)
+  })
+  it('cookie A + expected B falha sem aplicar corpo privado', async () => {
+    const client = await loadClient()
+    const context = await import('./sessionContext')
+    context.setSessionContext({ scope, csrfToken: 'b' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ code: 'session_changed' }, { status: 409 })),
+    )
+    await expect(client.requestJson('/private')).rejects.toMatchObject({
+      status: 409,
+      code: 'session_changed',
+    })
+  })
+})
+
+describe('escopo explícito capturado pela feature', () => {
+  it('não envia corpo de A se a feature reteve A após contexto mudar para B', async () => {
+    vi.resetModules()
+    vi.stubEnv('VITE_API_URL', '/api')
+    const client = await loadClient()
+    const context = await import('./sessionContext')
+    const a = { accountId: 'a', sessionId: 'a', epoch: 1, offlineUntil: '2035-01-01T00:00:00Z' }
+    context.setSessionContext({
+      scope: { ...a, accountId: 'b', sessionId: 'b', epoch: 2 },
+      csrfToken: 'b',
+    })
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    await expect(client.postJson('/private', { text: 'a' }, { scope: a })).rejects.toMatchObject({
+      code: 'session_changed',
+    })
+    expect(fetcher).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('guarda de escopo em todos os campos públicos', () => {
+  it.each([
+    null,
+    { accountId: 'b', sessionId: 's', epoch: 1, offlineUntil: '2035-01-01T00:00:00Z' },
+    { accountId: 'a', sessionId: 'b', epoch: 1, offlineUntil: '2035-01-01T00:00:00Z' },
+    { accountId: 'a', sessionId: 's', epoch: 2, offlineUntil: '2035-01-01T00:00:00Z' },
+    { accountId: 'a', sessionId: 's', epoch: 1, offlineUntil: '2035-02-01T00:00:00Z' },
+  ])('recusa escopo que não é o atual %#', async (scope) => {
+    vi.resetModules()
+    vi.stubEnv('VITE_API_URL', '/api')
+    const client = await loadClient()
+    const context = await import('./sessionContext')
+    context.setSessionContext({ scope, csrfToken: null })
+    await expect(
+      client.requestJson('/private', undefined, {
+        scope: { accountId: 'a', sessionId: 's', epoch: 1, offlineUntil: '2035-01-01T00:00:00Z' },
+      }),
+    ).rejects.toMatchObject({ code: 'session_changed' })
+  })
+  it('permite escopo idêntico capturado e não usa token quando ausente', async () => {
+    vi.resetModules()
+    vi.stubEnv('VITE_API_URL', '/api')
+    const client = await loadClient()
+    const context = await import('./sessionContext')
+    const scope = { accountId: 'a', sessionId: 's', epoch: 1, offlineUntil: '2035-01-01T00:00:00Z' }
+    context.setSessionContext({ scope, csrfToken: null })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ok: true })))
+    await expect(client.postJson('/private', {}, { scope })).resolves.toEqual({ ok: true })
+    vi.unstubAllGlobals()
+  })
+})
+
+it('DELETE público mantém corpo JSON vazio e opções padrão', async () => {
+  vi.resetModules()
+  vi.stubEnv('VITE_API_URL', '/api')
+  const client = await loadClient()
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ status: 'ok' }))
+  vi.stubGlobal('fetch', fetcher)
+  expect(await client.deleteJson('/resource')).toEqual({ status: 'ok' })
+  const init = fetcher.mock.calls[0]?.[1] as RequestInit
+  expect(init.method).toBe('DELETE')
+  expect(init.body).toBe('{}')
+  vi.unstubAllGlobals()
+})

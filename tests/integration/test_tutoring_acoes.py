@@ -16,6 +16,7 @@ from sqlalchemy import Engine, delete, event, func, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
+from integration.authenticated_client import authenticated_client
 from kairyaquest.core.clock import get_clock
 from kairyaquest.core.database import get_engine
 from kairyaquest.core.errors import AcaoNaoEncontradaError, OperacaoReutilizadaError
@@ -91,6 +92,7 @@ def _proposta(
     session.add(resposta)
     session.flush()
     campos: dict[str, Any] = {
+        "user_id": user_id,
         "message_id": resposta.id,
         "kind": TipoDeAcao.CRIAR_MISSAO,
         "payload": _payload(prazo),
@@ -642,13 +644,13 @@ def test_chave_gravada_depois_da_consulta_vira_reuso(
 
 
 @pytest.fixture
-def api(banco_migrado: Engine) -> Iterator[TestClient]:
+def api(legacy_account: None, banco_migrado: Engine) -> Iterator[TestClient]:
     sobrepostos: dict[Callable[..., Any], Callable[..., Any]] = {
         get_engine: lambda: banco_migrado,
         get_clock: lambda: lambda: AGORA,
     }
     app.dependency_overrides.update(sobrepostos)
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     for chave in sobrepostos:
         app.dependency_overrides.pop(chave, None)

@@ -183,7 +183,7 @@ def validar_transicao_da_avaliacao(
 
 class TipoDeOperacao(StrEnum):
     """O `kind` de `mission_operations`: QUAL operacao a chave nomeou. A
-    UNIQUE e sobre `operation_id` sozinho, entao uma chave gasta num tipo esta
+    UNIQUE e sobre `(user_id, operation_id)`, entao uma chave gasta num tipo esta
     gasta nos outros (ver `CONCLUSAO` em service.py)."""
 
     CONCLUSAO = "complete"

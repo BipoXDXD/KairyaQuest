@@ -81,7 +81,9 @@ def test_nao_classifica_o_resto_como_transitorio(original: BaseException) -> Non
 
 
 @pytest.fixture
-def cliente_com_falha() -> Iterator[Callable[[BaseException], TestClient]]:
+def cliente_com_falha(
+    authenticated_transport: None,
+) -> Iterator[Callable[[BaseException], TestClient]]:
     """Cliente cuja sessao da requisicao levanta `erro` ao ser resolvida.
 
     `raise_server_exceptions=False`: o 500 e a resposta que se quer observar,

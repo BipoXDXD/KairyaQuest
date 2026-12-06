@@ -497,7 +497,7 @@ def _popular_cenario_equivalente_via_servico(
 ) -> dict[str, Any]:
     """O MESMO cenario, criado pelo servico de hoje -- tudo PENDENTE. Quem
     conclui, na mesma ordem historica, e o proprio teste."""
-    session.add(User(id=user_id, display_name="Equivalencia"))
+    session.add(User(id=user_id, state="legacy", display_name="Equivalencia"))
     session.flush()
     ids: dict[str, Any] = {}
 
@@ -546,6 +546,7 @@ def _popular_cenario_equivalente_via_servico(
     ids["kairya"] = kairya.id
     session.add(
         TutorAction(
+            user_id=user_id,
             message_id=resposta.id,
             kind=TipoDeAcao.CRIAR_MISSAO,
             payload={},
@@ -916,13 +917,15 @@ def test_o_check_da_migracao_aceita_cada_codigo_do_dominio(
 
 
 def _dados_legados(conexao: Connection) -> dict[str, list[tuple[Any, ...]]]:
-    """Compara o legado de 0003, sem incluir colunas posteriores (0007 e 0012).
+    """Compara o legado de 0003, sem incluir colunas posteriores.
 
-    `fallback_model` (0007) e `plan_id` (0012) nao existiam em 0003; as duas
-    migracoes documentam a remocao no downgrade. Todas as colunas originais
-    das mensagens e acoes continuam medidas.
+    `fallback_model` (0007), `plan_id` (0012) e `creation_fingerprint` (0015)
+    nao existiam em 0003; suas migracoes documentam a remocao no downgrade.
+    Todas as colunas originais das mensagens, acoes e planos continuam medidas.
     """
     colunas_em_0003 = {
+        "weekly_plans": "id, user_id, week_start, created_at",
+        "mission_operations": "id, operation_id, mission_id, kind, created_at",
         "tutor_messages": (
             "id, user_id, role, content, status, client_message_id, reply_to_id, "
             "error_code, created_at"
@@ -985,8 +988,9 @@ def test_ida_e_volta_0004_populada_preserva_legado_e_reconstroi_progressao(
         operacao_id = conexao.execute(
             text(
                 "INSERT INTO mission_operations "
-                "(operation_id, mission_id, kind, created_at) "
-                "VALUES ('roundtrip-0004', :missao, 'complete', :quando) RETURNING id"
+                "(user_id, operation_id, mission_id, kind, created_at) "
+                "VALUES (1, 'roundtrip-0004', :missao, 'complete', :quando) "
+                "RETURNING id"
             ),
             {"missao": cenario["avulsa1"], "quando": AVULSA1_CONCLUIDA},
         ).scalar_one()

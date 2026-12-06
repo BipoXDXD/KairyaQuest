@@ -20,6 +20,7 @@ from sqlalchemy import CheckConstraint, Connection, Engine, Table, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from integration.authenticated_client import authenticated_client
 from kairyaquest.core.database import get_session
 from kairyaquest.main import app
 from kairyaquest.modules.missions.domain import OrigemDoReagendamento
@@ -77,11 +78,19 @@ def _definicoes(banco: Engine) -> dict[str, str]:
         }
 
 
-def _semear(conexao: Connection, origem: str, codigo: str) -> None:
+def _semear(
+    conexao: Connection, origem: str, codigo: str, *, contas: bool = False
+) -> None:
     """Um usuario proprio com uma missao concluida, dois reagendamentos (um da
     pessoa, um da tutora) e duas conquistas (uma comum, uma da tutora)."""
+    # O mesmo cenario exercita a 0007 e head. Em head e um legado de teste,
+    # explicitamente, para que o downgrade continue medindo a 0008.
+    campos_usuario = "id, display_name, state" if contas else "id, display_name"
+    valores_usuario = ":u, 'So da 0008', 'legacy'" if contas else ":u, 'So da 0008'"
+    campos_owner = "user_id, " if contas else ""
+    valores_owner = ":u, " if contas else ""
     conexao.execute(
-        text("INSERT INTO users (id, display_name) VALUES (:u, 'So da 0008')"),
+        text(f"INSERT INTO users ({campos_usuario}) VALUES ({valores_usuario})"),
         {"u": SO_DA_0008},
     )
     missao = conexao.execute(
@@ -97,18 +106,22 @@ def _semear(conexao: Connection, origem: str, codigo: str) -> None:
         chave = f"op-0008-{indice}"
         conexao.execute(
             text(
-                "INSERT INTO mission_operations (operation_id, mission_id, kind) "
-                "VALUES (:o, :m, 'reschedule')"
+                f"INSERT INTO mission_operations ({campos_owner}"
+                "operation_id, mission_id, kind) "
+                f"VALUES ({valores_owner}:o, :m, 'reschedule')"
             ),
-            {"o": chave, "m": missao},
+            {"u": SO_DA_0008, "o": chave, "m": missao},
         )
         conexao.execute(
             text(
-                "INSERT INTO mission_reschedules (mission_id, operation_id, "
+                f"INSERT INTO mission_reschedules ({campos_owner}"
+                "mission_id, operation_id, "
                 "previous_deadline, new_deadline, reason, origin, rescheduled_at) "
-                "VALUES (:m, :o, :antes, :depois, 'falta_de_tempo', :quem, :em)"
+                f"VALUES ({valores_owner}:m, :o, :antes, :depois, "
+                "'falta_de_tempo', :quem, :em)"
             ),
             {
+                "u": SO_DA_0008,
                 "m": missao,
                 "o": chave,
                 "antes": AGORA + timedelta(days=indice + 1),
@@ -305,7 +318,7 @@ def test_o_downgrade_desfaz_o_par_mantendo_a_data_mais_antiga(
 ) -> None:
     cfg = alembic_config()
     with banco_migrado.begin() as conexao:
-        _semear(conexao, origem="kairya", codigo="kairya_partnership")
+        _semear(conexao, origem="kairya", codigo="kairya_partnership", contas=True)
         conexao.execute(
             text(
                 "UPDATE user_achievements SET unlocked_at = :em "
@@ -355,7 +368,7 @@ def test_no_empate_de_data_fica_a_linha_de_menor_codigo(
     para saber qual sobreviveu."""
     cfg = alembic_config()
     with banco_migrado.begin() as conexao:
-        _semear(conexao, origem="kairya", codigo="kairya_partnership")
+        _semear(conexao, origem="kairya", codigo="kairya_partnership", contas=True)
         bonus = conexao.execute(
             text(
                 "INSERT INTO xp_entries (user_id, mission_id, amount, source, "
@@ -433,7 +446,7 @@ def test_o_check_expandido_continua_fechado(
     restricao: str,
 ) -> None:
     with pytest.raises(IntegrityError) as erro, banco_migrado.begin() as conexao:
-        _semear(conexao, origem=origem, codigo=codigo)
+        _semear(conexao, origem=origem, codigo=codigo, contas=True)
     assert restricao in str(erro.value.orig)
 
 
@@ -488,10 +501,10 @@ def test_o_modelo_descreve_o_check_expandido(
 
 
 @pytest.fixture
-def client(session: Session) -> Iterator[TestClient]:
+def client(legacy_account: None, session: Session) -> Iterator[TestClient]:
     """Cliente cuja requisicao usa a SESSAO DO TESTE (ver `test_missions_api.py`)."""
     app.dependency_overrides[get_session] = lambda: session
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     app.dependency_overrides.pop(get_session, None)
 
@@ -527,19 +540,20 @@ def _missao_com_valores_antigos(session: Session, user_id: int) -> Mission:
     )
     session.execute(
         text(
-            "INSERT INTO mission_operations (operation_id, mission_id, kind) "
-            "VALUES ('op-antiga', :m, 'reschedule')"
+            "INSERT INTO mission_operations (user_id, operation_id, mission_id, kind) "
+            "VALUES (:u, 'op-antiga', :m, 'reschedule')"
         ),
-        {"m": missao.id},
+        {"m": missao.id, "u": user_id},
     )
     session.execute(
         text(
-            "INSERT INTO mission_reschedules (mission_id, operation_id, "
+            "INSERT INTO mission_reschedules (user_id, mission_id, operation_id, "
             "previous_deadline, new_deadline, reason, origin, rescheduled_at) "
-            "VALUES (:m, 'op-antiga', :antes, :depois, 'dificuldade', 'tifa', :em)"
+            "VALUES (:u, :m, 'op-antiga', :antes, :depois, 'dificuldade', 'tifa', :em)"
         ),
         {
             "m": missao.id,
+            "u": user_id,
             "antes": AGORA + timedelta(days=1),
             "depois": AGORA + timedelta(days=2),
             "em": AGORA,

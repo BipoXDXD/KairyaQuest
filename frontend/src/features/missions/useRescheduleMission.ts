@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useMissionMutationLifetime } from './missionDrafts'
 import { MUTATION_TIMEOUT_MS, postJson } from '../../shared/api/client'
 import { deadlineForDraft } from './rescheduleDraft'
 import type { Mission } from '../../shared/types/mission'
@@ -38,6 +39,11 @@ export interface UseRescheduleMissionResult {
 }
 
 /**
+ * Com scope, o registro hidrata antes de editar e prepara o corpo imutável
+ * antes do POST. Retry retém a identidade original; somente confirmação
+ * correspondente encerra a operação. O modo sem scope mantém o fluxo legado.
+ */
+/**
  * Reagenda o prazo da missao `missionId` pela API, de forma idempotente (F13).
  *
  * A hora que a pessoa escolhe e a civil de Sao Paulo (`datetime-local`); vira o
@@ -72,10 +78,27 @@ export function useRescheduleMission(
   missionId: number,
   registry: CompletionRegistry,
 ): UseRescheduleMissionResult {
-  const [state, setState] = useState<RescheduleState>({ status: 'idle' })
-  const [lastRescheduled, setLastRescheduled] = useState<Mission | null>(null)
-  // Ref, e nao o `state`: dois cliques no mesmo tick leriam o mesmo `idle`.
-  const inFlight = useRef(false)
+  const lifetime = useMissionMutationLifetime(registry.context, registry.persistence)
+  const [result, setResult] = useState<{ owner: typeof lifetime; state: RescheduleState }>({
+    owner: lifetime,
+    state: { status: 'idle' },
+  })
+  const state: RescheduleState = result.owner === lifetime ? result.state : { status: 'idle' }
+  const setState = useCallback(
+    (next: RescheduleState) => {
+      if (lifetime.mounted && registry.isCurrent()) setResult({ owner: lifetime, state: next })
+    },
+    [lifetime, registry],
+  )
+  const [lastResult, setLastResult] = useState<{ owner: typeof lifetime; mission: Mission } | null>(
+    null,
+  )
+  const lastRescheduled = lastResult?.owner === lifetime ? lastResult.mission : null
+  const setLastRescheduled = useCallback(
+    (mission: Mission) => setLastResult({ owner: lifetime, mission }),
+    [lifetime],
+  )
+  // A trava síncrona da montagem impede dois cliques no mesmo tick.
 
   const reschedule = useCallback(
     (draft: RescheduleDraft) => {
@@ -83,12 +106,46 @@ export function useRescheduleMission(
         return
       }
       const newDeadline = deadlineForDraft(draft)
-      if (newDeadline === null || inFlight.current) {
+      if (newDeadline === null || lifetime.inFlight) {
+        return
+      }
+      if (!lifetime.mounted || !registry.isCurrent()) return
+      if (registry.persistence !== undefined) {
+        if (!registry.persistence.ready) return
+        lifetime.start()
+        setState({ status: 'submitting' })
+        registry.started()
+        void registry.persistence
+          .run<Mission>(
+            missionId,
+            'reschedule',
+            { new_deadline: newDeadline, reason: draft.reason },
+            (body, scope) =>
+              postJson(`/missions/${String(missionId)}/reschedule`, body, {
+                timeoutMs: MUTATION_TIMEOUT_MS,
+                scope,
+              }),
+            (mission) => {
+              setState({ status: 'rescheduled', mission })
+              if (lifetime.mounted && registry.isCurrent()) setLastRescheduled(mission)
+            },
+            (error) => {
+              const failure = describeRescheduleFailure(error)
+              setState({ status: 'failed', failure })
+              return failure.action !== 'retry'
+            },
+            registry.notifyDrafts,
+          )
+          .finally(() => {
+            registry.settled()
+            lifetime.finish()
+            registry.notifyDrafts()
+          })
         return
       }
       // Primeiro, e antes de qualquer mudanca de estado (ver `useStartMission`).
       const operationId = registry.rescheduleKeyFor(missionId, draft)
-      inFlight.current = true
+      lifetime.start()
       setState({ status: 'submitting' })
       registry.started()
 
@@ -99,15 +156,17 @@ export function useRescheduleMission(
           new_deadline: newDeadline,
           reason: draft.reason,
         },
-        { timeoutMs: MUTATION_TIMEOUT_MS },
+        { timeoutMs: MUTATION_TIMEOUT_MS, scope: registry.scope },
       )
         .then((mission) => {
+          if (!lifetime.mounted || !registry.isCurrent()) return
           registry.releaseActionKey(missionId, 'reschedule')
           registry.discardRescheduleDraft(missionId)
           setState({ status: 'rescheduled', mission })
           setLastRescheduled(mission)
         })
         .catch((error: unknown) => {
+          if (!lifetime.mounted || !registry.isCurrent()) return
           const failure = describeRescheduleFailure(error)
           if (failure.action !== 'retry') {
             registry.releaseActionKey(missionId, 'reschedule')
@@ -115,11 +174,11 @@ export function useRescheduleMission(
           setState({ status: 'failed', failure })
         })
         .finally(() => {
-          inFlight.current = false
+          lifetime.finish()
           registry.settled()
         })
     },
-    [missionId, registry],
+    [missionId, registry, lifetime, setState, setLastRescheduled],
   )
 
   return { state, reschedule, lastRescheduled }

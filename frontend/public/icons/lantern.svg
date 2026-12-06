@@ -1,0 +1,13 @@
+<!-- Export técnico de features/campaigns/LanternGlyph.tsx, estado lit.
+     Geometria original e cores resolvidas de styles/tokens.css.
+     A lanterna inteira cabe no círculo seguro de raio 25.6 deste quadro 64x64. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512">
+  <rect width="64" height="64" fill="#0d1520" />
+  <g transform="translate(16 11)" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path data-part="string" d="M16 1v5" stroke="#697b91" />
+    <path data-part="cap" d="M10 6h12l2 4H8z" stroke="#f2b950" fill="#f2b950" />
+    <path data-part="outline" d="M8 10h16c3 7 3 19 0 26H8c-3-7-3-19 0-26z" stroke="#f2b950" fill="#1c2b3d" />
+    <path data-part="base" d="M10 36h12v4H10z" stroke="#f2b950" fill="#f2b950" />
+    <path data-part="flame" d="M16 16c3 3 4 5 4 8a4 4 0 0 1-8 0c0-3 1-5 4-8z" stroke-width="0" fill="#f2b950" />
+  </g>
+</svg>

@@ -9,7 +9,7 @@ from collections.abc import Iterator
 import pytest
 from alembic import command
 from alembic.script import ScriptDirectory
-from sqlalchemy import Engine, MetaData, text
+from sqlalchemy import Engine, MetaData, UniqueConstraint, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -155,8 +155,13 @@ def test_o_modelo_descreve_o_check_que_a_migracao_criou(session: Session) -> Non
     PostgreSQL descreve os dois, como em `test_missions_models.py`. A copia
     nasce e morre na transacao do teste (DDL e transacional)."""
     metadados = MetaData()
-    User.metadata.tables["users"].to_metadata(metadados, name=ESPELHO_DO_MODELO)
-    metadados.tables[ESPELHO_DO_MODELO].create(session.connection())
+    espelho = User.metadata.tables["users"].to_metadata(
+        metadados, name=ESPELHO_DO_MODELO
+    )
+    for restricao in list(espelho.constraints):
+        if isinstance(restricao, UniqueConstraint):
+            espelho.constraints.discard(restricao)
+    espelho.create(session.connection())
 
     assert _checks_do_postgres(session, ESPELHO_DO_MODELO) == _checks_do_postgres(
         session, "users"

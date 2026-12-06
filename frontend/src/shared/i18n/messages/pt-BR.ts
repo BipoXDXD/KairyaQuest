@@ -71,6 +71,16 @@ export const ptBR = {
   'shell.brand.tagline': 'Sua jornada de estudos',
   'shell.area.headquarters': 'Quartel-General',
   'shell.area.campaigns': 'Campanhas',
+  'shell.area.flashcards': 'Flashcards',
+  'shell.area.drafts': 'Rascunhos',
+  'shell.area.sessions': 'Conta e sessões',
+  'shell.offlineNotice':
+    'Modo offline ativo. Algumas ações remotas ficam indisponíveis até reconectar.',
+  'shell.frozenNotice':
+    'Atualização em andamento. Edição temporariamente bloqueada para preservar seu trabalho.',
+  'shell.notFound.title': 'Página não encontrada',
+  'shell.notFound.body': 'Este endereço não corresponde a uma área do KairyaQuest.',
+  'shell.notFound.action': 'Ir ao Quartel-General',
 
   'headquarters.header.title': 'Quartel-General — seu painel de estudos',
   'headquarters.header.subtitle': 'O que está em aberto, com prazo e recompensa.',
@@ -336,6 +346,10 @@ export const ptBR = {
   'missions.reschedule.toggle': 'Reagendar prazo',
   'missions.reschedule.deadlineLabel': 'Novo prazo (horário de Brasília)',
   'missions.reschedule.reasonLegend': 'Por que reagendar?',
+  'missions.reschedule.originalPending':
+    'O envio anterior ainda precisa ser confirmado. O texto novo foi preservado.',
+  'missions.reschedule.retryOriginal': 'Reenviar prazo anterior',
+  'missions.reschedule.discardDraft': 'Descartar rascunho do prazo',
   'missions.reschedule.submit': 'Salvar novo prazo',
   'missions.reschedule.retryNotice':
     'O pedido anterior pode ter chegado. Sem mudar nada, “Tentar de novo” o reenvia com segurança.',
@@ -567,6 +581,41 @@ export const ptBR = {
   'campaigns.form.failure.transport.recovery': 'Seus dados continuam aqui. Tente de novo.',
   'campaigns.form.success': 'Plano criado. Bom treino.',
   'campaigns.form.createdNext': 'Plano da próxima semana criado. Ele começa {date}.',
+  'campaigns.form.loading': 'Carregando rascunho…',
+  'campaigns.form.draft.saving': 'Salvando rascunho…',
+  'campaigns.form.draft.saved': 'Salvo neste dispositivo',
+  'campaigns.form.draft.discard': 'Descartar rascunho',
+  'campaigns.form.draft.error.quota': 'O espaço local está cheio. Seu texto continua na tela.',
+  'campaigns.form.draft.error.conflict':
+    'Outra aba alterou este rascunho. Seu texto foi preservado.',
+  'campaigns.form.draft.error.scope': 'Esta sessão mudou. Entre novamente na conta correta.',
+  'campaigns.form.draft.error.schema':
+    'O rascunho salvo não é compatível. Seu texto em memória foi preservado.',
+  'campaigns.form.draft.error.generic':
+    'Não foi possível salvar no dispositivo. Seu texto continua na tela.',
+  'campaigns.form.ended.notice':
+    'Este rascunho pertence à semana encerrada de {date}. Escolha uma nova semana para copiar antes de enviar.',
+  'campaigns.form.ended.copyLegend': 'Copiar para qual semana?',
+  'campaigns.form.ended.copyWeekOption': '{label} ({date})',
+  'campaigns.form.ended.copyAction': 'Copiar para a semana escolhida',
+  'campaigns.form.ended.copied': 'Rascunho copiado para {date}. Revise e envie quando quiser.',
+  'campaigns.form.pending.title': 'Envio pendente para a semana de {date}',
+  'campaigns.form.pending.unknown':
+    'Ainda não foi possível confirmar se este plano foi criado no servidor.',
+  'campaigns.form.pending.notFound':
+    'Nenhum plano confirmado encontrado para a semana de {date}. O pedido pode não ter chegado ou ainda estar em trânsito.',
+  'campaigns.form.pending.missingFingerprint':
+    'Existe um plano na semana de {date} sem recibo de criação. Não foi possível confirmar que corresponde ao seu envio.',
+  'campaigns.form.pending.mismatch':
+    'O plano salvo no servidor para {date} é diferente do pedido pendente neste dispositivo.',
+  'campaigns.form.pending.checkError':
+    'Não foi possível consultar o recibo agora. O pedido pendente foi mantido.',
+  'campaigns.form.pending.checking': 'Consultando recibo…',
+  'campaigns.form.pending.checkReceipt': 'Verificar recibo',
+  'campaigns.form.pending.retryOriginal': 'Reenviar pedido anterior',
+  'campaigns.form.pending.discard': 'Descartar pendência',
+  'campaigns.form.receipt.confirmed':
+    'Criação confirmada pelo recibo do servidor para a semana de {date}.',
   'campaigns.trail.loading': 'Consultando a trilha…',
   'campaigns.trail.loadFailed': 'Falha ao carregar a trilha.',
   'campaigns.trail.unexpectedFailure': 'Falha inesperada ao carregar a trilha.',
@@ -604,4 +653,508 @@ export const ptBR = {
   'campaigns.lantern.special.fora_do_plano': 'Lanterna grande: acende com 7 dias seguidos',
   'campaigns.headquarters.hint': 'Conclua esta missão no Quartel-General.',
   'campaigns.headquarters.go': 'Ir ao Quartel-General',
+  // Programa original de sete dias; conteúdo autoral, sem geração remota.
+  'flashcards.template.day1.subject': 'Variáveis, tipos e operadores',
+  'flashcards.template.day1.objective':
+    'Diferencie int, float, str e bool. Rastreie atribuição, precedência, divisão inteira, resto e concatenação com uma tabela de valores e tipos.',
+  'flashcards.template.day2.subject': 'Condicionais',
+  'flashcards.template.day2.objective':
+    'Combine and, or e not, entre em decisões aninhadas e teste os limites 24/25 e 44/45, separando a cadeia if/elif do if independente.',
+  'flashcards.template.day3.subject': 'Laços',
+  'flashcards.template.day3.objective':
+    'Liste as iterações, teste a condição e atualize o acumulador sem incluir o limite final.',
+  'flashcards.template.day4.subject': 'Vetores',
+  'flashcards.template.day4.objective':
+    'Atualize uma posição e percorra índices a partir de zero para buscar a primeira ocorrência. Distinga índice 0 de ausência e explique a parada no primeiro acerto.',
+  'flashcards.template.day5.subject': 'Funções',
+  'flashcards.template.day5.objective':
+    'Decomponha um cálculo em funções de uma responsabilidade. Rastreie parâmetros, variáveis locais, chamadas e retornos, incluindo a entrada zero.',
+  'flashcards.template.day6.subject': 'Interpretação integrada',
+  'flashcards.template.day6.objective':
+    'Combine vetor, laço, condição e função em um rastreio único, na ordem de execução.',
+  'flashcards.template.day7.subject': 'Simulado e caderno de erros',
+  'flashcards.template.day7.objective':
+    'Resolva três questões sem consultar, corrija o raciocínio e registre erro, causa e novo exemplo.',
+  'flashcards.template.block.review.instruction':
+    'Sem consultar, escreva o que já sabe do tema. Retome também os erros dos dias anteriores.',
+  'flashcards.template.block.theory.instruction':
+    'Estude o objetivo do dia, anote a regra com suas palavras e crie um exemplo mínimo.',
+  'flashcards.template.block.practice.instruction':
+    'Preveja a saída do exercício e justifique cada passo. Depois altere uma entrada e refaça o rastreio.',
+  'flashcards.template.block.cards.instruction':
+    'Revise os dois candidatos, reescreva o que precisar e selecione apenas os cartões que deseja salvar.',
+  'flashcards.template.block.mock_exam.instruction':
+    'Use 15 minutos por questão, sem consultar as respostas. Registre a saída e o raciocínio de cada uma.',
+  'flashcards.template.block.correction.instruction':
+    'Compare cada resposta com o rastreio. Para cada erro, registre a causa e resolva uma variação.',
+  'flashcards.template.ex1.prompt':
+    'Classifique os tipos de pontos, bonus, razao, nome e revisado e preveja a saída. Varie razao para 2, mantendo revisado verdadeiro, e nome para Sol; explique o que muda no valor e no tipo.',
+  'flashcards.template.ex1.explanation':
+    'pontos e bonus são int; razao é float; nome é str; revisado é bool. A multiplicação precede a soma: pontos vira 11. // e % produzem quociente e resto inteiros; float × int continua float, + concatena strings e o booleano permanece verdadeiro.',
+  'flashcards.template.ex1.trace':
+    'pontos = 4 × 2 + 3 = 11; 11 // 3 = 3 e 11 % 3 = 2. razao × 2 = 5.0 (float); nome + ! = Lia! (str); revisado = True (bool). Variação com razao = 2 e nome = Sol: a saída vira 3 2 4 Sol! True. Agora razao e o produto 4 são int; o texto e o booleano mantêm seus tipos.',
+  'flashcards.template.ex2.prompt':
+    'Preveja a saída e monte uma tabela com o teste externo, o ramo interno e o if final. Reinicie o código para minutos 24, 25, 44 e 45. Com 25 minutos, teste separadamente tem_material falso e bloqueado verdadeiro; justifique cada saída.',
+  'flashcards.template.ex2.explanation':
+    'and exige as duas condições verdadeiras, not inverte o booleano e or aceita ao menos uma condição verdadeira. O if/elif interno só é avaliado se tem_material and not bloqueado permitir a entrada. O if final é independente, mas sua própria condição impede acrescentar ! durante pausa. Os parênteses agrupam as duas fronteiras aceitas pelo or.',
+  'flashcards.template.ex2.trace':
+    'No caso inicial, True and not False = True: o bloco interno é alcançado. 25 >= 45 é falso e 25 >= 25 é verdadeiro, então faixa = regular. No if final, regular difere de pausa e (25 == 25 or 25 == 45) é verdadeiro: saída regular!. Reiniciando com material e sem bloqueio: 24 → curto; 25 → regular!; 44 → regular; 45 → longo!. Com 25 minutos, tem_material = False ou bloqueado = True → pausa; o bloco interno não executa e o if final não acrescenta !.',
+  'flashcards.template.ex3.prompt':
+    'Qual é o total final? Monte uma linha por iteração, incluindo aquelas que não somam.',
+  'flashcards.template.ex3.explanation':
+    'O acumulador só muda quando o número é par. A sequência de totais é 0, 2, 2, 6.',
+  'flashcards.template.ex3.trace':
+    'range(1, 5) percorre 1, 2, 3 e 4; o limite 5 fica de fora. Somam-se apenas 2 + 4 = 6.',
+  'flashcards.template.ex4.prompt':
+    'Mostre o vetor após a atribuição e rastreie cada índice visitado na busca por 5. Por que o segundo 5 não é visitado? Reinicie o código buscando 2, 7 e 9; informe o índice ou a ausência e a condição de parada.',
+  'flashcards.template.ex4.explanation':
+    'O lado direito da atribuição é calculado antes da escrita. A busca linear compara um elemento por vez, na ordem dos índices. encontrado começa em -1 e só muda quando há acerto; break encerra no primeiro, sem alterar o vetor. A ausência de acerto percorre as quatro posições e conserva -1; encontrar no índice 0 é sucesso.',
+  'flashcards.template.ex4.trace':
+    'O índice 1 recebe 4 + 2 + 1 = 7; o vetor fica [2, 7, 5, 5]. Busca por 5: 0: 2 ≠ 5; 1: 7 ≠ 5; 2: 5 = 5, então encontrado = 2 e break encerra a busca. O índice 3 não é visitado. Reiniciando: alvo 2 → índice 0; alvo 7 → índice 1; alvo 9 → -1, após comparar os índices 0, 1, 2 e 3. O índice 1 já não guarda o antigo valor 4.',
+  'flashcards.template.ex5.prompt':
+    'Separe o cálculo em dobrar, somar_bonus e preparar. Explique a responsabilidade de cada função e desenhe a ordem de chamadas e retornos para preparar(3) e preparar(0). Preveja a saída; depois reinicie com pontos = 5 e compare o estado de quem chamou.',
+  'flashcards.template.ex5.explanation':
+    'A decomposição separa responsabilidades: dobrar só multiplica; somar_bonus só soma; preparar coordena as duas etapas. Cada chamada recebe seus próprios parâmetros e devolve um retorno. Reatribuir valor dentro de preparar não reatribui pontos de quem chamou; o resultado é recebido explicitamente em resultado. As funções menores podem ser verificadas separadamente: dobrar(3) = 6 e somar_bonus(6, 1) = 7.',
+  'flashcards.template.ex5.trace':
+    'preparar(3) chama dobrar(3), que devolve 6, e somar_bonus(6, 1), que devolve 7. resultado recebe 7 e pontos continua 3. preparar(0): dobrar devolve 0 e somar_bonus devolve 1. A saída é 7 3 1. Variação com pontos = 5 → saída 11 5 1: dobrar(5) devolve 10, somar_bonus(10, 1) devolve 11 e a segunda chamada com zero continua devolvendo 1.',
+  'flashcards.template.ex6.prompt':
+    'Qual vetor é impresso? Anote, para cada valor, se a função é chamada e o que é adicionado.',
+  'flashcards.template.ex6.explanation':
+    'O filtro acontece antes da chamada. append mantém a ordem das entradas que passaram na condição.',
+  'flashcards.template.ex6.trace':
+    '1 não passa; 3 passa; 2 não passa; 4 passa. Só 3 e 4 passam pelo teste; dobro devolve 6 e 8.',
+  'flashcards.template.ex7.prompt':
+    'Simulado 1: qual é o total? Justifique o valor inicial, o limite e o teste de paridade.',
+  'flashcards.template.ex7.explanation':
+    'O total começa em 5, não em zero. A condição aceita ímpares, não pares.',
+  'flashcards.template.ex7.trace':
+    'O laço usa 2, 3 e 4; apenas 3 é ímpar e acrescenta 3 ao total 5. O resultado é 8.',
+  'flashcards.template.ex8.prompt':
+    'Simulado 2: qual valor é impresso? Mostre o vetor final e o índice lido.',
+  'flashcards.template.ex8.explanation':
+    'A escrita ocorre no índice 1; a impressão lê o índice 0, que já valia 4.',
+  'flashcards.template.ex8.trace':
+    'O vetor muda para [4, 4]; alterar um elemento não muda o outro. valores[0] continua 4.',
+  'flashcards.template.ex9.prompt':
+    'Simulado 3: qual é o retorno? Considere que > não inclui a igualdade.',
+  'flashcards.template.ex9.explanation':
+    '4 > 4 é falso. O primeiro return não é executado; vale o retorno depois do if.',
+  'flashcards.template.ex9.trace': 'A primeira condição é falsa, então a função devolve 4 + 1 = 5.',
+  'flashcards.template.day1.card1.question':
+    'Qual é a diferença entre // e % em inteiros positivos?',
+  'flashcards.template.day1.card1.answer':
+    '// é o quociente inteiro; % é o resto. Exemplo: 11 // 3 = 3 e 11 % 3 = 2.',
+  'flashcards.template.day1.card2.question': 'Em x = x * 2 + 3, com x valendo 4, qual é o novo x?',
+  'flashcards.template.day1.card2.answer':
+    '11, do tipo int. A multiplicação vem antes da soma: 4 * 2 = 8 e 8 + 3 = 11. O lado direito usa o x antigo; só depois a atribuição substitui seu valor.',
+  'flashcards.template.day2.card1.question': 'Quando um elif é testado?',
+  'flashcards.template.day2.card1.answer':
+    'Quando os ramos anteriores da mesma cadeia foram falsos. Se a cadeia estiver dentro de outro if, sua condição externa precisa permitir a entrada primeiro. Depois do primeiro ramo verdadeiro, os demais não executam.',
+  'flashcards.template.day2.card2.question':
+    'Como and, or e not decidem se um bloco aninhado pode executar?',
+  'flashcards.template.day2.card2.answer':
+    'and exige as duas condições verdadeiras; or aceita ao menos uma; not inverte verdadeiro/falso. Com tem_material True e bloqueado False, tem_material and not bloqueado é True, permitindo testar a decisão interna. Um if posterior é independente.',
+  'flashcards.template.day3.card1.question': 'Quais valores range(1, 5) produz?',
+  'flashcards.template.day3.card1.answer':
+    '1, 2, 3 e 4. O início entra e o limite final 5 fica de fora.',
+  'flashcards.template.day3.card2.question': 'O que significa acumular apenas números pares?',
+  'flashcards.template.day3.card2.answer':
+    'Inicializar um total e, em cada iteração, somar só se numero % 2 == 0. Em [1, 2, 3, 4], somam-se 2 e 4.',
+  'flashcards.template.day4.card1.question':
+    'Qual é o índice do primeiro elemento de um vetor em Python?',
+  'flashcards.template.day4.card1.answer': '0. Em [2, 4, 5], os índices 0, 1 e 2 guardam 2, 4 e 5.',
+  'flashcards.template.day4.card2.question':
+    'Como uma busca linear distingue a primeira ocorrência de um valor ausente?',
+  'flashcards.template.day4.card2.answer':
+    'Percorra os índices em ordem, compare o elemento com o alvo e pare no primeiro acerto. Usando encontrado = -1, -1 significa ausência; 0 é um índice válido. Em [2, 7, 5, 5], buscar 5 retorna 2 e buscar 9 mantém -1.',
+  'flashcards.template.day5.card1.question': 'Qual é a diferença entre argumento e retorno?',
+  'flashcards.template.day5.card1.answer':
+    'O argumento é o valor entregue à função; o retorno é o valor devolvido por return para quem chamou.',
+  'flashcards.template.day5.card2.question':
+    'Como decompor e conferir uma função que dobra um número e soma um bônus?',
+  'flashcards.template.day5.card2.answer':
+    'Defina a responsabilidade de cada função: dobrar multiplica, somar_bonus adiciona e preparar encadeia os retornos. Confira cada etapa e a composição: preparar(3) usa 6 e devolve 7 com bônus 1. O parâmetro local não reatribui a variável original.',
+  'flashcards.template.day6.card1.question':
+    'Em um laço com if e chamada de função, qual é a ordem do rastreio?',
+  'flashcards.template.day6.card1.answer':
+    'Ler o elemento, testar a condição e, se verdadeira, executar a função e usar o retorno. Repetir com o próximo elemento.',
+  'flashcards.template.day6.card2.question':
+    'Filtrar [1, 3, 2, 4] por valor >= 3 e dobrar produz o quê?',
+  'flashcards.template.day6.card2.answer':
+    '[6, 8]. Passam 3 e 4, nesta ordem; a função devolve o dobro de cada um.',
+  'flashcards.template.day7.card1.question': 'Como corrigir um erro de limite em um laço?',
+  'flashcards.template.day7.card1.answer':
+    'Liste a primeira e a última iteração reais, compare com o intervalo esperado e teste uma entrada na fronteira.',
+  'flashcards.template.day7.card2.question': 'O que registrar em um caderno de erros útil?',
+  'flashcards.template.day7.card2.answer':
+    'A resposta dada, a regra usada incorretamente, o rastreio correto e uma nova questão que teste a mesma dificuldade.',
+  'flashcards.template.block.review': 'Revisão',
+  'flashcards.template.block.theory': 'Teoria',
+  'flashcards.template.block.practice': 'Prática',
+  'flashcards.template.block.cards': 'Cartões',
+  'flashcards.template.block.mock_exam': 'Simulado',
+  'flashcards.template.block.correction': 'Correção',
+  'flashcards.template.preview.title': 'Programa de sete dias',
+  'flashcards.template.preview.summary': '7 dias · {minutes} minutos · 14 candidatos a cartão',
+  'flashcards.template.preview.notice':
+    'Revise o roteiro e os cartões. Abrir esta prévia não cria planos ou cartões e não concede XP.',
+  'flashcards.template.preview.day': 'Dia {number} — {date}',
+  'flashcards.template.preview.minutes': '{minutes} min',
+  'flashcards.template.preview.exercise': 'Exercício {number}',
+  'flashcards.template.preview.solution': 'Ver resposta explicada',
+  'flashcards.template.preview.answer': 'Saída esperada: {answer}',
+  'flashcards.template.preview.candidates': 'Candidatos editáveis',
+  'flashcards.template.preview.card': 'Cartão {number}',
+  'flashcards.template.preview.select': 'Selecionar cartão {number} do dia {day}',
+  'flashcards.template.preview.question': 'Pergunta',
+  'flashcards.template.preview.cardAnswer': 'Resposta',
+  'flashcards.template.preview.subject': 'Assunto',
+  'flashcards.template.preview.useCards': 'Revisar cartões selecionados',
+  'flashcards.template.preview.selectionError':
+    'Selecione pelo menos um cartão e preencha pergunta, resposta e assunto. Remova caracteres inválidos e revise os campos indicados.',
+  'flashcards.template.preview.week': 'Semana de {date}',
+  'flashcards.template.preview.propose': 'Preparar proposta da semana de {date}',
+  'flashcards.template.preview.weekNotice':
+    'Cada semana precisa de uma proposta completa e da sua confirmação. Os dias preservados continuam como estão.',
+  'flashcards.template.preview.outside':
+    'Esta semana continua apenas na prévia. A janela de planejamento permite a semana atual e a próxima.',
+  'flashcards.template.preview.preserved':
+    'Nenhum dia deste roteiro pode ser alterado nesta semana.',
+  'flashcards.template.preview.protected': '{count} dia(s) preservado(s).',
+  'pwa.update.title': 'Atualização disponível',
+  'pwa.update.available':
+    'Uma nova versão está pronta. Ao atualizar, vamos salvar seu trabalho e reabrir o app.',
+  'pwa.update.action': 'Atualizar agora',
+  'pwa.update.checking': 'Preparando a atualização…',
+  'pwa.update.saving': 'Salvando seu trabalho antes de atualizar…',
+  'pwa.update.activating': 'Atualizando o app. Aguarde…',
+  'pwa.update.busy': 'Conclua a atividade em andamento e tente atualizar novamente.',
+  'pwa.update.otherWindows':
+    'Feche as outras abas ou janelas do KairyaQuest e tente atualizar novamente.',
+  'pwa.update.saveFailed':
+    'Não foi possível salvar seu trabalho. Continue nesta página e tente atualizar novamente.',
+  'pwa.update.error':
+    'Não foi possível atualizar o app. Seu trabalho continua nesta página. Tente novamente.',
+  'pwa.update.unavailableTitle': 'Atualização do app indisponível',
+  'pwa.update.registrationFailed':
+    'Você pode continuar usando o KairyaQuest neste navegador. Não foi possível verificar novas versões.',
+  'pwa.update.unsupported':
+    'Você pode continuar usando o KairyaQuest neste navegador. A atualização do app não está disponível aqui.',
+  'drafts.title': 'Rascunhos neste dispositivo',
+  'drafts.intro': 'Retome o que ficou neste aparelho. Abrir um item não envia pedidos.',
+  'drafts.expiry':
+    'Rascunhos ficam disponíveis por 30 dias desde a edição. Pedidos pendentes e revisões não expiram automaticamente.',
+  'drafts.offline':
+    'Você está offline. O contexto do editor é a última informação recebida; confirme os dados ao se reconectar.',
+  'drafts.readOnly': 'Aguarde o término da operação atual para abrir ou descartar itens.',
+  'drafts.refresh': 'Atualizar lista local',
+  'drafts.loading': 'Carregando dados deste dispositivo…',
+  'drafts.available': 'Rascunhos disponíveis',
+  'drafts.empty': 'Nenhum rascunho disponível nesta conta.',
+  'drafts.updated': 'Editado em {date}',
+  'drafts.expires': 'Disponível até {date}',
+  'drafts.saved': 'Salvo neste dispositivo',
+  'drafts.open': 'Abrir rascunho de {kind} {number}',
+  'drafts.discard': 'Descartar rascunho de {kind} {number}',
+  'drafts.kind.tutor': 'Conversa com a Kairya',
+  'drafts.kind.evidence': 'Evidência de missão',
+  'drafts.kind.reschedule': 'Reagendamento',
+  'drafts.kind.weekly': 'Plano semanal',
+  'drafts.kind.card': 'Cartão de estudo',
+  'drafts.kind.suggestion': 'Sugestão de cartões',
+  'drafts.operations': 'Pedidos para retomar',
+  'drafts.operationsHelp':
+    'Cada pedido conserva sua identidade e conteúdo. O editor retoma o mais recente primeiro; os anteriores continuam disponíveis após sua reconciliação. Nada será reenviado automaticamente.',
+  'drafts.noOperations': 'Nenhum pedido pendente neste dispositivo.',
+  'drafts.operation': 'Pedido {number} de {kind}',
+  'drafts.unknown': 'Resultado desconhecido',
+  'drafts.prepared': 'Preparado, sem confirmação de envio',
+  'drafts.created': 'Preparado em {date}',
+  'drafts.openOperation': 'Retomar pedidos de {kind} {number}',
+  'drafts.downloads': 'Downloads e revisões',
+  'drafts.downloadSummary':
+    '{downloads} download(s) e {reviews} revisão(ões) local(is) nesta conta.',
+  'drafts.removeDownloads': 'Remover todos os downloads',
+  'drafts.confirmDownloadsTitle': 'Remover os downloads deste aparelho?',
+  'drafts.confirmDownloadsBody':
+    'Todos os baralhos baixados desta conta serão removidos deste aparelho. Cartões no servidor e rascunhos serão preservados. Se houver revisões locais, a remoção será bloqueada; sincronize explicitamente antes de tentar novamente.',
+  'drafts.confirmDownloads': 'Remover downloads',
+  'drafts.downloadsRemoved': 'Downloads removidos deste dispositivo.',
+  'drafts.confirmTitle': 'Descartar este rascunho?',
+  'drafts.confirmBody':
+    'O texto salvo deste rascunho será removido deste aparelho. Pedidos preparados e com resultado desconhecido serão preservados, assim como revisões e dados do servidor. Esta ação não pode ser desfeita.',
+  'drafts.confirm': 'Descartar rascunho',
+  'drafts.discarded': 'Rascunho descartado deste dispositivo.',
+  'drafts.error.busy': 'Aguarde a operação em andamento e tente novamente.',
+  'drafts.error.quota':
+    'O espaço local está cheio. Preserve seu texto e remova downloads somente após sincronizar as revisões.',
+  'drafts.error.schema':
+    'Os dados locais usam um formato incompatível. Nada foi removido. Atualize o aplicativo antes de tentar novamente.',
+  'drafts.error.blocked':
+    'Outra aba bloqueou a abertura dos dados locais. Feche as abas antigas e atualize esta lista.',
+  'drafts.error.scope':
+    'Esta sessão não pode acessar os dados locais. Entre novamente na conta correta.',
+  'drafts.error.conflict':
+    'Outra aba alterou os dados. O conteúdo mais recente foi preservado. Atualize a lista antes de tentar novamente.',
+  'drafts.error.access':
+    'O navegador não permitiu acessar os dados deste aparelho. Verifique a permissão de armazenamento e tente novamente.',
+  'drafts.error.reviews':
+    'Há revisões locais que precisam ser preservadas. Abra os cartões e sincronize explicitamente antes de remover downloads.',
+  'drafts.error.generic':
+    'Não foi possível concluir a operação local. Nada foi anunciado como salvo ou removido. Atualize a lista e tente novamente.',
+  'drafts.openAction': 'Abrir rascunho',
+  'drafts.resumeAction': 'Retomar pedidos',
+
+  'flashcards.page.title': 'Flashcards — estudo e revisão',
+  'flashcards.page.subtitle':
+    'Crie cartões, estude offline e sincronize suas revisões quando quiser.',
+  'flashcards.page.tabs.label': 'Seções de flashcards',
+  'flashcards.page.tabs.library': 'Baralhos',
+  'flashcards.page.tabs.study': 'Estudar',
+  'flashcards.page.tabs.editor': 'Criar e editar',
+  'flashcards.page.tabs.suggestions': 'Sugestões com IA',
+  'flashcards.page.frozen':
+    'Atualização em andamento: a edição e o envio estão bloqueados temporariamente.',
+  'flashcards.page.loading': 'Carregando seus baralhos…',
+
+  'flashcards.sync.title': 'Estado local e sincronização',
+  'flashcards.sync.network.online': 'Online',
+  'flashcards.sync.network.offline': 'Offline',
+  'flashcards.sync.offlineHint':
+    'Você está offline. Suas revisões continuam salvas neste aparelho até você sincronizar.',
+  'flashcards.sync.pending.zero': 'Nenhuma revisão pendente',
+  'flashcards.sync.pending.one': '1 revisão pendente',
+  'flashcards.sync.pending.other': '{count} revisões pendentes',
+  'flashcards.sync.conflicts.zero': 'Nenhum conflito',
+  'flashcards.sync.conflicts.one': '1 conflito local',
+  'flashcards.sync.conflicts.other': '{count} conflitos locais',
+  'flashcards.sync.receipts.other': '{count} recibo(s) confirmado(s)',
+  'flashcards.sync.action': 'Sincronizar revisões',
+  'flashcards.sync.syncing': 'Sincronizando…',
+  'flashcards.sync.result':
+    'Sincronização concluída: {confirmed} confirmada(s), {conflicts} conflito(s), {pending} pendente(s).',
+  'flashcards.sync.error.frozen':
+    'A sincronização está bloqueada durante a atualização do aplicativo.',
+  'flashcards.sync.error.failed':
+    'Não foi possível sincronizar agora. Suas revisões continuam salvas neste aparelho.',
+  'flashcards.sync.conflictsTitle': 'Conflitos locais para resolver',
+  'flashcards.sync.conflictItem': 'Cartão #{cardId} ({reason})',
+  'flashcards.sync.conflictReason.content_changed': 'conteúdo alterado no servidor',
+  'flashcards.sync.conflictReason.review_changed': 'revisão mais recente no servidor',
+  'flashcards.sync.conflictReason.card_missing': 'cartão não encontrado no snapshot',
+  'flashcards.sync.discardConflict': 'Descartar conflito local',
+
+  'flashcards.decks.title': 'Seus baralhos',
+  'flashcards.decks.emptyTitle': 'Nenhum baralho encontrado',
+  'flashcards.decks.emptyBody':
+    'Crie seu primeiro baralho manual ou gere sugestões a partir de um resumo.',
+  'flashcards.decks.emptyAction': 'Criar primeiro baralho',
+  'flashcards.decks.create': 'Novo baralho',
+  'flashcards.decks.refresh': 'Atualizar baralhos',
+  'flashcards.decks.loadMore': 'Carregar mais baralhos',
+  'flashcards.decks.counts': '{total} cartão(ões) · {due} para revisar',
+  'flashcards.decks.status.offline': 'Disponível offline',
+  'flashcards.decks.status.onlineOnly': 'Somente online',
+  'flashcards.decks.study': 'Estudar',
+  'flashcards.decks.studyDeck': 'Estudar: {title}',
+  'flashcards.decks.newCard': 'Adicionar cartão',
+  'flashcards.decks.download': 'Baixar offline',
+  'flashcards.decks.refreshOffline': 'Atualizar cópia offline',
+  'flashcards.decks.downloading': 'Baixando…',
+  'flashcards.decks.downloaded': 'Baralho salvo neste aparelho para estudo offline.',
+  'flashcards.decks.removeOffline': 'Remover cópia offline',
+  'flashcards.decks.editCards': 'Editar cartões ({count})',
+  'flashcards.decks.editCardAction': 'Editar: {question}',
+  'flashcards.decks.error.pendingReviews':
+    'Há revisões locais pendentes neste baralho. Sincronize antes de remover a cópia offline.',
+  'flashcards.decks.error.downloadFailed':
+    'Não foi possível baixar o baralho agora. Tente de novo.',
+  'flashcards.decks.error.loadFailed': 'Não foi possível atualizar a lista de baralhos.',
+
+  'flashcards.study.title': 'Sessão de estudo',
+  'flashcards.study.noDeck': 'Escolha um baralho baixado para estudar offline.',
+  'flashcards.study.needDownload': 'Baixe este baralho para estudar offline.',
+  'flashcards.study.downloadNow': 'Baixar para estudar',
+  'flashcards.study.remaining': '{count} restante(s) nesta sessão',
+  'flashcards.study.allDoneTitle': 'Tudo revisado por enquanto',
+  'flashcards.study.allDoneBody':
+    'Nenhuma revisão vence agora neste baralho. Volte quando o próximo intervalo vencer ou sincronize suas revisões.',
+  'flashcards.study.question': 'Pergunta',
+  'flashcards.study.answer': 'Resposta',
+  'flashcards.study.step': 'Etapa {step} de 5',
+  'flashcards.study.reveal': 'Revelar resposta',
+  'flashcards.study.again': 'Errei',
+  'flashcards.study.remembered': 'Lembrei',
+  'flashcards.study.savedLocal': 'Revisão salva neste aparelho.',
+  'flashcards.study.error.failed': 'Não foi possível registrar a revisão localmente.',
+
+  'flashcards.editor.titleCreateDeck': 'Novo baralho',
+  'flashcards.editor.titleCreateCard': 'Novo cartão',
+  'flashcards.editor.titleEditCard': 'Editar cartão',
+  'flashcards.editor.modeCreateDeck': 'Criar baralho',
+  'flashcards.editor.modeCreateCard': 'Criar cartão',
+  'flashcards.editor.deckSelect': 'Baralho',
+  'flashcards.editor.deckTitle': 'Título do baralho',
+  'flashcards.editor.deckTitleHelp': 'De 1 a 120 caracteres.',
+  'flashcards.editor.question': 'Pergunta',
+  'flashcards.editor.questionHelp': 'Texto simples de 1 a 500 caracteres.',
+  'flashcards.editor.answer': 'Resposta',
+  'flashcards.editor.answerHelp': 'Texto simples de 1 a 4000 caracteres.',
+  'flashcards.editor.subject': 'Assunto',
+  'flashcards.editor.subjectHelp': 'De 1 a 120 caracteres.',
+  'flashcards.editor.submitCreateDeck': 'Salvar baralho',
+  'flashcards.editor.submitCreateCard': 'Salvar cartão',
+  'flashcards.editor.submitEditCard': 'Salvar alterações',
+  'flashcards.editor.submitting': 'Salvando…',
+  'flashcards.editor.draft.saving': 'Salvando rascunho…',
+  'flashcards.editor.draft.saved': 'Rascunho salvo neste dispositivo',
+  'flashcards.editor.draft.error':
+    'Não foi possível gravar o rascunho no dispositivo. Seu texto continua na tela.',
+  'flashcards.editor.success.deckCreated': 'Baralho criado.',
+  'flashcards.editor.success.cardCreated': 'Cartão salvo no baralho.',
+  'flashcards.editor.success.cardUpdated': 'Cartão atualizado.',
+  'flashcards.editor.error.required': 'Preencha este campo.',
+  'flashcards.editor.error.tooLong': 'Passou do limite de caracteres.',
+  'flashcards.editor.error.invalidChars': 'Remova caracteres inválidos deste campo.',
+  'flashcards.editor.error.noDeck': 'Escolha ou crie um baralho primeiro.',
+  'flashcards.editor.error.contentConflict':
+    'Este cartão foi alterado em outro lugar. Atualize a cópia do baralho antes de salvar; seu rascunho foi preservado.',
+  'flashcards.editor.error.saveFailed':
+    'Não foi possível salvar no servidor. Seu rascunho continua salvo neste aparelho.',
+
+  'flashcards.suggestions.title': 'Sugerir cartões com IA',
+  'flashcards.suggestions.notice':
+    'Os candidatos gerados ficam apenas na prévia até você escolher e salvar manualmente.',
+  'flashcards.suggestions.deck': 'Baralho de destino',
+  'flashcards.suggestions.subject': 'Assunto',
+  'flashcards.suggestions.sourceText': 'Texto-fonte para gerar cartões',
+  'flashcards.suggestions.sourceHelp': 'Cole notas ou resumo (1 a 4000 caracteres).',
+  'flashcards.suggestions.count': 'Quantidade de candidatos (1 a 10)',
+  'flashcards.suggestions.generate': 'Gerar candidatos',
+  'flashcards.suggestions.generating': 'Gerando candidatos…',
+  'flashcards.suggestions.candidatesTitle': 'Candidatos para revisar',
+  'flashcards.suggestions.candidateLabel': 'Candidato {number}',
+  'flashcards.suggestions.selectCandidate': 'Incluir candidato {number}',
+  'flashcards.suggestions.removeCandidate': 'Excluir candidato {number}',
+  'flashcards.suggestions.saveSelected': 'Salvar selecionados no baralho',
+  'flashcards.suggestions.saving': 'Salvando selecionados…',
+  'flashcards.suggestions.savedCount': '{count} cartão(ões) salvo(s) no baralho.',
+  'flashcards.suggestions.error.generateFailed':
+    'Não foi possível gerar sugestões agora. Seu texto-fonte foi preservado.',
+  'flashcards.suggestions.error.dailyLimit':
+    'Limite diário de IA atingido. Seu texto-fonte foi preservado.',
+  'flashcards.suggestions.error.unavailable':
+    'Serviço de sugestões indisponível no momento. Seu texto-fonte foi preservado.',
+  'flashcards.suggestions.error.saveFailed':
+    'Não foi possível salvar os cartões selecionados. Suas edições continuam preservadas.',
+  'flashcards.suggestions.error.selection':
+    'Escolha um baralho e selecione pelo menos um candidato válido.',
+  'pwa.install.title': 'Adicionar à tela inicial',
+  'pwa.install.description':
+    'Adicione um atalho para abrir o KairyaQuest pela tela inicial. Você também pode continuar usando esta página.',
+  'pwa.install.action': 'Instalar app',
+  'pwa.install.helpTitle': 'Como adicionar à tela inicial',
+  'pwa.install.android':
+    'No Android: abra o menu do navegador e procure Instalar ou Adicionar à tela inicial, se disponível. Os nomes podem variar conforme o navegador.',
+  'pwa.install.ios':
+    'No iPhone com Safari: use Compartilhar e Adicionar à Tela de Início. Ative Abrir como App da Web, se essa opção aparecer.',
+  'pwa.install.prompting': 'Confirme a instalação no navegador. Seu estudo continua aberto.',
+  'pwa.install.accepted': 'Pedido de instalação aceito. Aguarde a confirmação do navegador.',
+  'pwa.install.dismissed': 'Instalação cancelada. Você pode continuar usando esta página.',
+  'pwa.install.completed': 'O navegador concluiu a ação de instalar ou abrir o app.',
+  'pwa.install.error':
+    'Não foi possível iniciar a instalação. Tente novamente ou use o menu do navegador.',
+  'drafts.page.title': 'Rascunhos e pendências locais',
+  'drafts.page.subtitle': 'Gerencie trabalhos salvos neste dispositivo e retome envios pendentes.',
+  'missions.drafts.loading': 'Carregando rascunhos das missões…',
+  'missions.drafts.error':
+    'Não foi possível carregar rascunhos locais das missões. O texto digitado agora continua apenas nesta tela.',
+  'auth.field.email': 'E-mail',
+  'auth.field.password': 'Senha',
+  'auth.field.newPassword': 'Nova senha',
+  'auth.field.displayName': 'Nome de exibição',
+  'auth.validation.emailRequired': 'Informe seu e-mail.',
+  'auth.validation.passwordRequired': 'Informe sua senha.',
+  'auth.validation.passwordTooShort': 'A senha deve ter pelo menos 15 caracteres.',
+  'auth.validation.passwordTooLong': 'A senha deve ter no máximo 128 caracteres.',
+  'auth.validation.displayNameRequired': 'Informe como deseja ser chamado.',
+  'auth.error.invalidCredentials': 'E-mail ou senha inválidos.',
+  'auth.error.rateLimited':
+    'Muitas tentativas seguidas. Aguarde um momento antes de tentar novamente.',
+  'auth.error.offline': 'Sem conexão com o servidor. Verifique sua internet e tente novamente.',
+  'auth.error.emailNotVerified': 'Confirme seu e-mail antes de entrar.',
+  'auth.error.invalidToken': 'Este link expirou ou já foi utilizado. Solicite um novo.',
+  'auth.error.generic': 'Não foi possível concluir a solicitação agora. Tente novamente.',
+  'auth.gate.checking': 'Verificando sua sessão…',
+  'auth.gate.offlineExpired':
+    'Sua sessão offline expirou. Conecte-se e entre novamente para continuar.',
+  'auth.gate.bootstrapError':
+    'Não foi possível verificar sua sessão agora. Tente novamente ou entre na sua conta.',
+  'auth.gate.retry': 'Tentar novamente',
+  'auth.gate.goToLogin': 'Ir para entrar',
+  'auth.login.title': 'Entrar no KairyaQuest',
+  'auth.login.subtitle': 'Acesse suas missões, planos e flashcards.',
+  'auth.login.submit': 'Entrar',
+  'auth.login.submitting': 'Entrando…',
+  'auth.login.toRegister': 'Criar conta',
+  'auth.login.toForgot': 'Esqueci minha senha',
+  'auth.login.toVerify': 'Reenviar confirmação de e-mail',
+  'auth.register.title': 'Criar conta',
+  'auth.register.subtitle': 'Seu cadastro começa após confirmar o e-mail.',
+  'auth.register.submit': 'Criar conta',
+  'auth.register.submitting': 'Enviando cadastro…',
+  'auth.register.accepted':
+    'Se os dados estiverem disponíveis, enviaremos um link de confirmação para o e-mail informado.',
+  'auth.register.toLogin': 'Já tenho conta — entrar',
+  'auth.verify.title': 'Confirmar e-mail',
+  'auth.verify.confirmPrompt': 'Confirme seu endereço de e-mail para liberar o acesso.',
+  'auth.verify.confirmAction': 'Confirmar e-mail',
+  'auth.verify.confirming': 'Confirmando…',
+  'auth.verify.confirmed': 'E-mail confirmado. Agora você pode entrar com sua conta.',
+  'auth.verify.requestSubtitle': 'Informe seu e-mail para receber um novo link de confirmação.',
+  'auth.verify.requestAction': 'Enviar link de confirmação',
+  'auth.verify.requesting': 'Enviando…',
+  'auth.verify.requested': 'Se a conta existir e precisar de confirmação, enviaremos um novo link.',
+  'auth.verify.toLogin': 'Ir para entrar',
+  'auth.reset.requestTitle': 'Recuperar senha',
+  'auth.reset.requestSubtitle': 'Informe seu e-mail para receber instruções de redefinição.',
+  'auth.reset.requestAction': 'Enviar instruções',
+  'auth.reset.requesting': 'Enviando…',
+  'auth.reset.requested':
+    'Se o e-mail estiver cadastrado, enviaremos instruções para redefinir a senha.',
+  'auth.reset.confirmTitle': 'Definir nova senha',
+  'auth.reset.confirmSubtitle': 'Escolha uma nova senha para acessar sua conta.',
+  'auth.reset.confirmAction': 'Salvar nova senha',
+  'auth.reset.confirming': 'Salvando…',
+  'auth.reset.confirmed': 'Senha redefinida. Entre novamente com a nova senha.',
+  'auth.reset.missingToken': 'Abra o link completo enviado para o seu e-mail ou solicite um novo.',
+  'auth.reset.toLogin': 'Voltar para entrar',
+  'auth.reset.toRequest': 'Solicitar novo link',
+  'auth.sessions.pageTitle': 'Conta e sessões',
+  'auth.sessions.pageSubtitle': 'Gerencie seus dispositivos conectados e o encerramento seguro.',
+  'auth.sessions.title': 'Sessões ativas',
+  'auth.sessions.loading': 'Carregando sessões…',
+  'auth.sessions.loadFailed': 'Não foi possível carregar as sessões agora.',
+  'auth.sessions.offline':
+    'Lista remota indisponível offline. Você ainda pode encerrar a sessão deste aparelho.',
+  'auth.sessions.retry': 'Atualizar sessões',
+  'auth.sessions.empty': 'Nenhuma sessão encontrada.',
+  'auth.sessions.currentBadge': 'Sessão atual',
+  'auth.sessions.createdAt': 'Criada em',
+  'auth.sessions.lastSeenAt': 'Último uso',
+  'auth.sessions.expiresAt': 'Expira em',
+  'auth.sessions.revoke': 'Encerrar sessão',
+  'auth.sessions.revoking': 'Encerrando…',
+  'auth.sessions.revoked': 'Sessão encerrada.',
+  'auth.sessions.revokeError': 'Não foi possível encerrar esta sessão.',
+  'auth.sessions.logout': 'Sair deste aparelho',
+  'auth.sessions.logoutAll': 'Sair de todos os aparelhos',
+  'auth.sessions.confirmTitle': 'Descartar itens locais ao sair?',
+  'auth.sessions.confirmBody':
+    'Existem {drafts} rascunho(s), {pending} operação(ões) pendente(s), {downloads} baralho(s) baixado(s) e {reviews} revisão(ões) local(is) não confirmada(s) neste aparelho. Eles serão removidos ao sair.',
+  'auth.sessions.confirmAction': 'Confirmar saída',
+  'auth.sessions.logoutError': 'Não foi possível concluir a saída. Tente novamente.',
+  'auth.sessions.offlineCapability': 'Acesso offline ativo neste aparelho até {date}.',
+  'auth.sessions.noOfflineCapability':
+    'Entre novamente online para preparar o modo offline neste aparelho.',
 } as const

@@ -12,3 +12,11 @@ export { COMPLETION_FAILURE_BY_CODE, describeCompletionFailure } from './complet
 export { EVALUATION_FAILURE_BY_CODE, describeEvaluationFailure } from './evaluationFailure'
 export { RESCHEDULE_FAILURE_BY_CODE, describeRescheduleFailure } from './rescheduleFailure'
 export { START_FAILURE_BY_CODE, describeStartFailure } from './startFailure'
+
+export {
+  useCompletionRegistry,
+  type CompletionRegistry,
+  type UseCompletionRegistryResult,
+} from './useCompletionRegistry'
+export { evidenceDraftCodec, rescheduleDraftCodec } from './missionDrafts'
+export type { OpenReschedule, RescheduleDraft } from './types'

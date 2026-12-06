@@ -2,11 +2,27 @@
 
 from datetime import timedelta
 
-from kairyaquest.core.config import Settings
+from kairyaquest.core.config import ConfiguracaoDeIA, Settings
+from kairyaquest.modules.ai_usage.domain import AIPolicy
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.service import Tutoria
 
 _tutoria: Tutoria | None = None
+
+
+def politica_ia_da_configuracao(config: ConfiguracaoDeIA) -> AIPolicy:
+    """Converte os 9 campos `ai_*` de configuracao em `AIPolicy`."""
+    return AIPolicy(
+        user_daily_requests=config.ai_user_daily_requests,
+        global_daily_requests=config.ai_global_daily_requests,
+        user_daily_tokens=config.ai_user_daily_tokens,
+        global_daily_tokens=config.ai_global_daily_tokens,
+        global_requests_per_minute=config.ai_global_requests_per_minute,
+        global_tokens_per_minute=config.ai_global_tokens_per_minute,
+        user_concurrency=config.ai_user_concurrency,
+        global_concurrency=config.ai_global_concurrency,
+        reserved_ttl_seconds=config.ai_reserved_ttl_seconds,
+    )
 
 
 def get_tutoria() -> Tutoria | None:
@@ -33,5 +49,7 @@ def get_tutoria() -> Tutoria | None:
             turnos_por_dia=settings.tutor_daily_turn_limit,
             limite=timedelta(seconds=settings.tutor_timeout_seconds),
             modelo=MODELO_GROQ,
+            politica_ia=politica_ia_da_configuracao(settings),
+            max_tokens=settings.tutor_max_tokens,
         )
     return _tutoria

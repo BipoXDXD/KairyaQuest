@@ -16,9 +16,10 @@ test('a regra global de movimento reduzido zera animação, transição e rolage
 })
 
 // O E2E de `layout.spec.ts` mede a folga no celular; aqui, que ela só vale
-// abaixo do lg e fica na escala (24 passos = 96 px).
+// abaixo do lg e fica na escala (24 passos = 96 px), somada à área segura
+// aprovada para que a folga acompanhe o FAB elevado sobre a barra do sistema.
 test('a folga do botão fixo da Kairya só vale abaixo do lg', () => {
   expect(css).toContain(
-    '.area-main--fab-clearance { @variant max-lg { padding-bottom: calc(var(--spacing) * 24); } }',
+    '.area-main--fab-clearance { @variant max-lg { padding-bottom: calc(var(--spacing) * 24 + env(safe-area-inset-bottom, 0px)); } }',
   )
 })

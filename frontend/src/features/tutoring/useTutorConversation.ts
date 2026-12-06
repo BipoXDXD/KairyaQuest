@@ -1,6 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { postStream, requestJson } from '../../shared/api/client'
 import {
+  assertSessionContext,
+  getSessionContext,
+  type SessionContext,
+} from '../../shared/api/sessionContext'
+import type { SessionScope } from '../../shared/types/account'
+import { readDraft, saveDraft } from '../../shared/storage/draftRepository'
+import { DRAFT_TTL_MS, invalidLocalData, record } from '../../shared/storage/codecs'
+import {
+  listOperations,
+  prepareOperation,
+  settleOperation,
+  type PendingOperation,
+} from '../../shared/storage/pendingOperations'
+import { tutorDraftCodec, TutorDraftSession, withTutorOperation } from './tutorDraft'
+import {
   appendTurn,
   pendingFromHistory,
   replaceAction,
@@ -95,30 +110,50 @@ type TurnOutcome =
  * evento, e sem final o resultado e `unknown` do mesmo jeito -- ignorar nao
  * esconde nada.
  */
-async function runTurn(
+async function readTurn(
   pending: PendingQuestion,
   signal: AbortSignal,
   onQuestion: (question: MessageRead) => void,
   onDelta: (question: MessageRead | null, partial: string) => void,
+  context: SessionContext,
+  scope?: SessionScope,
 ): Promise<TurnOutcome> {
   let question: MessageRead | null = null
   let partial = ''
   try {
+    assertSessionContext(context, scope)
     const events = postStream(
       '/tutoring/messages',
       { client_message_id: pending.clientMessageId, content: pending.content },
       signal,
+      { scope },
     )
     for await (const { event, data } of events) {
+      if (signal.aborted) return { kind: 'aborted' }
+      assertSessionContext(context, scope)
       if (event === 'user_message') {
-        question = data as MessageRead
+        const received = data as MessageRead
+        if (
+          scope !== undefined &&
+          (received.client_message_id !== pending.clientMessageId ||
+            received.content !== pending.content)
+        )
+          continue
+        question = received
         onQuestion(question)
       } else if (event === 'delta') {
+        if (scope !== undefined && question === null) continue
         partial += (data as { text: string }).text
         onDelta(question, partial)
       } else if (event === 'done') {
+        if (
+          scope !== undefined &&
+          (question === null || (data as MessageRead).reply_to_id !== question.id)
+        )
+          continue
         return { kind: 'done', question, answer: data as MessageRead }
       } else if (event === 'error') {
+        if (scope !== undefined && question === null) continue
         const failure = describeStreamErrorEvent(data)
         return { kind: 'failed', question, partial, failure }
       }
@@ -136,6 +171,21 @@ async function runTurn(
       : { kind: 'failed', question, partial, failure }
   }
   return { kind: 'unknown', question, partial }
+}
+
+/** Abort encerra a espera de rede; uma finalização IDB já iniciada continua aguardada. */
+async function runTurn(...args: Parameters<typeof readTurn>): Promise<TurnOutcome> {
+  const signal = args[1]
+  let onAbort!: () => void
+  const aborted = new Promise<TurnOutcome>((resolve) => {
+    onAbort = () => resolve({ kind: 'aborted' })
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    return await Promise.race([readTurn(...args), aborted])
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
 }
 
 /** O que "Tentar de novo" reenvia em cada estado. */
@@ -165,12 +215,108 @@ function retryTargetOf(send: SendState, history: HistoryState): PendingQuestion 
  * aborta na desmontagem. Abortar e a desconexao que o backend grava como
  * `interrompida`; o reenvio com o mesmo id, depois, e seguro.
  */
-export function useTutorConversation(): UseTutorConversationResult {
+export type TutorDraftStatus =
+  { status: 'loading' | 'ready' | 'saving' | 'saved' } | { status: 'error'; error: unknown }
+
+export type PersistentTutorConversationResult = UseTutorConversationResult & {
+  canEdit: boolean
+  draftStatus: TutorDraftStatus
+  flushDraftWrites: () => Promise<void>
+  hasPendingDraftWrites: () => boolean
+}
+
+/** P2 passa snapshot.scope e remonta a árvore privada por conta + época. */
+export function useTutorConversation(
+  providedScope?: SessionScope,
+): PersistentTutorConversationResult {
+  // Também captura o contexto do render na chamada legada, antes de qualquer await.
+  const context = getSessionContext()
+  const renderedScope = providedScope ?? context.scope ?? undefined
+  const accountId = renderedScope?.accountId
+  const sessionId = renderedScope?.sessionId
+  const epoch = renderedScope?.epoch
+  const offlineUntil = renderedScope?.offlineUntil
+  const runtime = useMemo(
+    () =>
+      new TutorDraftSession(
+        accountId === undefined
+          ? undefined
+          : Object.freeze({
+              accountId,
+              sessionId: sessionId!,
+              epoch: epoch!,
+              offlineUntil: offlineUntil!,
+            }),
+        context,
+      ),
+    [accountId, sessionId, epoch, offlineUntil, context],
+  )
   const [history, setHistory] = useState<HistoryState>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [send, setSend] = useState<SendState>({ status: 'idle', answer: null })
-  const [draft, setDraft] = useState('')
+  const [draft, setDraftText] = useState('')
+  const [draftStatus, setDraftStatus] = useState<TutorDraftStatus>({
+    status: runtime.ready ? 'ready' : 'loading',
+  })
+  const [activeRuntime, setActiveRuntime] = useState(runtime)
+  if (activeRuntime !== runtime) {
+    setActiveRuntime(runtime)
+    setHistory({ status: 'loading' })
+    setSend({ status: 'idle', answer: null })
+    setDraftText('')
+    setDraftStatus({ status: runtime.ready ? 'ready' : 'loading' })
+  }
   const lifetime = useRef<AbortController | null>(null)
+  const isLive = useCallback(
+    (signal: AbortSignal) => {
+      if (signal.aborted) return false
+      try {
+        assertSessionContext(runtime.context, runtime.scope)
+        return true
+      } catch {
+        return false
+      }
+    },
+    [runtime],
+  )
+  const setDraft = useCallback(
+    (text: string) => {
+      const signal = lifetime.current!.signal
+      if (!runtime.ready || !isLive(signal)) return
+      const revision = runtime.edit(text)
+      setDraftText(text)
+      if (runtime.scope === undefined) return
+      const scope = runtime.scope
+      const now = Date.now()
+      setDraftStatus({ status: 'saving' })
+      runtime.enqueue(
+        async () => {
+          const saved = await saveDraft(
+            scope,
+            {
+              kind: 'tutor-message',
+              resourceKey: 'tutor:composer',
+              payload: { content: text, revision },
+              updatedAt: new Date(now).toISOString(),
+              expiresAt: new Date(now + DRAFT_TTL_MS).toISOString(),
+            },
+            runtime.storedRevision,
+            tutorDraftCodec,
+          )
+          runtime.saved(saved.revision)
+          if (isLive(signal) && runtime.editRevision === revision)
+            setDraftStatus({ status: 'saved' })
+        },
+        (error: unknown) => {
+          runtime.failed(error)
+          if (isLive(signal)) setDraftStatus({ status: 'error', error })
+        },
+      )
+    },
+    [runtime, isLive],
+  )
+  const flushDraftWrites = useCallback(() => runtime.flushDraftWrites(), [runtime])
+  const hasPendingDraftWrites = useCallback(() => runtime.hasPendingDraftWrites(), [runtime])
   // No máximo dois candidatos: a recarga atual e a leitura silenciosa atual.
   // Cada um guarda só o último callback por ação desde seu início. Leituras
   // posteriores começam vazias: o servidor volta a ser a fonte autoritativa.
@@ -205,12 +351,62 @@ export function useTutorConversation(): UseTutorConversationResult {
       reads.silent?.clear()
       reads.silent = null
     }
-  }, [])
+  }, [runtime])
+
+  useEffect(() => {
+    if (runtime.scope === undefined || runtime.ready) return
+    const signal = lifetime.current!.signal
+    let ignore = false
+    const scope = runtime.scope
+    void Promise.all([readDraft(scope, 'tutor:composer', tutorDraftCodec), listOperations(scope)])
+      .then(([saved, operations]) => {
+        if (ignore || !isLive(signal)) return
+        const pending = operations
+          .filter(
+            (operation) =>
+              operation.kind === 'tutor-message' && operation.resourceKey === 'tutor:composer',
+          )
+          .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))
+        for (const operation of pending) {
+          const body = record(operation.requestBody)
+          if (
+            typeof body.content !== 'string' ||
+            typeof body.client_message_id !== 'string' ||
+            body.client_message_id !== operation.operationId ||
+            Object.keys(body).length !== 2 ||
+            operation.fingerprint !==
+              JSON.stringify({ client_message_id: body.client_message_id, content: body.content })
+          )
+            return invalidLocalData()
+          runtime.operations.set(operation.operationId, operation)
+        }
+        runtime.hydrate(saved)
+        setDraftText(runtime.content)
+        setDraftStatus({ status: saved === null ? 'ready' : 'saved' })
+        const last = pending.at(-1)
+        if (last !== undefined) {
+          const body = last.requestBody as { client_message_id: string; content: string }
+          setSend({
+            status: 'unknown',
+            pending: { clientMessageId: body.client_message_id, content: body.content },
+            question: null,
+            partial: '',
+          })
+        }
+      })
+      .catch((error: unknown) => {
+        if (!ignore && isLive(signal)) setDraftStatus({ status: 'error', error })
+      })
+    return () => {
+      ignore = true
+    }
+  }, [runtime, attempt, isLive])
 
   const reloadHistory = useCallback(() => {
+    if (!isLive(lifetime.current!.signal)) return
     setHistory({ status: 'loading' })
     setAttempt((n) => n + 1)
-  }, [])
+  }, [isLive])
 
   // Geracao do historico: cada recarga pega um numero novo, e o `done` tambem
   // (ele sabe mais que qualquer GET que saiu antes dele). Uma lista que chega
@@ -236,14 +432,14 @@ export function useTutorConversation(): UseTutorConversationResult {
     }
     const requested = generation.current
     const updates = beginHistoryRead('reload')
-    requestJson<MessageRead[]>('/tutoring/messages', controller.signal)
+    requestJson<MessageRead[]>('/tutoring/messages', controller.signal, { scope: runtime.scope })
       .then((messages) => {
-        if (requested === generation.current) {
+        if (requested === generation.current && isLive(controller.signal)) {
           setHistory({ status: 'loaded', messages: reconcileActions(messages, updates) })
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
+        if (isLive(controller.signal)) {
           setHistory({ status: 'error' })
         }
       })
@@ -252,7 +448,7 @@ export function useTutorConversation(): UseTutorConversationResult {
       controller.abort()
       finishHistoryRead('reload', updates)
     }
-  }, [attempt, beginHistoryRead, finishHistoryRead])
+  }, [attempt, beginHistoryRead, finishHistoryRead, runtime, isLive])
 
   // Ids das respostas provisorias (-1, -2, ...): nunca colidem com os do banco.
   const placeholderIds = useRef(0)
@@ -276,9 +472,15 @@ export function useTutorConversation(): UseTutorConversationResult {
     // lista de antes do segundo turno.
     const id = (silentRequest.current += 1)
     const updates = beginHistoryRead('silent')
-    requestJson<MessageRead[]>('/tutoring/messages', lifetime.current!.signal)
+    requestJson<MessageRead[]>('/tutoring/messages', lifetime.current!.signal, {
+      scope: runtime.scope,
+    })
       .then((messages) => {
-        if (requested === generation.current && id === silentRequest.current) {
+        if (
+          isLive(lifetime.current!.signal) &&
+          requested === generation.current &&
+          id === silentRequest.current
+        ) {
           const reconciled = reconcileActions(messages, updates)
           setHistory((current) =>
             current.status === 'loaded' ? { status: 'loaded', messages: reconciled } : current,
@@ -287,105 +489,224 @@ export function useTutorConversation(): UseTutorConversationResult {
       })
       .catch(() => undefined)
       .finally(() => finishHistoryRead('silent', updates))
-  }, [beginHistoryRead, finishHistoryRead])
+  }, [beginHistoryRead, finishHistoryRead, runtime, isLive])
 
   const run = useCallback(
-    (pending: PendingQuestion) => {
+    (input: PendingQuestion) => {
+      // O registro preparado é autoridade no retry; o objeto exposto à tela
+      // não acompanha a espera por armazenamento nem muda o corpo original.
+      const existing = runtime.operations.get(input.clientMessageId)
+      const pending = Object.freeze(
+        existing === undefined
+          ? { ...input }
+          : {
+              clientMessageId: existing.operationId,
+              content: (existing.requestBody as { content: string }).content,
+            },
+      )
       // O efeito de montagem ja rodou: `run` so e chamado por clique.
       const signal = lifetime.current!.signal
+      if (!runtime.ready || runtime.sending || !isLive(signal)) return
+      runtime.start()
+      const sentRevision = runtime.editRevision
+      const fenceWords = crypto.getRandomValues(new Uint32Array(2))
+      const attemptFence = `${fenceWords[0]!.toString(16)}-${fenceWords[1]!.toString(16)}`
       setSend({ status: 'sending', pending })
-      void runTurn(
-        pending,
-        signal,
-        (question) => {
-          // So agora a pergunta esta gravada, e so agora o campo pode ser limpo
-          // -- e so se ainda contem ESTA pergunta: o que foi digitado depois do
-          // envio e outra pergunta, e nao pode sumir.
-          setDraft((current) => (current.trim() === pending.content ? '' : current))
-          setSend({ status: 'writing', pending, question, partial: '' })
-        },
-        (question, partial) => {
-          setSend({ status: 'writing', pending, question, partial })
-        },
-      ).then((outcome) => {
-        if (outcome.kind === 'aborted') {
-          return
-        }
-        if (outcome.kind === 'done') {
-          // O `done` e mais novo que todo historico pedido antes dele: esses
-          // pedidos deixam de gravar. Com a lista carregada, o turno entra
-          // nela; com uma recarga em voo (ou em erro), a recarga saiu ANTES do
-          // `done` e pode nao ter o fim da resposta -- pede-se outra.
-          generation.current += 1
-          // Esses candidatos perderam a geração: não precisam reter decisões
-          // enquanto um GET obsoleto continua pendente na rede.
-          for (const kind of ['reload', 'silent'] as const) {
-            const updates = historyReads.current[kind]
-            if (updates !== null) {
-              finishHistoryRead(kind, updates)
+      const start = () =>
+        runTurn(
+          pending,
+          signal,
+          (question) => {
+            // So agora a pergunta esta gravada, e so agora o campo pode ser limpo
+            // -- e so se ainda contem ESTA pergunta: o que foi digitado depois do
+            // envio e outra pergunta, e nao pode sumir.
+            if (runtime.editRevision === sentRevision && runtime.content.trim() === pending.content)
+              setDraft('')
+            setSend({ status: 'writing', pending, question, partial: '' })
+          },
+          (question, partial) => {
+            setSend({ status: 'writing', pending, question, partial })
+          },
+          runtime.context,
+          runtime.scope,
+        ).then(async (outcome) => {
+          if (!isLive(signal) || outcome.kind === 'aborted') {
+            runtime.finish()
+            return
+          }
+          // Recusar o retry antes do stream não informa o resultado da
+          // operação anterior. Só um final correspondente (ou a recusa do
+          // primeiro envio, ainda sem resultado anterior) permite encerrá-la.
+          const resolved =
+            outcome.kind === 'done' ||
+            (outcome.kind === 'failed' && (outcome.question !== null || existing === undefined))
+          if (runtime.scope !== undefined && resolved) {
+            try {
+              await settleOperation(runtime.scope, pending.clientMessageId, attemptFence)
+              runtime.operations.delete(pending.clientMessageId)
+            } catch (error) {
+              if (isLive(signal)) setDraftStatus({ status: 'error', error })
             }
           }
-          setHistory((current) =>
-            current.status === 'loaded'
-              ? {
-                  status: 'loaded',
-                  messages: appendTurn(current.messages, outcome.question, outcome.answer),
-                }
-              : current,
-          )
-          if (historyStatus.current !== 'loaded') {
-            setAttempt((n) => n + 1)
-          }
-          setSend({ status: 'idle', answer: outcome.answer })
-          return
-        }
-        const { question } = outcome
-        if (question !== null) {
-          // A pergunta foi gravada: o parcial entra na LISTA, marcado, e o
-          // historico do servidor (que ja tem a linha `falhou`, ou a
-          // `interrompida`/`completa` que a queda deixou) o substitui.
-          placeholderIds.current -= 1
-          const placeholderId = placeholderIds.current
-          const status = outcome.kind === 'failed' ? 'falhou' : 'interrompida'
-          // A recusa descarta o parcial (pendencia 120), como o backend.
-          const partial =
-            outcome.kind === 'failed' && outcome.failure.discardsPartial ? '' : outcome.partial
-          setHistory((current) =>
-            current.status === 'loaded'
-              ? {
-                  status: 'loaded',
-                  messages: settleInterrupted(
-                    current.messages,
-                    question,
-                    partial,
-                    status,
-                    placeholderId,
-                  ),
-                }
-              : current,
-          )
-          refreshSilently()
-        }
-        setSend(
-          outcome.kind === 'failed'
-            ? {
-                status: 'failed',
-                pending,
-                question: outcome.question,
-                partial: outcome.partial,
-                failure: outcome.failure,
+          // O próximo gesto só é liberado depois do commit (ou falha) local.
+          runtime.finish()
+          if (!isLive(signal)) return
+          if (outcome.kind === 'done') {
+            // O `done` e mais novo que todo historico pedido antes dele: esses
+            // pedidos deixam de gravar. Com a lista carregada, o turno entra
+            // nela; com uma recarga em voo (ou em erro), a recarga saiu ANTES do
+            // `done` e pode nao ter o fim da resposta -- pede-se outra.
+            generation.current += 1
+            // Esses candidatos perderam a geração: não precisam reter decisões
+            // enquanto um GET obsoleto continua pendente na rede.
+            for (const kind of ['reload', 'silent'] as const) {
+              const updates = historyReads.current[kind]
+              if (updates !== null) {
+                finishHistoryRead(kind, updates)
               }
-            : { status: 'unknown', pending, question: outcome.question, partial: outcome.partial },
+            }
+            setHistory((current) =>
+              current.status === 'loaded'
+                ? {
+                    status: 'loaded',
+                    messages: appendTurn(current.messages, outcome.question, outcome.answer),
+                  }
+                : current,
+            )
+            if (historyStatus.current !== 'loaded') {
+              setAttempt((n) => n + 1)
+            }
+            setSend({ status: 'idle', answer: outcome.answer })
+            return
+          }
+          const { question } = outcome
+          if (question !== null) {
+            // A pergunta foi gravada: o parcial entra na LISTA, marcado, e o
+            // historico do servidor (que ja tem a linha `falhou`, ou a
+            // `interrompida`/`completa` que a queda deixou) o substitui.
+            placeholderIds.current -= 1
+            const placeholderId = placeholderIds.current
+            const status = outcome.kind === 'failed' ? 'falhou' : 'interrompida'
+            // A recusa descarta o parcial (pendencia 120), como o backend.
+            const partial =
+              outcome.kind === 'failed' && outcome.failure.discardsPartial ? '' : outcome.partial
+            setHistory((current) =>
+              current.status === 'loaded'
+                ? {
+                    status: 'loaded',
+                    messages: settleInterrupted(
+                      current.messages,
+                      question,
+                      partial,
+                      status,
+                      placeholderId,
+                    ),
+                  }
+                : current,
+            )
+            refreshSilently()
+          }
+          setSend(
+            outcome.kind === 'failed'
+              ? {
+                  status: 'failed',
+                  pending,
+                  question: outcome.question,
+                  partial: outcome.partial,
+                  failure: outcome.failure,
+                }
+              : {
+                  status: 'unknown',
+                  pending,
+                  question: outcome.question,
+                  partial: outcome.partial,
+                },
+          )
+        })
+      if (runtime.scope === undefined) {
+        void start()
+        return
+      }
+      const scope = runtime.scope
+      const requestBody = { client_message_id: pending.clientMessageId, content: pending.content }
+      const operation: PendingOperation =
+        existing === undefined
+          ? {
+              ownerId: scope.accountId,
+              kind: 'tutor-message',
+              resourceKey: 'tutor:composer',
+              operationId: pending.clientMessageId,
+              requestBody,
+              fingerprint: JSON.stringify(requestBody),
+              state: 'unknown',
+              createdAt: new Date().toISOString(),
+            }
+          : { ...existing, state: 'unknown' }
+      void runtime.tail
+        .then(() =>
+          withTutorOperation(scope, pending.clientMessageId, async () => {
+            if (runtime.error) throw new Error('O rascunho ainda não foi salvo.')
+            if (!isLive(signal)) return
+            await prepareOperation(scope, operation, attemptFence)
+            if (!isLive(signal)) return
+            runtime.operations.set(operation.operationId, operation)
+            await start()
+          }),
         )
-      })
+        .catch((error: unknown) => {
+          runtime.finish()
+          if (isLive(signal)) {
+            setDraftStatus({ status: 'error', error })
+            setSend(
+              existing === undefined
+                ? { status: 'idle', answer: null }
+                : { status: 'unknown', pending, question: null, partial: '' },
+            )
+          }
+        })
     },
-    [refreshSilently, finishHistoryRead],
+    [refreshSilently, finishHistoryRead, runtime, isLive, setDraft],
   )
+
+  // GET é reconciliação, nunca um gatilho para reenviar. Apenas o turno com
+  // o mesmo id E corpo pode encerrar a operação; o editor atual não é apagado.
+  useEffect(() => {
+    if (!runtime.ready || runtime.scope === undefined || history.status !== 'loaded') return
+    const scope = runtime.scope
+    const signal = lifetime.current!.signal
+    for (const operation of runtime.operations.values()) {
+      const body = operation.requestBody as { client_message_id: string; content: string }
+      const question = history.messages.find(
+        (message) =>
+          message.role === 'user' &&
+          message.client_message_id === body.client_message_id &&
+          message.content === body.content,
+      )
+      if (question === undefined) continue
+      const answer = history.messages.findLast((message) => message.reply_to_id === question.id)
+      // Falhas/interrupções antigas não identificam a tentativa unknown.
+      // Uma completa é imutável: o servidor a reutiliza para este mesmo ID.
+      if (answer?.status !== 'completa') continue
+      void withTutorOperation(scope, operation.operationId, async () => {
+        if (!isLive(signal) || !runtime.operations.has(operation.operationId)) return
+        await settleOperation(scope, operation.operationId)
+        runtime.operations.delete(operation.operationId)
+        if (!isLive(signal)) return
+        setSend((current) =>
+          current.status === 'unknown' && current.pending.clientMessageId === operation.operationId
+            ? { status: 'idle', answer: null }
+            : current,
+        )
+      }).catch((error: unknown) => {
+        if (isLive(signal)) setDraftStatus({ status: 'error', error })
+      })
+    }
+  }, [runtime, history, draftStatus.status, isLive])
 
   const retryTarget = retryTargetOf(send, history)
   const length = describeQuestionLength(draft)
   const busy = send.status === 'sending' || send.status === 'writing'
-  const canSubmit = length.sendable && !busy && history.status === 'loaded'
+  const canSubmit = runtime.ready && length.sendable && !busy && history.status === 'loaded'
   const needsNewId = send.status === 'failed' && send.failure.action === 'retry-with-new-id'
 
   const submit = useCallback(() => {
@@ -400,24 +721,28 @@ export function useTutorConversation(): UseTutorConversationResult {
   }, [canSubmit, draft, needsNewId, retryTarget, run])
 
   const retry = useCallback(() => {
-    if (retryTarget === null) {
+    if (!runtime.ready || retryTarget === null) {
       return
     }
     run(needsNewId ? { ...retryTarget, clientMessageId: crypto.randomUUID() } : retryTarget)
-  }, [needsNewId, retryTarget, run])
+  }, [needsNewId, retryTarget, run, runtime])
 
-  const updateAction = useCallback((action: ActionRead) => {
-    // Não invalida uma recarga necessária nem mantém override global. Só os
-    // GETs que já saíram podem conter a versão anterior à decisão conhecida.
-    for (const updates of Object.values(historyReads.current)) {
-      updates?.set(action.id, action)
-    }
-    setHistory((current) =>
-      current.status === 'loaded'
-        ? { status: 'loaded', messages: replaceAction(current.messages, action) }
-        : current,
-    )
-  }, [])
+  const updateAction = useCallback(
+    (action: ActionRead) => {
+      if (!isLive(lifetime.current!.signal)) return
+      // Não invalida uma recarga necessária nem mantém override global. Só os
+      // GETs que já saíram podem conter a versão anterior à decisão conhecida.
+      for (const updates of Object.values(historyReads.current)) {
+        updates?.set(action.id, action)
+      }
+      setHistory((current) =>
+        current.status === 'loaded'
+          ? { status: 'loaded', messages: replaceAction(current.messages, action) }
+          : current,
+      )
+    },
+    [isLive],
+  )
 
   const messages = useMemo(() => {
     if (history.status !== 'loaded') {
@@ -432,6 +757,10 @@ export function useTutorConversation(): UseTutorConversationResult {
   }, [history, send])
 
   return {
+    canEdit: runtime.ready,
+    draftStatus,
+    flushDraftWrites,
+    hasPendingDraftWrites,
     history,
     messages,
     send,

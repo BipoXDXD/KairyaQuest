@@ -24,7 +24,8 @@ from sqlalchemy.exc import InternalError
 from sqlalchemy.exc import TimeoutError as PoolEsgotadoError
 from sqlalchemy.orm import Session, sessionmaker
 
-from integration.conftest import Conversa
+from integration.authenticated_client import authenticated_client
+from integration.conftest import POLITICA_DE_TESTE, Conversa
 from kairyaquest.core.clock import get_clock
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 from kairyaquest.core.database import (
@@ -96,6 +97,7 @@ def _tutoria(segurando: Connection | None) -> Tutoria:
         turnos_por_dia=60,
         limite=timedelta(seconds=60),
         modelo="falso",
+        politica_ia=POLITICA_DE_TESTE,
     )
 
 
@@ -142,7 +144,7 @@ def _cliente(engine: Engine, tutoria: Tutoria) -> Iterator[TestClient]:
     }
     app.dependency_overrides.update(sobrepostos)
     try:
-        with TestClient(app, raise_server_exceptions=False) as cliente:
+        with authenticated_client(app, raise_server_exceptions=False) as cliente:
             yield cliente
     finally:
         for chave in sobrepostos:
@@ -193,6 +195,7 @@ def _preparar(engine: Engine, cid: str, tutoria: Tutoria) -> ParaGerar:
 
 
 def test_trava_na_gravacao_final_fecha_o_stream_com_banco_ocupado(
+    legacy_account: None,
     banco_migrado: Engine,
     configuracao_de_teste: ConfiguracaoDeTeste,
     conversa: Conversa,
@@ -232,6 +235,7 @@ def test_trava_na_gravacao_final_fecha_o_stream_com_banco_ocupado(
 
 
 def test_a_segunda_tentativa_grava_falhou_e_o_reenvio_e_aceito(
+    legacy_account: None,
     banco_migrado: Engine,
     configuracao_de_teste: ConfiguracaoDeTeste,
     conversa: Conversa,
@@ -252,7 +256,7 @@ def test_a_segunda_tentativa_grava_falhou_e_o_reenvio_e_aceito(
         def solta_antes_da_segunda() -> Session:
             nonlocal chamadas
             chamadas += 1
-            if chamadas == 2:
+            if chamadas == 3:
                 segurando.rollback()
             return fabrica()
 
@@ -261,7 +265,7 @@ def test_a_segunda_tentativa_grava_falhou_e_o_reenvio_e_aceito(
         )
 
     assert eventos[-1] == RespostaFalhou(CodigoDoStream.BANCO_OCUPADO)
-    assert chamadas == 2
+    assert chamadas == 3
     linha = _resposta_de(banco_migrado, cid)
     assert (linha.status, linha.error_code, linha.content) == (
         StatusDaMensagem.FALHOU,
@@ -295,7 +299,7 @@ def test_pool_esgotado_depois_do_commit_nao_desmente_a_resposta_completa(
         def pool_so_tem_uma(*_: object) -> None:
             nonlocal pedidos
             pedidos += 1
-            if pedidos > 1:
+            if pedidos > 2:
                 raise PoolEsgotadoError("pool esgotado (simulado)")
 
         event.listen(engine, "checkout", pool_so_tem_uma)
@@ -314,7 +318,7 @@ def test_pool_esgotado_depois_do_commit_nao_desmente_a_resposta_completa(
         StatusDaMensagem.COMPLETA,
         TRECHO,
     )
-    assert pedidos == 1
+    assert pedidos == 2
     assert _resposta_de(banco_migrado, cid).status is StatusDaMensagem.COMPLETA
 
 
@@ -366,6 +370,7 @@ def test_erro_nao_transitorio_na_segunda_tentativa_propaga(
         preparo = _preparar(engine, cid, tutoria)
         fabricas = iter(
             [
+                sessionmaker(bind=engine, expire_on_commit=False),
                 sessionmaker(bind=engine, expire_on_commit=False),
                 sessionmaker(bind=somente_leitura),
             ]

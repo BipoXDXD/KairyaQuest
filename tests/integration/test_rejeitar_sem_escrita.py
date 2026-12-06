@@ -62,6 +62,7 @@ def _acao(session: Session, *, user_id: int = ESTUDANTE, cid: str) -> TutorActio
     session.add(resposta)
     session.flush()
     acao = TutorAction(
+        user_id=user_id,
         message_id=resposta.id,
         kind=TipoDeAcao.CRIAR_MISSAO,
         payload={

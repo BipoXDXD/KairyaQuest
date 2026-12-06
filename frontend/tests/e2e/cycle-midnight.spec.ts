@@ -2,8 +2,8 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { test } from './saudacaoJaVista'
 import { randomUUID } from 'node:crypto'
 import { diaCivil, diaEMes, somarDias } from './datas'
+import { createApiWithClockContext, seedLegacyAccount } from './auth'
 import { CHAVE_DA_SAUDACAO } from './saudacaoJaVista'
-import { API_URL } from './servers'
 
 /**
  * A virada da meia-noite de Sao Paulo e a conclusao tardia (F25), ponta a
@@ -79,7 +79,7 @@ test.describe.configure({ mode: 'serial' })
 test.use({ timezoneId: 'America/Sao_Paulo' })
 
 test.beforeAll(async ({ playwright }) => {
-  api = await playwright.request.newContext({ baseURL: API_URL })
+  api = await createApiWithClockContext(playwright, await seedLegacyAccount())
 })
 
 // O relogio volta a ser o real mesmo se um teste reprovar no meio: os

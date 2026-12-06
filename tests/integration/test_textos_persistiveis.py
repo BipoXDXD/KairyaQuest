@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.authenticated_client import authenticated_client
 from integration.conftest import Conversa
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
@@ -54,7 +55,7 @@ TABELAS = (
 
 @pytest.fixture
 def cliente(
-    session: Session, banco_migrado: Engine, tutoria: Tutoria
+    legacy_account: None, session: Session, banco_migrado: Engine, tutoria: Tutoria
 ) -> Iterator[TestClient]:
     sobrepostos: dict[Callable[..., Any], Callable[..., Any]] = {
         get_session: lambda: session,
@@ -63,7 +64,7 @@ def cliente(
         get_tutoria: lambda: tutoria,
     }
     app.dependency_overrides.update(sobrepostos)
-    with TestClient(app, raise_server_exceptions=False) as client:
+    with authenticated_client(app, raise_server_exceptions=False) as client:
         yield client
     for chave in sobrepostos:
         app.dependency_overrides.pop(chave, None)
@@ -109,6 +110,7 @@ def _proposta(session: Session) -> TutorAction:
     session.add(resposta)
     session.flush()
     acao = TutorAction(
+        user_id=1,
         message_id=resposta.id,
         kind=TipoDeAcao.CRIAR_MISSAO,
         payload=PROPOSTA,

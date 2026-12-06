@@ -3,15 +3,21 @@
 from collections.abc import Callable, Coroutine
 from typing import Any
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
 from kairyaquest.core.database import SessaoDaRequisicao
 from kairyaquest.core.errors import CampoDesconhecidoError
-from kairyaquest.core.usuario_unico import USUARIO_UNICO
+from kairyaquest.modules.users.auth_dependencies import (
+    Authenticated,
+    get_authenticated_account,
+    require_auth_csrf,
+)
+from kairyaquest.modules.users.auth_schemas import MeRead as AuthMeRead
+from kairyaquest.modules.users.auth_sessions import read_me
 from kairyaquest.modules.users.schemas import MeRead, MeUpdate
-from kairyaquest.modules.users.service import atualizar_idioma, ler_me
+from kairyaquest.modules.users.service import atualizar_idioma
 
 # O tipo de erro do Pydantic para campo fora do modelo com `extra="forbid"`.
 EXTRA_PROIBIDO = "extra_forbidden"
@@ -41,24 +47,35 @@ class RotaQueRecusaCampoExtra(APIRoute):
         return recusar_campo_extra
 
 
-router = APIRouter(prefix="/api/me", tags=["me"], route_class=RotaQueRecusaCampoExtra)
+router = APIRouter(
+    prefix="/api/me",
+    tags=["me"],
+    route_class=RotaQueRecusaCampoExtra,
+    dependencies=[Depends(get_authenticated_account)],
+)
 
 
 @router.get("")
-def ler(session: SessaoDaRequisicao) -> MeRead:
-    """Nome e idioma. Sem `commit`: e leitura."""
-    return ler_me(session, USUARIO_UNICO)
+def ler(
+    account: Authenticated, session: SessaoDaRequisicao, response: Response
+) -> AuthMeRead:
+    """Retrato autenticado da conta e prazo de acesso local."""
+    response.headers["Cache-Control"] = "no-store"
+    return read_me(session, account)
 
 
 @router.patch(
     "",
+    dependencies=[Depends(require_auth_csrf)],
     responses={
         400: {"description": "Campo desconhecido no corpo (`campo_desconhecido`)."},
         422: {"description": "Idioma fora da lista, ou corpo que nao e objeto."},
     },
 )
-def atualizar(corpo: MeUpdate, session: SessaoDaRequisicao) -> MeRead:
+def atualizar(
+    corpo: MeUpdate, account: Authenticated, session: SessaoDaRequisicao
+) -> MeRead:
     """Grava o idioma escolhido. Repetir o mesmo valor devolve o mesmo corpo."""
-    me = atualizar_idioma(session, USUARIO_UNICO, corpo.locale)
+    me = atualizar_idioma(session, account.user_id, corpo.locale)
     session.commit()
     return me

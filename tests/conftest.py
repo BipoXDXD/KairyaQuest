@@ -4,7 +4,9 @@ from collections.abc import Iterator
 
 import pytest
 
+from kairyaquest import main
 from kairyaquest.modules.tutoring import groq_provider
+from kairyaquest.modules.users import email_delivery
 
 # A porta 9 e a do servico "discard", fechada em qualquer maquina de
 # desenvolvimento e no runner do CI: uma conexao ali e recusada na hora.
@@ -24,4 +26,38 @@ def _nenhum_teste_alcanca_a_api_real_do_groq() -> Iterator[None]:
     """
     with pytest.MonkeyPatch.context() as guarda:
         guarda.setattr(groq_provider, "ENDPOINT_GROQ", GROQ_INALCANCAVEL)
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _nenhum_teste_alcanca_a_api_real_do_resend() -> Iterator[None]:
+    """Mesmo uma configuração opt-in acidental só alcança loopback na suíte."""
+    with pytest.MonkeyPatch.context() as guarda:
+        guarda.setattr(email_delivery, "ENDPOINT_RESEND", "http://127.0.0.1:9/emails")
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _consumidor_email_inerte_no_harness_geral() -> Iterator[None]:
+    """Overrides HTTP não alcançam a factory de background do lifespan.
+
+    O harness geral não inicia consumidor, mesmo se um teste reconfigurar o
+    ambiente. Opt-in dedicado constrói worker/factory/sender de teste ou
+    substitui explicitamente este ponto de startup, sem modo falso em src/.
+    Valores não vazios também impedem fallback ao dotenv de credenciais.
+    """
+    with pytest.MonkeyPatch.context() as guarda:
+        for name, value in {
+            "EMAIL_ENABLED": "false",
+            "EMAIL_API_KEY": "pytest-email-disabled",
+            "EMAIL_FROM": "pytest-disabled@example.org",
+            "EMAIL_PUBLIC_BASE_URL": "https://example.org",
+            "EMAIL_DAILY_LIMIT": "0",
+            "EMAIL_MONTHLY_LIMIT": "0",
+            "EMAIL_MAX_ATTEMPTS": "3",
+            "EMAIL_TIMEOUT_SECONDS": "10",
+            "EMAIL_LEASE_SECONDS": "60",
+        }.items():
+            guarda.setenv(f"KAIRYAQUEST_{name}", value)
+        guarda.setattr(main, "start_email_worker", lambda: None)
         yield

@@ -14,12 +14,51 @@ from datetime import timedelta
 from functools import cache
 from urllib.parse import urlsplit
 
+import kairyaquest.main as main_module
+from integration.auth_do_e2e import (
+    LoopbackEmailStore,
+    create_loopback_email_worker,
+    roteador_de_auth_do_e2e,
+)
 from integration.relogio_do_e2e import RelogioDoE2E, montar_app_do_e2e
-from kairyaquest.core.config import Settings
+from kairyaquest.core.config import ConfiguracaoDeEmail, Settings
 from kairyaquest.main import app as app_de_producao
+from kairyaquest.modules.ai_usage.domain import AIPolicy
+from kairyaquest.modules.flashcards.dependencies import (
+    MAX_TOKENS_SUGGESTIONS,
+    get_ai_policy,
+    get_flashcards_provider,
+)
 from kairyaquest.modules.tutoring.dependencies import get_tutoria
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.service import Tutoria
+from kairyaquest.modules.users.email_worker import EmailWorker
+
+
+def _garantir_auth_sintetica() -> None:
+    raw_offset = os.environ.get("KAIRYAQUEST_E2E_PORT_OFFSET", "")
+    offset = (
+        int(raw_offset) if raw_offset.isdigit() and 0 <= int(raw_offset) <= 49 else 0
+    )
+    defaults = {
+        "KAIRYAQUEST_AUTH_PUBLIC_ORIGIN": f"https://127.0.0.1:{5273 + offset}",
+        "KAIRYAQUEST_AUTH_CSRF_SECRET": "e2e-synthetic-csrf-secret-only-32chars-01",
+        "KAIRYAQUEST_AUTH_ABUSE_SECRET": "e2e-synthetic-abuse-secret-only-32chars-02",
+    }
+    for target_key, default_value in defaults.items():
+        matching = [
+            key for key in tuple(os.environ) if key.lower() == target_key.lower()
+        ]
+        chosen = next(
+            (os.environ[key] for key in matching if os.environ[key].strip()),
+            default_value,
+        )
+        for key in matching:
+            del os.environ[key]
+        os.environ[target_key] = chosen
+
+
+_garantir_auth_sintetica()
 
 
 def _url_do_falso() -> str:
@@ -28,6 +67,21 @@ def _url_do_falso() -> str:
     if urlsplit(url).hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise RuntimeError("o E2E so aceita o provedor falso em loopback")
     return url
+
+
+@cache
+def politica_ia_do_e2e() -> AIPolicy:
+    return AIPolicy(
+        user_daily_requests=100,
+        global_daily_requests=1000,
+        user_daily_tokens=200_000,
+        global_daily_tokens=2_000_000,
+        global_requests_per_minute=100,
+        global_tokens_per_minute=200_000,
+        user_concurrency=10,
+        global_concurrency=100,
+        reserved_ttl_seconds=120,
+    )
 
 
 @cache
@@ -45,8 +99,71 @@ def tutoria_falsa() -> Tutoria:
         turnos_por_dia=settings.tutor_daily_turn_limit,
         limite=timedelta(seconds=settings.tutor_timeout_seconds),
         modelo=MODELO_GROQ,
+        politica_ia=politica_ia_do_e2e(),
+        max_tokens=settings.tutor_max_tokens,
+    )
+
+
+@cache
+def provedor_flashcards_falso() -> ProvedorGroq:
+    settings = Settings()
+    base_url = _url_do_falso()
+    return ProvedorGroq(
+        chave="e2e-chave-ficticia",
+        max_tokens=MAX_TOKENS_SUGGESTIONS,
+        timeout_segundos=settings.tutor_timeout_seconds,
+        endpoint=f"{base_url.rstrip('/')}/openai/v1/chat/completions",
     )
 
 
 app_de_producao.dependency_overrides[get_tutoria] = tutoria_falsa
-app = montar_app_do_e2e(app_de_producao, RelogioDoE2E(), falso_url=_url_do_falso())
+app_de_producao.dependency_overrides[get_flashcards_provider] = (
+    provedor_flashcards_falso
+)
+app_de_producao.dependency_overrides[get_ai_policy] = politica_ia_do_e2e
+# Esta entrada pode ser importada diretamente sem e2e-env/conftest. O
+# consumidor de producao deve continuar inerte no harness nesse caminho
+# tambem. Nao usar vazio: env_ignore_empty permitiria fallback ao .env.
+# P7 liga o consumidor fake em memoria somente com opt-in explicito no
+# ambiente (`KAIRYAQUEST_E2E_FAKE_EMAIL=1`), sem usar ResendEmailSender.
+for name in tuple(os.environ):
+    if name.lower().startswith("kairyaquest_email_"):
+        del os.environ[name]
+os.environ.update(
+    {
+        "KAIRYAQUEST_EMAIL_ENABLED": "false",
+        "KAIRYAQUEST_EMAIL_API_KEY": "e2e-email-disabled",
+        "KAIRYAQUEST_EMAIL_FROM": "e2e-disabled@example.org",
+        "KAIRYAQUEST_EMAIL_PUBLIC_BASE_URL": "https://example.org",
+        "KAIRYAQUEST_EMAIL_DAILY_LIMIT": "0",
+        "KAIRYAQUEST_EMAIL_MONTHLY_LIMIT": "0",
+        "KAIRYAQUEST_EMAIL_MAX_ATTEMPTS": "3",
+        "KAIRYAQUEST_EMAIL_TIMEOUT_SECONDS": "10",
+        "KAIRYAQUEST_EMAIL_LEASE_SECONDS": "60",
+    }
+)
+
+
+def _start_loopback_email_worker(
+    _config: ConfiguracaoDeEmail | None = None,
+) -> EmailWorker:
+    return create_loopback_email_worker(email_store_e2e, relogio_e2e)
+
+
+relogio_e2e = RelogioDoE2E()
+email_store_e2e = LoopbackEmailStore()
+fake_email_enabled = os.environ.get("KAIRYAQUEST_E2E_FAKE_EMAIL") == "1"
+if fake_email_enabled:
+    vars(main_module)["start_email_worker"] = _start_loopback_email_worker
+
+app = montar_app_do_e2e(
+    app_de_producao,
+    relogio_e2e,
+    falso_url=_url_do_falso(),
+    roteadores_extras=[
+        roteador_de_auth_do_e2e(
+            relogio_e2e, email_store_e2e, fake_email_enabled=fake_email_enabled
+        )
+    ],
+    ao_resetar=email_store_e2e.clear,
+)

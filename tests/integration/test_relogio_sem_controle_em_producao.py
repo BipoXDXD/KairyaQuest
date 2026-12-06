@@ -22,6 +22,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from integration.authenticated_client import authenticated_client
 from integration.relogio_do_e2e import ROTA_DO_RELOGIO
 from integration.reset_do_e2e import ROTA_DO_RESET
 from kairyaquest.core.clock import get_clock, system_now
@@ -35,10 +36,10 @@ DIA_FORJADO = "2025-01-09"
 
 
 @pytest.fixture
-def client(session: Session) -> Iterator[TestClient]:
+def client(legacy_account: None, session: Session) -> Iterator[TestClient]:
     """A sessao do teste, e so ela: o relogio fica o de producao."""
     app.dependency_overrides[get_session] = lambda: session
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     app.dependency_overrides.pop(get_session, None)
 

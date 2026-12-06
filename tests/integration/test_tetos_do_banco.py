@@ -14,7 +14,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -26,6 +26,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool, QueuePool
 
+from integration.authenticated_client import authenticated_client
 from kairyaquest.core import database
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 from kairyaquest.core.database import (
@@ -179,12 +180,16 @@ def _engine_com_tetos(url: str, **tetos: int) -> Iterator[Engine]:
 
 
 @pytest.fixture
-def cliente_sobre() -> Iterator[Callable[[Engine], TestClient]]:
+def cliente_sobre(
+    legacy_account: None, banco_migrado: Engine
+) -> Iterator[Callable[[Engine], AbstractContextManager[TestClient]]]:
     """Cliente cujas rotas usam `engine`; 500 vira resposta, nao excecao."""
 
-    def _montar(engine: Engine) -> TestClient:
+    def _montar(engine: Engine) -> AbstractContextManager[TestClient]:
         app.dependency_overrides[get_engine] = lambda: engine
-        return TestClient(app, raise_server_exceptions=False)
+        return authenticated_client(
+            app, auth_engine=banco_migrado, raise_server_exceptions=False
+        )
 
     yield _montar
     app.dependency_overrides.clear()
@@ -196,9 +201,10 @@ def _sem_vazamento(corpo: str, *proibidos: str) -> None:
 
 
 def test_trava_presa_vira_503_com_retry_after(
+    legacy_account: None,
     banco_migrado: Engine,
     configuracao_de_teste: ConfiguracaoDeTeste,
-    cliente_sobre: Callable[[Engine], TestClient],
+    cliente_sobre: Callable[[Engine], AbstractContextManager[TestClient]],
 ) -> None:
     operation_id = "teto-trava-presa"
     with (
@@ -249,9 +255,10 @@ def test_trava_presa_vira_503_com_retry_after(
 
 
 def test_comando_acima_do_teto_vira_503(
+    legacy_account: None,
     banco_migrado: Engine,
     configuracao_de_teste: ConfiguracaoDeTeste,
-    cliente_sobre: Callable[[Engine], TestClient],
+    cliente_sobre: Callable[[Engine], AbstractContextManager[TestClient]],
 ) -> None:
     """`pg_sleep` de 1 s na sessao da requisicao, com `statement_timeout` de
     300 ms: o PostgreSQL cancela o comando (57014) e a rota responde 503."""
@@ -275,9 +282,10 @@ def test_comando_acima_do_teto_vira_503(
 
 
 def test_pool_esgotado_vira_503(
+    legacy_account: None,
     banco_migrado: Engine,
     configuracao_de_teste: ConfiguracaoDeTeste,
-    cliente_sobre: Callable[[Engine], TestClient],
+    cliente_sobre: Callable[[Engine], AbstractContextManager[TestClient]],
 ) -> None:
     """Engine crua, e nao `create_engine_from_url`: so assim o pool tem uma
     conexao e uma espera de 200 ms, em vez dos 15 lugares e 4 s da aplicacao.
@@ -301,9 +309,10 @@ def test_pool_esgotado_vira_503(
 
 
 def test_outro_erro_operacional_continua_500(
+    legacy_account: None,
     banco_migrado: Engine,
     configuracao_de_teste: ConfiguracaoDeTeste,
-    cliente_sobre: Callable[[Engine], TestClient],
+    cliente_sobre: Callable[[Engine], AbstractContextManager[TestClient]],
 ) -> None:
     """A sessao encerra o proprio backend: o PostgreSQL responde 57P01
     (`admin_shutdown`), um `OperationalError` fora da lista transitoria. Ele
@@ -382,9 +391,10 @@ def _backend_espera_trava(observador: Connection, pids: list[int]) -> bool:
 
 
 def test_transacao_ociosa_numa_rota_vira_503_e_loga_erro(
+    legacy_account: None,
     banco_migrado: Engine,
     configuracao_de_teste: ConfiguracaoDeTeste,
-    cliente_sobre: Callable[[Engine], TestClient],
+    cliente_sobre: Callable[[Engine], AbstractContextManager[TestClient]],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A sessao da requisicao abre a transacao e fica ociosa alem do teto; so
@@ -420,9 +430,10 @@ def test_transacao_ociosa_numa_rota_vira_503_e_loga_erro(
 
 
 def test_deadlock_real_numa_rota_vira_503(
+    legacy_account: None,
     banco_migrado: Engine,
     configuracao_de_teste: ConfiguracaoDeTeste,
-    cliente_sobre: Callable[[Engine], TestClient],
+    cliente_sobre: Callable[[Engine], AbstractContextManager[TestClient]],
 ) -> None:
     """`FOR UPDATE` cruzado: a requisicao trava B (na sessao) e espera A (na
     rota); a conexao de fora trava A e, depois de ver a rota esperando, pede B.

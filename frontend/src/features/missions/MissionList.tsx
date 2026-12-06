@@ -2,8 +2,12 @@ import { useEffect, useImperativeHandle, type ReactElement, type Ref } from 'rea
 import { MissionCard } from './MissionCard'
 import { useCompletionRegistry, type CompletionRegistry } from './useCompletionRegistry'
 import { useMissions, type MissionsState, type MoreMissionsState } from './useMissions'
+import { ActivityProvider, useActivity } from '../../shared/activity/useActivity'
 import { LoadFailureMessage } from '../../shared/i18n/LoadFailureMessage'
 import { useT } from '../../shared/i18n/useT'
+import { registerLocalWriteFlusher } from '../../shared/storage/localSessionBridge'
+import type { SessionScope } from '../../shared/types/account'
+import type { ActivityPort } from '../../shared/types/activity'
 import { Button, Panel, StatusLine } from '../../shared/ui'
 
 /**
@@ -199,16 +203,43 @@ export interface MissionListHandle {
 export function MissionList({
   ref,
   onMissionCompleted,
+  scope,
+  activity,
 }: {
   ref?: Ref<MissionListHandle>
   onMissionCompleted?: () => void
+  scope?: SessionScope
+  activity?: ActivityPort
 }) {
   const t = useT()
+  const { port: activityPort } = useActivity(activity)
   const { state, more, reload, loadMore } = useMissions()
-  const { registry, reload: requestReload, waitingForCompletion } = useCompletionRegistry(reload)
+  const {
+    registry,
+    reload: requestReload,
+    waitingForCompletion,
+    draftReady = true,
+    draftError = null,
+    flushDraftWrites,
+    hasPendingDraftWrites,
+  } = useCompletionRegistry(reload, scope)
   // O `requestReload`, e nao o `reload` cru: com uma conclusao em voo, a
   // recarga pedida de fora ESPERA, como o "Atualizar o quadro" (Incremento A).
   useImperativeHandle(ref, () => ({ reload: requestReload }), [requestReload])
+
+  useEffect(() => {
+    if (
+      scope === undefined ||
+      flushDraftWrites === undefined ||
+      hasPendingDraftWrites === undefined
+    ) {
+      return
+    }
+    return registerLocalWriteFlusher(scope, {
+      flush: flushDraftWrites,
+      hasPendingWrites: hasPendingDraftWrites,
+    })
+  }, [scope, flushDraftWrites, hasPendingDraftWrites])
 
   useEffect(() => {
     if (state.status === 'loaded') {
@@ -221,26 +252,42 @@ export function MissionList({
   }, [state, registry])
 
   return (
-    <section aria-labelledby="missions-heading" data-testid="missions">
-      <h2 id="missions-heading" className="mb-3 text-lg text-text-primary">
-        {t('missions.list.title')}
-      </h2>
-      {/* A regiao viva da espera existe desde o primeiro render, vazia, em
-          todos os estados da lista: um leitor de tela so anuncia mudanca numa
-          regiao que ja estava no documento. `sr-only` porque o texto visivel
-          ja esta no botao; o anuncio e para quem nao o ve mudar. */}
-      <p role="status" data-testid="missions-reload-status" className="sr-only">
-        {waitingForCompletion ? t('missions.list.reloadWaiting') : ''}
-      </p>
-      <MissionsContent
-        state={state}
-        more={more}
-        registry={registry}
-        onReload={requestReload}
-        onLoadMore={loadMore}
-        reloadWaiting={waitingForCompletion}
-        onMissionCompleted={onMissionCompleted}
-      />
-    </section>
+    <ActivityProvider value={activityPort}>
+      <section aria-labelledby="missions-heading" data-testid="missions">
+        <h2 id="missions-heading" className="mb-3 text-lg text-text-primary">
+          {t('missions.list.title')}
+        </h2>
+        {/* A regiao viva da espera existe desde o primeiro render, vazia, em
+            todos os estados da lista: um leitor de tela so anuncia mudanca numa
+            regiao que ja estava no documento. `sr-only` porque o texto visivel
+            ja esta no botao; o anuncio e para quem nao o ve mudar. */}
+        <p role="status" data-testid="missions-reload-status" className="sr-only">
+          {waitingForCompletion ? t('missions.list.reloadWaiting') : ''}
+        </p>
+        {!draftReady && (
+          <StatusLine data-testid="missions-draft-loading">
+            {t('missions.drafts.loading')}
+          </StatusLine>
+        )}
+        {draftError !== null && (
+          <p
+            role="alert"
+            data-testid="missions-draft-error"
+            className="mb-2 text-sm text-feedback-danger"
+          >
+            {t('missions.drafts.error')}
+          </p>
+        )}
+        <MissionsContent
+          state={state}
+          more={more}
+          registry={registry}
+          onReload={requestReload}
+          onLoadMore={loadMore}
+          reloadWaiting={waitingForCompletion}
+          onMissionCompleted={onMissionCompleted}
+        />
+      </section>
+    </ActivityProvider>
   )
 }

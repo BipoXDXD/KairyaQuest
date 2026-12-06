@@ -5,8 +5,8 @@ import { esperarAnimacoesFinitas } from './animacoes'
 import { caixasSeSobrepoem } from './caixas'
 import { diaCivil } from './datas'
 import { definirRoteiro, reiniciar } from './falso'
+import { createApiWithClockContext, seedLegacyAccount } from './auth'
 import { CHAVE_DA_SAUDACAO, test } from './saudacaoJaVista'
-import { API_URL } from './servers'
 
 /**
  * Integracao ponta a ponta entre Kairya, Campanhas e Quartel-General:
@@ -62,7 +62,7 @@ test.describe.configure({ mode: 'serial' })
 test.use({ timezoneId: 'America/Sao_Paulo' })
 
 test.beforeAll(async ({ playwright }) => {
-  api = await playwright.request.newContext({ baseURL: API_URL })
+  api = await createApiWithClockContext(playwright, await seedLegacyAccount())
 })
 
 test.beforeEach(async () => {

@@ -1,5 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
+import { meReadFromSeed } from './auth'
 import { test } from './saudacaoJaVista'
 import { diaRelativo, instanteRelativo, isoUtc } from './datas'
 import { esperarAnimacoesFinitas } from './animacoes'
@@ -21,7 +22,13 @@ async function fixtures(
   let savedLocale = locale
   const responses: Record<string, unknown> = {
     // O boot do idioma (`ServerLocaleSync`): o mesmo idioma da tela, sem escrita.
-    '/api/me': { display_name: 'Aventureira', locale },
+    '/api/me': meReadFromSeed({
+      display_name: 'Aventureira',
+      locale,
+      account_id: '11111111-1111-4111-8111-111111111111',
+      session_id: '22222222-2222-4222-8222-222222222222',
+      email: 'legacy@e2e.local',
+    }),
     '/api/missions': [
       {
         id: 901,
@@ -66,13 +73,31 @@ async function fixtures(
   await page.route('**/api/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
-    if (request.method() === 'PATCH' && path === '/api/me') {
+    if (path === '/api/auth/csrf') {
+      await route.continue()
+    } else if (request.method() === 'PATCH' && path === '/api/me') {
       const body = request.postDataJSON() as { locale: 'pt-BR' | 'en' }
       expect(body).toEqual({ locale: expect.stringMatching(/^(pt-BR|en)$/) })
       savedLocale = body.locale
-      await route.fulfill({ json: { display_name: 'Aventureira', locale: savedLocale } })
+      await route.fulfill({
+        json: meReadFromSeed({
+          display_name: 'Aventureira',
+          locale: savedLocale,
+          account_id: '11111111-1111-4111-8111-111111111111',
+          session_id: '22222222-2222-4222-8222-222222222222',
+          email: 'legacy@e2e.local',
+        }),
+      })
     } else if (request.method() === 'GET' && path === '/api/me') {
-      await route.fulfill({ json: { display_name: 'Aventureira', locale: savedLocale } })
+      await route.fulfill({
+        json: meReadFromSeed({
+          display_name: 'Aventureira',
+          locale: savedLocale,
+          account_id: '11111111-1111-4111-8111-111111111111',
+          session_id: '22222222-2222-4222-8222-222222222222',
+          email: 'legacy@e2e.local',
+        }),
+      })
     } else if (request.method() === 'GET' && path in responses) {
       await route.fulfill({ json: responses[path] })
     } else {

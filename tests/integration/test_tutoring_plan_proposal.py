@@ -10,6 +10,7 @@ from sqlalchemy import Engine, delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.authenticated_client import authenticated_client
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
@@ -96,7 +97,7 @@ def _limpar_tudo(engine: Engine) -> None:
 
 @pytest.fixture
 def ambiente(
-    banco_migrado: Engine, tutoria: Tutoria
+    legacy_account: None, banco_migrado: Engine, tutoria: Tutoria
 ) -> Iterator[tuple[TestClient, list[datetime]]]:
     instante = [_ao_meio_dia(QUARTA)]
     sobrepostos: dict[Callable[..., Any], Callable[..., Any]] = {
@@ -106,7 +107,7 @@ def ambiente(
     }
     app.dependency_overrides.update(sobrepostos)
     try:
-        with TestClient(app) as cliente:
+        with authenticated_client(app) as cliente:
             yield cliente, instante
     finally:
         for chave in sobrepostos:
@@ -224,7 +225,7 @@ def test_propor_e_confirmar_plano_novo_com_idempotencia(
                 delete(WeeklyPlan).where(WeeklyPlan.id == corpo["action"]["plan_id"])
             )
             sessao.flush()
-    assert "plan_id" in str(recusa.value.orig)
+    assert "fk_tutor_actions_plan_owner" in str(recusa.value.orig)
 
 
 def test_replanejamento_sobrescreve_preservados_com_banco_real(
@@ -637,6 +638,7 @@ def test_meia_noite_e_janela_distante_e_recusa_e_payload_corrompido(
             select(TutorMessage).where(TutorMessage.role == Papel.TUTORA).limit(1)
         ).one()
         acao_ruim = TutorAction(
+            user_id=ESTUDANTE,
             message_id=msg.id,
             kind=TipoDeAcao.PROPOR_PLANO,
             payload={"week_start": "2026-09-21", "days": []},
@@ -688,6 +690,7 @@ def test_corrida_de_plano_existente_na_confirmacao_cai_no_replanejamento(
     session.add(resposta)
     session.flush()
     acao = TutorAction(
+        user_id=ESTUDANTE,
         message_id=resposta.id,
         kind=TipoDeAcao.PROPOR_PLANO,
         payload=_entrada_do_plano(SEGUNDA, prefixo="Corrida")

@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { runSyncActivity, useActivity } from '../../shared/activity/useActivity'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT } from '../../shared/i18n/useT'
 import { Button, Field } from '../../shared/ui'
@@ -34,6 +35,8 @@ function joinIds(...ids: (string | null)[]): string | undefined {
  * os campos ficam SOMENTE LEITURA (`readOnly` + `aria-readonly`, e nao
  * `disabled`: continuam focaveis e o leitor de tela le o aviso ligado a eles), e o
  * "Tentar de novo" reenvia o mesmo rascunho.
+ * Com `preserveDraft`, o corpo anterior está preparado separadamente: estes
+ * campos continuam editáveis e o retry envia somente aquele corpo original.
  *
  * `describedBy` e o id do titulo da missao: o nome do toggle e o mesmo em
  * todos os cartoes (o E2E depende dele), e a descricao diz DE QUAL missao.
@@ -43,16 +46,20 @@ export function EvidenceForm({
   onChange,
   disabled,
   retryPending = false,
+  preserveDraft = false,
   describedBy,
 }: {
   draft: EvidenceDraft
   onChange: (draft: EvidenceDraft) => void
   disabled: boolean
   retryPending?: boolean
+  /** O pedido persistido retém o corpo original separado destes campos. */
+  preserveDraft?: boolean
   describedBy?: string
 }) {
   const t = useT()
   const { locale } = useLocale()
+  const { port: activityPort, snapshot: activitySnapshot } = useActivity()
   const [linkTouched, setLinkTouched] = useState(false)
   const [expanded, setExpanded] = useState(() => draft.text !== '' || draft.link !== '')
   const id = useId()
@@ -61,6 +68,7 @@ export function EvidenceForm({
   const linkErrorId = `${id}-link-error`
   const textMissingId = `${id}-text-missing`
   const retryNoticeId = `${id}-retry-notice`
+  const locked = (retryPending && !preserveDraft) || activitySnapshot.frozen
   const described = describeEvidence(draft)
   // O erro do link so aparece (e so e anunciado) depois que a pessoa SAI do
   // campo: `role="alert"` no primeiro caractere ("h") interromperia o leitor de
@@ -94,7 +102,11 @@ export function EvidenceForm({
                 data-testid="evidence-retry-notice"
                 className="text-xs text-action-primary"
               >
-                {t('missions.evidence.retryNotice')}
+                {t(
+                  preserveDraft
+                    ? 'missions.reschedule.originalPending'
+                    : 'missions.evidence.retryNotice',
+                )}
               </p>
             )}
             <Field label={t('missions.evidence.textLabel')}>
@@ -105,15 +117,18 @@ export function EvidenceForm({
                   rows={3}
                   value={draft.text}
                   disabled={disabled}
-                  readOnly={retryPending}
-                  aria-readonly={retryPending ? true : undefined}
+                  readOnly={locked}
+                  aria-readonly={locked ? true : undefined}
                   aria-describedby={joinIds(
                     retryPending ? retryNoticeId : null,
                     described.counter === null ? null : counterId,
                     textMissing ? textMissingId : null,
                   )}
                   onChange={(event) => {
-                    onChange({ ...draft, text: event.target.value })
+                    const nextText = event.target.value
+                    runSyncActivity(activityPort, () => {
+                      onChange({ ...draft, text: nextText })
+                    })
                   }}
                   className={`${control.className} resize-y`}
                 />
@@ -140,8 +155,8 @@ export function EvidenceForm({
                   inputMode="url"
                   value={draft.link}
                   disabled={disabled}
-                  readOnly={retryPending}
-                  aria-readonly={retryPending ? true : undefined}
+                  readOnly={locked}
+                  aria-readonly={locked ? true : undefined}
                   aria-invalid={linkError === null ? undefined : true}
                   aria-describedby={joinIds(
                     retryPending ? retryNoticeId : null,
@@ -151,15 +166,16 @@ export function EvidenceForm({
                     setLinkTouched(true)
                   }}
                   onChange={(event) => {
-                    // O erro reaparece so na proxima saida do campo: com o link
-                    // valido (ou vazio) o "tocado" volta a falso, e digitar depois
-                    // de sair nao dispara o `alert` a cada tecla.
-                    if (
-                      describeEvidence({ ...draft, link: event.target.value }).linkError === null
-                    ) {
-                      setLinkTouched(false)
-                    }
-                    onChange({ ...draft, link: event.target.value })
+                    const nextLink = event.target.value
+                    runSyncActivity(activityPort, () => {
+                      // O erro reaparece so na proxima saida do campo: com o link
+                      // valido (ou vazio) o "tocado" volta a falso, e digitar depois
+                      // de sair nao dispara o `alert` a cada tecla.
+                      if (describeEvidence({ ...draft, link: nextLink }).linkError === null) {
+                        setLinkTouched(false)
+                      }
+                      onChange({ ...draft, link: nextLink })
+                    })
                   }}
                 />
               )}

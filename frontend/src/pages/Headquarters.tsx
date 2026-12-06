@@ -7,6 +7,8 @@ import {
 } from '../features/missions'
 import { ProgressPanel, type ProgressPanelHandle } from '../features/progression'
 import { useT } from '../shared/i18n/useT'
+import type { SessionScope } from '../shared/types/account'
+import type { ActivityPort } from '../shared/types/activity'
 import { AreaHero } from './AreaHero'
 import { HEADQUARTERS_HEADING_ID } from './headings'
 
@@ -32,9 +34,13 @@ export interface HeadquartersHandle {
 export function Headquarters({
   ref,
   hidden = false,
+  scope,
+  activity,
 }: {
   ref?: Ref<HeadquartersHandle>
   hidden?: boolean
+  scope?: SessionScope
+  activity?: ActivityPort
 } = {}) {
   const t = useT()
   const board = useRef<MissionListHandle>(null)
@@ -69,8 +75,18 @@ export function Headquarters({
         note={t('headquarters.header.subtitle')}
       />
       <ProgressPanel ref={progress} />
-      <CycleSection ref={cycle} onMissionCompleted={refreshProgress} />
-      <MissionList ref={board} onMissionCompleted={refreshProgress} />
+      <CycleSection
+        ref={cycle}
+        scope={scope}
+        activity={activity}
+        onMissionCompleted={refreshProgress}
+      />
+      <MissionList
+        ref={board}
+        scope={scope}
+        activity={activity}
+        onMissionCompleted={refreshProgress}
+      />
     </section>
   )
 }

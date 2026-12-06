@@ -1,5 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import { expect, type Page, type Route } from '@playwright/test'
+import { meReadFromSeed } from './auth'
 import { test } from './saudacaoJaVista'
 import type { Cycle } from '../../src/features/missions/types'
 import type { Mission } from '../../src/shared/types/mission'
@@ -56,7 +57,13 @@ async function setup(page: Page) {
   const unexpected: string[] = []
   const bodies: Record<string, unknown> = {
     // O boot do idioma (`ServerLocaleSync`): o mesmo idioma da tela, sem escrita.
-    '/api/me': { display_name: 'Aventureira', locale: 'pt-BR' },
+    '/api/me': meReadFromSeed({
+      display_name: 'Aventureira',
+      locale: 'pt-BR',
+      account_id: '11111111-1111-4111-8111-111111111111',
+      session_id: '22222222-2222-4222-8222-222222222222',
+      email: 'legacy@e2e.local',
+    }),
     '/api/missions': [],
     '/api/progress': {
       xp_total: 20,
@@ -72,6 +79,10 @@ async function setup(page: Page) {
   await page.route('**/api/**', async (route) => {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
+    if (pathname === '/api/auth/csrf') {
+      await route.continue()
+      return
+    }
     if (request.method() !== 'GET' || (pathname !== '/api/cycle' && !(pathname in bodies))) {
       unexpected.push(`${request.method()} ${pathname}`)
       await route.abort()
@@ -120,9 +131,12 @@ for (const noPlan of [false, true]) {
     await expect(heading).toBeFocused()
     await page.keyboard.press('Tab')
     if (noPlan) {
-      // A #142 pôs a entrada do formulário do plano sob o aviso de sem plano:
-      // é o primeiro controle depois do título, antes do painel da Kairya.
+      // A #142 pôs a entrada do formulário do plano sob o aviso de sem plano;
+      // depois vem o resumo colapsável da oferta de instalação (P2) antes do
+      // painel da Kairya.
       await expect(page.getByTestId('week-plan-open')).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByText('Como adicionar à tela inicial')).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(page.getByTestId('tutor-panel-toggle')).toBeFocused()
     } else {

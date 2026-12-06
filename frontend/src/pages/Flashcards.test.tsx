@@ -1,0 +1,325 @@
+import { createRef } from 'react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
+import axe from 'axe-core'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { saveDownload } from '../features/flashcards'
+import { setSessionContext } from '../shared/api/sessionContext'
+import { openLocalDatabase, type LocalDatabase } from '../shared/storage/localDatabase'
+import type { SessionScope } from '../shared/types/account'
+import type { ActivityPort, ActivitySnapshot } from '../shared/types/activity'
+import { requestsTo, routeFetch } from '../test/fetchRoutes'
+import { renderWithI18n } from '../test/i18n'
+import { Flashcards, type FlashcardsPageProps } from './Flashcards'
+import { FLASHCARDS_HEADING_ID } from './headings'
+
+const scope: SessionScope = {
+  accountId: 'user-a',
+  sessionId: '11111111-1111-4111-8111-111111111111',
+  epoch: 1,
+  offlineUntil: '2035-01-01T00:00:00Z',
+}
+
+let db: LocalDatabase
+
+beforeEach(async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+  db = await openLocalDatabase()
+  await db.activateSession(scope)
+  setSessionContext({ scope, csrfToken: 'csrf-a' })
+})
+
+afterEach(() => {
+  db.close()
+  setSessionContext({ scope: null, csrfToken: null })
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('pages/Flashcards', () => {
+  it('renderiza pagina com h1 acessivel, fluxo completo entre secoes, ref handle e axe', async () => {
+    await saveDownload(scope, {
+      schema_version: 1,
+      schedule_version: 1,
+      account_id: scope.accountId,
+      generated_at: '2026-12-04T10:00:00Z',
+      deck: {
+        id: 2,
+        title: 'Baralho Offline',
+        mission_id: null,
+        content_version: 1,
+        created_at: '2026-12-04T08:00:00Z',
+        updated_at: '2026-12-04T08:00:00Z',
+      },
+      cards: [],
+    })
+
+    const fetchMock = routeFetch({
+      'GET /api/flashcards/decks': () =>
+        Response.json({
+          items: [
+            {
+              id: 1,
+              title: 'Python Basico',
+              mission_id: null,
+              content_version: 1,
+              created_at: '2026-12-04T08:00:00Z',
+              updated_at: '2026-12-04T08:00:00Z',
+              card_count: 1,
+              due_count: 1,
+            },
+          ],
+          next_cursor: 'p2',
+          total_decks: 2,
+        }),
+      'GET /api/flashcards/decks?cursor=p2': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 2 }),
+      'GET /api/flashcards/decks/1/download': () =>
+        Response.json({
+          schema_version: 1,
+          schedule_version: 1,
+          account_id: scope.accountId,
+          generated_at: '2026-12-04T10:00:00Z',
+          deck: {
+            id: 1,
+            title: 'Python Basico',
+            mission_id: null,
+            content_version: 1,
+            created_at: '2026-12-04T08:00:00Z',
+            updated_at: '2026-12-04T08:00:00Z',
+          },
+          cards: [
+            {
+              id: 10,
+              deck_id: 1,
+              question: 'O que faz len([1, 2])?',
+              answer: 'Retorna 2.',
+              subject: 'Listas',
+              content_version: 1,
+              review_version: 0,
+              step: 0,
+              due_at: '2026-12-04T09:00:00Z',
+              created_at: '2026-12-04T08:00:00Z',
+              last_reviewed_at: null,
+            },
+          ],
+        }),
+      'POST /api/flashcards/suggestions': () =>
+        Response.json({
+          operation_id: '11111111-1111-4111-8111-111111111111',
+          status: 'ready',
+          candidates: [
+            { question: 'Sugestao P1', answer: 'Sugestao R1', subject: 'Listas' },
+            { question: 'Sugestao P2', answer: 'Sugestao R2', subject: 'Listas' },
+          ],
+        }),
+      'POST /api/flashcards/reviews/sync': () =>
+        Response.json({
+          schema_version: 1,
+          schedule_version: 1,
+          generated_at: '2026-12-04T12:00:00Z',
+          results: [],
+          cards: [
+            {
+              id: 10,
+              deck_id: 1,
+              question: 'O que faz len([1, 2])?',
+              answer: 'Retorna 2.',
+              subject: 'Listas',
+              content_version: 2,
+              review_version: 1,
+              step: 0,
+              due_at: '2026-12-04T09:00:00Z',
+              created_at: '2026-12-04T08:00:00Z',
+              last_reviewed_at: null,
+            },
+          ],
+        }),
+      'POST /api/flashcards/decks/1/cards': () =>
+        Response.json(
+          {
+            operation_id: '22222222-2222-4222-8222-222222222222',
+            deck_id: 1,
+            card_ids: [11],
+          },
+          { status: 201 },
+        ),
+    })
+
+    const ref =
+      createRef<NonNullable<FlashcardsPageProps['ref']> extends React.Ref<infer T> ? T : never>()
+    const view = renderWithI18n(
+      <Flashcards ref={ref} scope={scope} now={() => '2026-12-04T11:00:00Z'} />,
+    )
+
+    const heading = screen.getByRole('heading', { level: 1 })
+    expect(heading).toHaveAttribute('id', FLASHCARDS_HEADING_ID)
+    expect(heading).toHaveAttribute('tabindex', '-1')
+
+    await screen.findByText('Python Basico')
+    await screen.findByText('Baralho Offline')
+    expect(ref.current?.getStatus().sync.offline).toBe(false)
+
+    // Atualizar e carregar mais
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Atualizar baralhos' }))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Carregar mais baralhos' }))
+    })
+
+    // Baixar e remover offline de baralho 2
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remover cópia offline' }))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Baixar offline' }))
+    })
+    await screen.findByText('Disponível offline')
+
+    // Estudar baralho 1
+    fireEvent.click(screen.getByRole('button', { name: 'Estudar: Python Basico' }))
+    expect(await screen.findByText('O que faz len([1, 2])?')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Revelar resposta' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Lembrei' }))
+    })
+    await screen.findByText('1 revisão pendente')
+    expect(requestsTo(fetchMock, 'POST /api/flashcards/reviews/sync')).toHaveLength(0)
+
+    expect(requestsTo(fetchMock, 'POST /api/flashcards/reviews/sync')).toHaveLength(0)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Sincronizar revisões' }))
+    })
+    await screen.findByText(/Sincronização concluída/)
+    expect(requestsTo(fetchMock, 'POST /api/flashcards/reviews/sync')).toHaveLength(1)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Descartar conflito local' }))
+    })
+    expect(await screen.findByText('Nenhum conflito')).toBeVisible()
+
+    // Voltar para baralhos e abrir novo baralho
+    const nav = screen.getByRole('navigation', { name: 'Seções de flashcards' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Novo baralho' }))
+    expect(screen.getByRole('heading', { name: 'Novo baralho' })).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Título do baralho'), {
+      target: { value: 'Rascunho Flush' },
+    })
+    await act(async () => {
+      await ref.current?.flush()
+    })
+    expect(ref.current?.hasPendingWrites()).toBe(false)
+
+    fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
+    fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar cartão' }))
+    expect(screen.getByRole('heading', { name: 'Novo cartão' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Criar baralho' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Criar cartão' }))
+
+    fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
+    fireEvent.click(screen.getByText('Editar cartões (1)'))
+    fireEvent.click(screen.getByRole('button', { name: 'Editar: O que faz len([1, 2])?' }))
+    expect(screen.getByRole('heading', { name: 'Editar cartão' })).toBeVisible()
+
+    // Sugestoes via pagina
+    fireEvent.click(screen.getByRole('button', { name: 'Sugestões com IA' }))
+    fireEvent.change(screen.getByLabelText('Assunto'), { target: { value: 'Listas' } })
+    fireEvent.change(screen.getByLabelText('Texto-fonte para gerar cartões'), {
+      target: { value: 'len retorna tamanho.' },
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Gerar candidatos' }))
+    })
+    await screen.findByRole('group', { name: 'Candidato 1' })
+    fireEvent.change(
+      within(screen.getByRole('group', { name: 'Candidato 1' })).getByLabelText('Pergunta'),
+      {
+        target: { value: 'Editada na pagina' },
+      },
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir candidato 2' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar selecionados no baralho' }))
+    })
+    await screen.findByText('1 cartão(ões) salvo(s) no baralho.')
+
+    const audit = await axe.run(view.container)
+    expect(audit.violations).toEqual([])
+  })
+
+  it('traduz em ingles, baixa deck na aba estudo com initialDeckId e exibe bloqueio quando frozen', async () => {
+    routeFetch({
+      'GET /api/flashcards/decks': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+      'GET /api/flashcards/decks/1/download': () =>
+        Response.json({
+          schema_version: 1,
+          schedule_version: 1,
+          account_id: scope.accountId,
+          generated_at: '2026-12-04T10:00:00Z',
+          deck: {
+            id: 1,
+            title: 'Deck 1',
+            mission_id: null,
+            content_version: 1,
+            created_at: '2026-12-04T08:00:00Z',
+            updated_at: '2026-12-04T08:00:00Z',
+          },
+          cards: [],
+        }),
+    })
+
+    const viewNormal = renderWithI18n(<Flashcards scope={scope} initialDeckId={1} />, {
+      locale: 'en',
+    })
+    expect(await screen.findByText('Download this deck to study offline.')).toBeVisible()
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByTestId('flashcards-review-session')).getByRole('button', {
+          name: 'Download to study',
+        }),
+      )
+    })
+    await screen.findByText('All caught up for now')
+    fireEvent.click(
+      within(screen.getByTestId('flashcards-review-session')).getByRole('button', {
+        name: 'Decks',
+      }),
+    )
+    expect(screen.getByTestId('flashcards-deck-list')).toBeVisible()
+    viewNormal.unmount()
+
+    const frozenSnap: ActivitySnapshot = { revision: 1, busy: false, frozen: true }
+    const frozenActivity: ActivityPort = {
+      getSnapshot: () => frozenSnap,
+      subscribe: () => () => undefined,
+      tryStart: () => null,
+      tryFreeze: () => null,
+    }
+
+    const view = renderWithI18n(
+      <Flashcards scope={scope} initialDeckId={99} activity={frozenActivity} />,
+      { locale: 'en' },
+    )
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Flashcards — study and review',
+    )
+    expect(screen.getByText(/Update in progress/)).toBeVisible()
+    expect(await screen.findByText('Download this deck to study offline.')).toBeVisible()
+
+    const nav = screen.getByRole('navigation', { name: 'Flashcards sections' })
+    expect(within(nav).getByRole('button', { name: 'Create and edit' })).toBeVisible()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+
+    const audit = await axe.run(view.container)
+    expect(audit.violations).toEqual([])
+  })
+})

@@ -32,6 +32,7 @@ from sqlalchemy import Engine, delete, event, func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.conftest import POLITICA_DE_TESTE, limpar_guarda_ia
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
@@ -157,6 +158,7 @@ def missao_com_evidencia(banco_migrado: Engine) -> Iterator[int]:
             sessao.execute(text(f"SET LOCAL lock_timeout = '{LIMITE_DE_TRAVA}'"))
             sessao.execute(delete(Mission).where(Mission.id == mission_id))
             sessao.commit()
+        limpar_guarda_ia(banco_migrado)
 
 
 def test_dois_pedidos_juntos_um_avalia_e_o_outro_recebe_409(
@@ -262,6 +264,7 @@ def missao_pendente(banco_migrado: Engine) -> Iterator[int]:
             sessao.execute(text(f"SET LOCAL lock_timeout = '{LIMITE_DE_TRAVA}'"))
             sessao.execute(delete(Mission).where(Mission.id == mission_id))
             sessao.commit()
+        limpar_guarda_ia(banco_migrado)
 
 
 def _esperar_alguem_na_trava(engine: Engine) -> None:
@@ -586,6 +589,7 @@ def test_avaliacao_aguarda_escrita_com_missao_retida_e_usuario_livre(
         turnos_por_dia=60,
         limite=timedelta(seconds=60),
         modelo=modelo,
+        politica_ia=POLITICA_DE_TESTE,
     )
     with (
         ThreadPoolExecutor(max_workers=1) as executor,

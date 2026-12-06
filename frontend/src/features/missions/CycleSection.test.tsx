@@ -5,6 +5,8 @@ import { createRef } from 'react'
 import { memoryStorage } from '../../test/audioDoubles'
 import { requestsTo, routeFetch } from '../../test/fetchRoutes'
 import type { Mission } from '../../shared/types/mission'
+import { setSessionContext } from '../../shared/api/sessionContext'
+import { MissionDraftSession } from './missionDrafts'
 import * as completionRegistryHook from './useCompletionRegistry'
 import type { CompletionRegistry } from './useCompletionRegistry'
 import type { MissionCompletion, Reward } from '../../shared/types/reward'
@@ -1394,5 +1396,23 @@ describe('CycleSection: a sequência lida alimenta a saudação do dia', () => {
 
     await screen.findByTestId('cycle-stale')
     expect(setItem).toHaveBeenCalledTimes(1)
+  })
+
+  it('mostra erro de hidratacao de rascunhos quando o armazenamento local falha no escopo', async () => {
+    const scopeErr = {
+      accountId: 'acc-err',
+      sessionId: 'sess-err',
+      epoch: 1,
+      offlineUntil: '2035-01-01T00:00:00Z',
+    }
+    setSessionContext({ scope: scopeErr, csrfToken: 'csrf-err' })
+    vi.spyOn(MissionDraftSession.prototype, 'hydrate').mockRejectedValueOnce(new Error('idb falha'))
+    routeFetch({ 'GET /api/cycle': () => Response.json(ciclo({ mission: diaria })) })
+    try {
+      renderWithI18n(<CycleSection scope={scopeErr} />)
+      expect(await screen.findByTestId('cycle-draft-error')).toBeVisible()
+    } finally {
+      setSessionContext({ scope: null, csrfToken: null })
+    }
   })
 })

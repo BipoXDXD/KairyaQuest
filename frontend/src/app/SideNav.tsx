@@ -1,28 +1,25 @@
 import { SoundControls } from '../shared/audio/SoundControls'
 import { useT } from '../shared/i18n/useT'
-import { LanguageSwitcher, NavTabs } from '../shared/ui'
+import { LanguageSwitcher } from '../shared/ui'
+import { shouldInterceptLinkClick } from '../shared/ui/linkNavigation'
 import { AREAS, type Area } from './areas'
 
 interface SideNavProps {
-  active: Area
+  active: Area | null
   onNavigate: (area: Area) => void
 }
 
+const ITEM_CLASS =
+  'flex min-h-11 w-full items-center gap-2 rounded-ui border-l-4 px-3 py-2 text-left font-body text-base transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
+const CURRENT_CLASS = 'border-action-primary bg-bg-raised font-bold text-text-primary'
+const OTHER_CLASS = 'border-transparent text-text-muted hover:bg-bg-surface hover:text-text-primary'
+
 /**
- * A navegacao entre as areas (README §7; spec do ciclo diario, C15).
- *
- * O `<nav>` e o unico landmark: as abas (`NavTabs`, botoes com
- * `aria-current="page"` e marcador `aria-hidden`) nao tem landmark proprio, e
- * o seletor de idioma fica no bloco da marca, fora da lista das areas.
- *
- * O layout muda so por CSS: no celular, uma barra no topo, no fluxo da
- * pagina (nada fixo que cubra botoes, e `flex-wrap` contra rolagem
- * horizontal); no desktop, uma coluna lateral. Ao contrario do painel da
- * Kairya, a semantica e a mesma nas duas larguras, entao media query basta.
+ * Navegação entre áreas usando links reais (`<a href>`) com `aria-current="page"`.
+ * Mantém um único landmark `<nav>` e preserva cliques modificados para abrir em nova aba.
  */
 export function SideNav({ active, onNavigate }: SideNavProps) {
   const t = useT()
-  const items = AREAS.map((area) => ({ id: area.id, label: t(area.labelKey) }))
   return (
     <nav
       aria-label={t('shell.nav.label')}
@@ -37,7 +34,40 @@ export function SideNav({ active, onNavigate }: SideNavProps) {
         <LanguageSwitcher />
         <SoundControls />
       </div>
-      <NavTabs items={items} active={active} onSelect={onNavigate} />
+      <ul className="flex flex-wrap gap-2 lg:flex-col">
+        {AREAS.map((area) => {
+          const current = area.id === active
+          return (
+            <li key={area.id}>
+              <a
+                href={area.path}
+                data-testid={`nav-${area.id}`}
+                aria-current={current ? 'page' : undefined}
+                onClick={(event) => {
+                  if (shouldInterceptLinkClick(event)) {
+                    event.preventDefault()
+                    onNavigate(area.id)
+                  }
+                }}
+                className={`${ITEM_CLASS} ${current ? CURRENT_CLASS : OTHER_CLASS}`}
+              >
+                {current && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="nav-current-marker"
+                    className="inline-flex shrink-0"
+                  >
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  </span>
+                )}
+                {t(area.labelKey)}
+              </a>
+            </li>
+          )
+        })}
+      </ul>
     </nav>
   )
 }

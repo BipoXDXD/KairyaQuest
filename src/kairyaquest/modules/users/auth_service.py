@@ -1,0 +1,271 @@
+"""Casos de uso de credenciais; a fronteira é responsável pelo commit."""
+
+from datetime import datetime, timedelta
+
+from psycopg.errors import UniqueViolation
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from kairyaquest.core.clock import Clock
+from kairyaquest.modules.users.auth_crypto import (
+    generate_token,
+    hash_password,
+    normalize_email,
+    token_digest,
+)
+from kairyaquest.modules.users.auth_domain import (
+    AccountState,
+    AuthTokenPurpose,
+    EmailIntentionState,
+)
+from kairyaquest.modules.users.auth_errors import InvalidAuthTokenError
+from kairyaquest.modules.users.auth_models import (
+    AuthSession,
+    AuthToken,
+    EmailIntention,
+    UserCredential,
+)
+from kairyaquest.modules.users.auth_schemas import RegisterAccount
+from kairyaquest.modules.users.models import User
+
+_TOKEN_LIFETIMES = {
+    AuthTokenPurpose.EMAIL_VERIFICATION: timedelta(hours=24),
+    AuthTokenPurpose.PASSWORD_RESET: timedelta(minutes=30),
+}
+
+
+def register_account(
+    session: Session, *, email: str, password: str, display_name: str, clock: Clock
+) -> None:
+    """Cadastro e duplicidade têm o mesmo retorno; nunca adotam o legado."""
+    data = RegisterAccount(email=email, password=password, display_name=display_name)
+    canonical, delivery = normalize_email(data.email)
+    encoded = hash_password(data.password)
+    if (
+        session.scalar(
+            select(UserCredential.user_id).where(
+                UserCredential.canonical_email == canonical
+            )
+        )
+        is not None
+    ):
+        return
+    now = clock()
+    try:
+        with session.begin_nested():
+            user = User(
+                display_name=data.display_name,
+                created_at=now,
+                state=AccountState.PENDING_VERIFICATION,
+            )
+            session.add(user)
+            session.flush()
+            session.add(
+                UserCredential(
+                    user_id=user.id,
+                    canonical_email=canonical,
+                    delivery_email=delivery,
+                    password_hash=encoded,
+                    security_generation=1,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            _add_intention(
+                session, user.id, AuthTokenPurpose.EMAIL_VERIFICATION, 1, now
+            )
+            session.flush()
+    except IntegrityError as error:
+        if (
+            not isinstance(error.orig, UniqueViolation)
+            or error.orig.diag.constraint_name != "uq_user_credentials_canonical_email"
+        ):
+            raise
+
+
+def _add_intention(
+    session: Session,
+    user_id: int,
+    purpose: AuthTokenPurpose,
+    generation: int,
+    now: datetime,
+) -> None:
+    session.add(
+        EmailIntention(
+            user_id=user_id,
+            purpose=purpose,
+            credential_generation=generation,
+            state=EmailIntentionState.PENDING,
+            created_at=now,
+            expires_at=now + _TOKEN_LIFETIMES[purpose],
+            available_at=now,
+            attempts=0,
+        )
+    )
+
+
+def request_email_verification(session: Session, *, email: str, clock: Clock) -> None:
+    _request_intention(session, email, AuthTokenPurpose.EMAIL_VERIFICATION, clock)
+
+
+def request_password_reset(session: Session, *, email: str, clock: Clock) -> None:
+    _request_intention(session, email, AuthTokenPurpose.PASSWORD_RESET, clock)
+
+
+def _request_intention(
+    session: Session,
+    email: str,
+    purpose: AuthTokenPurpose,
+    clock: Clock,
+) -> None:
+    canonical, _delivery = normalize_email(email)
+    credential = session.scalar(
+        select(UserCredential)
+        .where(UserCredential.canonical_email == canonical)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if credential is None:
+        return
+    user = session.get(User, credential.user_id, populate_existing=True)
+    assert user is not None
+    if user.state not in (AccountState.PENDING_VERIFICATION, AccountState.ACTIVE):
+        return
+    if (
+        purpose == AuthTokenPurpose.EMAIL_VERIFICATION
+        and user.state != AccountState.PENDING_VERIFICATION
+    ):
+        return
+    _add_intention(
+        session, credential.user_id, purpose, credential.security_generation, clock()
+    )
+    session.flush()
+
+
+def _lock_credential(session: Session, user_id: int) -> UserCredential | None:
+    return session.get(
+        UserCredential, user_id, with_for_update=True, populate_existing=True
+    )
+
+
+def issue_token(
+    session: Session,
+    *,
+    user_id: int,
+    purpose: AuthTokenPurpose,
+    credential_generation: int,
+    clock: Clock,
+    expires_at: datetime | None = None,
+) -> str | None:
+    """Emissão efêmera para A3, com credencial travada antes de token/intenção.
+
+    Token bruto existe só no retorno; o despacho fica fora da transação. O
+    prazo opcional permite limitar a validade ao prazo original da intenção.
+    """
+    credential = _lock_credential(session, user_id)
+    if credential is None or credential.security_generation != credential_generation:
+        return None
+    user = session.get(User, user_id, populate_existing=True)
+    assert user is not None
+    if user.state not in (AccountState.PENDING_VERIFICATION, AccountState.ACTIVE):
+        return None
+    if (
+        purpose == AuthTokenPurpose.EMAIL_VERIFICATION
+        and user.state != AccountState.PENDING_VERIFICATION
+    ):
+        return None
+    now = clock()
+    expiry = min(
+        now + _TOKEN_LIFETIMES[purpose], expires_at or now + _TOKEN_LIFETIMES[purpose]
+    )
+    if expiry <= now:
+        return None
+    token = generate_token()
+    session.add(
+        AuthToken(
+            user_id=user_id,
+            purpose=purpose,
+            token_hash=token_digest(token),
+            credential_generation=credential_generation,
+            created_at=now,
+            expires_at=expiry,
+        )
+    )
+    session.flush()
+    return token
+
+
+def _lock_action_token(
+    session: Session,
+    token: str,
+    purpose: AuthTokenPurpose,
+    clock: Clock,
+) -> tuple[UserCredential, AuthToken, User, datetime]:
+    digest = token_digest(token)
+    owner = session.scalar(
+        select(AuthToken.user_id).where(AuthToken.token_hash == digest)
+    )
+    if owner is None:
+        raise InvalidAuthTokenError
+    credential = _lock_credential(session, owner)
+    action = session.scalar(
+        select(AuthToken)
+        .where(AuthToken.token_hash == digest)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    now = clock()
+    if (
+        credential is None
+        or action is None
+        or action.purpose != purpose
+        or action.consumed_at is not None
+        or action.expires_at <= now
+        or action.credential_generation != credential.security_generation
+    ):
+        raise InvalidAuthTokenError
+    user = session.get(User, owner, populate_existing=True)
+    assert user is not None
+    if user.state not in (AccountState.PENDING_VERIFICATION, AccountState.ACTIVE):
+        raise InvalidAuthTokenError
+    return credential, action, user, now
+
+
+def confirm_email(session: Session, *, token: str, clock: Clock) -> None:
+    credential, action, user, now = _lock_action_token(
+        session, token, AuthTokenPurpose.EMAIL_VERIFICATION, clock
+    )
+    if user.state != AccountState.PENDING_VERIFICATION:
+        raise InvalidAuthTokenError
+    credential.email_verified_at = now
+    credential.updated_at = now
+    user.state = AccountState.ACTIVE
+    action.consumed_at = now
+    session.flush()
+
+
+def reset_password(
+    session: Session,
+    *,
+    token: str,
+    password: str,
+    clock: Clock,
+) -> None:
+    encoded = hash_password(password)
+    credential, action, _user, now = _lock_action_token(
+        session, token, AuthTokenPurpose.PASSWORD_RESET, clock
+    )
+    credential.password_hash = encoded
+    credential.security_generation += 1
+    credential.updated_at = now
+    action.consumed_at = now
+    session.execute(
+        update(AuthSession)
+        .where(
+            AuthSession.user_id == credential.user_id, AuthSession.revoked_at.is_(None)
+        )
+        .values(revoked_at=now)
+        .execution_options(synchronize_session="fetch")
+    )
+    session.flush()

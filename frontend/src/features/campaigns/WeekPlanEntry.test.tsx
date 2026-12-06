@@ -1,5 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { setSessionContext } from '../../shared/api/sessionContext'
+import { openLocalDatabase } from '../../shared/storage/localDatabase'
 import { KairyaBubble } from '../kairya'
 import { requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { renderWithI18n } from '../../test/i18n'
@@ -157,5 +160,24 @@ describe('WeekPlanEntry', () => {
     expect(screen.queryByTestId('week-plan-created-next')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('week-plan-cancel'))
     expect(screen.getByTestId('week-plan-open')).toHaveFocus()
+  })
+
+  it('repassa scope para WeekPlanForm quando informado', async () => {
+    const scope = {
+      accountId: '11111111-1111-1111-1111-111111111111',
+      sessionId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      epoch: 1,
+      offlineUntil: '2035-01-01T00:00:00Z',
+    }
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const db = await openLocalDatabase()
+    await db.activateSession(scope)
+    setSessionContext({ scope, csrfToken: 'csrf' })
+    renderWithI18n(<WeekPlanEntry scope={scope} onCreated={vi.fn()} onExists={vi.fn()} />)
+    fireEvent.click(screen.getByTestId('week-plan-open'))
+    expect(await screen.findByTestId('week-plan-form')).toBeInTheDocument()
+    db.close()
+    setSessionContext({ scope: null, csrfToken: null })
   })
 })

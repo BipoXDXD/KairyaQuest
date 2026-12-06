@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 
+from integration.authenticated_client import authenticated_client
 from kairyaquest.core.clock import get_clock
 from kairyaquest.core.database import get_engine, get_session
 from kairyaquest.core.errors import ChaveDeIdempotenciaReutilizadaError
@@ -74,9 +75,11 @@ def relogio() -> Iterator[Relogio]:
 
 
 @pytest.fixture
-def client(session: Session, relogio: Relogio) -> Iterator[TestClient]:
+def client(
+    legacy_account: None, session: Session, relogio: Relogio
+) -> Iterator[TestClient]:
     app.dependency_overrides[get_session] = lambda: session
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     app.dependency_overrides.pop(get_session, None)
 
@@ -480,7 +483,9 @@ def test_simultaneas_com_corpos_diferentes_uma_cria_e_a_outra_recebe_409(
 
 
 @pytest.fixture
-def client_de_producao(banco_limpo: Engine, relogio: Relogio) -> Iterator[TestClient]:
+def client_de_producao(
+    legacy_account: None, banco_limpo: Engine, relogio: Relogio
+) -> Iterator[TestClient]:
     """Uma sessao NOVA por requisicao, pelo `get_session` de verdade.
 
     A fixture `client` reaproveita a mesma `Session`: o reenvio sai do identity
@@ -488,7 +493,7 @@ def client_de_producao(banco_limpo: Engine, relogio: Relogio) -> Iterator[TestCl
     entre a serializacao do 201 e a da missao relida do banco.
     """
     app.dependency_overrides[get_engine] = lambda: banco_limpo
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     app.dependency_overrides.pop(get_engine, None)
 

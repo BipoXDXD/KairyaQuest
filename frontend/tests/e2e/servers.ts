@@ -83,12 +83,13 @@ export function enderecos(deslocamento: number): {
   falso: string
   galeria: string
 } {
-  const em = (porta: number): string => `http://127.0.0.1:${String(porta + deslocamento)}`
+  const em = (protocolo: 'http' | 'https', porta: number): string =>
+    `${protocolo}://127.0.0.1:${String(porta + deslocamento)}`
   return {
-    api: em(PORTA_DA_API),
-    web: em(PORTA_DO_WEB),
-    falso: em(PORTA_DO_FALSO),
-    galeria: em(PORTA_DA_GALERIA),
+    api: em('http', PORTA_DA_API),
+    web: em('https', PORTA_DO_WEB),
+    falso: em('http', PORTA_DO_FALSO),
+    galeria: em('http', PORTA_DA_GALERIA),
   }
 }
 

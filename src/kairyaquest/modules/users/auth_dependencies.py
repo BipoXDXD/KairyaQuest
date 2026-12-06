@@ -1,0 +1,210 @@
+"""Fronteiras HTTP: origem, contexto CSRF, identidade e contagem durável."""
+
+from datetime import timedelta
+from ipaddress import ip_address
+from typing import Annotated
+
+from fastapi import Depends, Request, Response
+
+from kairyaquest.core.clock import Clock, get_clock
+from kairyaquest.core.config import ConfiguracaoDeAuth
+from kairyaquest.core.database import SessaoDaRequisicao
+from kairyaquest.modules.users.auth_abuse import (
+    consume_auth_limit,
+    pseudonymize_identifier,
+)
+from kairyaquest.modules.users.auth_crypto import token_digest
+from kairyaquest.modules.users.auth_csrf import (
+    PRE_SESSION_COOKIE,
+    SESSION_COOKIE,
+    verify_csrf,
+)
+from kairyaquest.modules.users.auth_domain import AuthenticatedAccount
+from kairyaquest.modules.users.auth_errors import (
+    AuthenticationRateLimitError,
+    AuthenticationRequiredError,
+    AuthUnavailableError,
+    CsrfRejectedError,
+)
+from kairyaquest.modules.users.auth_sessions import authenticate_session
+
+AuthClock = Annotated[Clock, Depends(get_clock)]
+
+
+def get_auth_configuration() -> ConfiguracaoDeAuth:
+    config = ConfiguracaoDeAuth()
+    if (
+        config.auth_public_origin is None
+        or config.auth_csrf_secret is None
+        or config.auth_abuse_secret is None
+    ):
+        raise AuthUnavailableError
+    return config
+
+
+AuthConfig = Annotated[ConfiguracaoDeAuth, Depends(get_auth_configuration)]
+
+
+def require_auth_origin(request: Request, config: AuthConfig) -> None:
+    if request.method in {"POST", "PATCH", "PUT", "DELETE"}:
+        assert config.auth_public_origin is not None
+        if request.headers.get("origin") != str(config.auth_public_origin).removesuffix(
+            "/"
+        ):
+            raise CsrfRejectedError
+
+
+def csrf_context(request: Request) -> str:
+    raw = request.cookies.get(SESSION_COOKIE)
+    if raw:
+        return "session:" + token_digest(raw)
+    pre = request.cookies.get(PRE_SESSION_COOKIE)
+    if pre:
+        return "pre:" + token_digest(pre)
+    raise CsrfRejectedError
+
+
+def require_auth_csrf(request: Request, config: AuthConfig, clock: AuthClock) -> None:
+    require_auth_origin(request, config)
+    assert config.auth_csrf_secret is not None
+    verify_csrf(
+        request.headers.get("x-csrf-token", ""),
+        context=csrf_context(request),
+        secret=config.auth_csrf_secret.get_secret_value().encode(),
+        now=clock(),
+        lifetime_seconds=(
+            config.auth_session_absolute_seconds
+            if request.cookies.get(SESSION_COOKIE)
+            else config.auth_pre_session_seconds
+        ),
+    )
+
+
+def require_matching_session_context(
+    request: Request, config: AuthConfig, session: SessaoDaRequisicao, clock: AuthClock
+) -> None:
+    expected = request.headers.get("x-session-id")
+    if expected is not None:
+        authenticate_session(
+            session,
+            raw=get_auth_cookie(request),
+            expected_session_id=expected,
+            config=config,
+            clock=clock,
+            renew=False,
+        )
+        session.commit()
+
+
+def get_auth_cookie(request: Request) -> str:
+    raw = request.cookies.get(SESSION_COOKIE)
+    if not raw or len(raw) > 128:
+        raise AuthenticationRequiredError
+    return raw
+
+
+def get_authenticated_account(
+    request: Request,
+    config: AuthConfig,
+    raw: Annotated[str, Depends(get_auth_cookie)],
+    session: SessaoDaRequisicao,
+    clock: AuthClock,
+) -> AuthenticatedAccount:
+    principal = authenticate_session(
+        session,
+        raw=raw,
+        expected_session_id=request.headers.get("x-session-id"),
+        config=config,
+        clock=clock,
+    )
+    # Finaliza a renovação antes de qualquer transação de negócio/stream.
+    session.commit()
+    return principal
+
+
+Authenticated = Annotated[AuthenticatedAccount, Depends(get_authenticated_account)]
+
+
+def set_secure_cookie(
+    response: Response, key: str, value: str, *, max_age: int
+) -> None:
+    response.set_cookie(
+        key,
+        value,
+        secure=True,
+        httponly=True,
+        samesite="lax",
+        path="/",
+        max_age=max_age,
+    )
+
+
+def clear_secure_cookie(response: Response, key: str) -> None:
+    response.delete_cookie(key, secure=True, httponly=True, samesite="lax", path="/")
+
+
+def trusted_client_origin(request: Request, config: ConfiguracaoDeAuth) -> str:
+    peer = request.client.host if request.client is not None else "unknown"
+    if peer not in config.auth_trusted_proxy_ips:
+        return peer
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded is None:
+        return peer
+    try:
+        addresses = [str(ip_address(value.strip())) for value in forwarded.split(",")]
+    except ValueError:
+        raise CsrfRejectedError from None
+    for address in reversed(addresses):
+        if address not in config.auth_trusted_proxy_ips:
+            return address
+    return addresses[0]
+
+
+def enforce_auth_limits(
+    request: Request,
+    session: SessaoDaRequisicao,
+    config: ConfiguracaoDeAuth,
+    clock: Clock,
+    *,
+    purpose: str,
+    email: str | None = None,
+) -> None:
+    assert config.auth_abuse_secret is not None
+    key = config.auth_abuse_secret.get_secret_value().encode()
+    login = purpose == "login"
+    window = timedelta(minutes=1) if login else timedelta(hours=1)
+    origin_limit = (
+        config.auth_login_origin_per_minute
+        if login
+        else config.auth_request_origin_per_hour
+    )
+    email_limit = (
+        config.auth_login_email_per_minute
+        if login
+        else config.auth_request_email_per_hour
+    )
+    try:
+        consume_auth_limit(
+            session,
+            scope=purpose + ".origin",
+            key_hash=pseudonymize_identifier(
+                trusted_client_origin(request, config), secret=key
+            ),
+            limit=origin_limit,
+            window=window,
+            clock=clock,
+        )
+        if email is not None:
+            consume_auth_limit(
+                session,
+                scope=purpose + ".email",
+                key_hash=pseudonymize_identifier(email.casefold(), secret=key),
+                limit=email_limit,
+                window=window,
+                clock=clock,
+            )
+    except AuthenticationRateLimitError:
+        session.commit()
+        raise
+    # Credencial errada, token vencido ou falha no negócio não desfazem tentativas.
+    session.commit()

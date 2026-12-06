@@ -7,9 +7,12 @@ from sqlalchemy import make_url, pool
 
 # Importados pelo efeito colateral de registrar as tabelas no `Base.metadata`:
 # sem eles, o `target_metadata` do autogenerate nao conheceria a tutoria.
+import kairyaquest.modules.ai_usage.models  # noqa: F401
+import kairyaquest.modules.flashcards.models  # noqa: F401
 import kairyaquest.modules.missions.models  # noqa: F401
 import kairyaquest.modules.progression.models  # noqa: F401
 import kairyaquest.modules.tutoring.models  # noqa: F401
+import kairyaquest.modules.users.auth_models  # noqa: F401
 import kairyaquest.modules.users.models  # noqa: F401
 from kairyaquest.core.base import Base
 from kairyaquest.core.config import Settings

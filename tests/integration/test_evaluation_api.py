@@ -19,6 +19,7 @@ from httpx2 import Response
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.authenticated_client import authenticated_client
 from integration.conftest import TIMEOUT_DA_DEMORA, TIMEOUT_FOLGADO
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
@@ -87,14 +88,16 @@ def registro(banco_migrado: Engine) -> Iterator[Registro]:
 
 
 @pytest.fixture
-def cliente(banco_migrado: Engine, tutoria: Tutoria) -> Iterator[TestClient]:
+def cliente(
+    legacy_account: None, banco_migrado: Engine, tutoria: Tutoria
+) -> Iterator[TestClient]:
     sobrepostos: dict[Callable[..., Any], Callable[..., Any]] = {
         get_engine: lambda: banco_migrado,
         get_tutoria: lambda: tutoria,
         get_clock: lambda: lambda: AGORA,
     }
     app.dependency_overrides.update(sobrepostos)
-    with TestClient(app) as c:
+    with authenticated_client(app) as c:
         yield c
     for chave in sobrepostos:
         app.dependency_overrides.pop(chave, None)

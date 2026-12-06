@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { jsonBody, requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { formatDeadline } from '../../shared/lib/deadline'
 import type { Mission } from '../../shared/types/mission'
+import { setSessionContext } from '../../shared/api/sessionContext'
+import { ActivityProvider } from '../../shared/activity/useActivity'
+import { MissionDraftSession } from './missionDrafts'
 import * as completionRegistryHook from './useCompletionRegistry'
 import type { CompletionRegistry } from './useCompletionRegistry'
 import type { MissionCompletion, Reward } from '../../shared/types/reward'
@@ -3207,5 +3210,85 @@ describe('MissionList -- carregar mais (#182)', () => {
     expect(await screen.findByText('Missao da segunda pagina')).toBeInTheDocument()
     expect(screen.queryByTestId('missions-load-more-error')).not.toBeInTheDocument()
     expect(requestsTo(fetchMock, PROXIMA)).toHaveLength(2)
+  })
+
+  it('exibe erro de hidratacao de rascunhos no escopo e aborta ActivityPort quando start ou reschedule lancam sincronamente', async () => {
+    const scopeErr = {
+      accountId: 'acc-err',
+      sessionId: 'sess-err',
+      epoch: 1,
+      offlineUntil: '2035-01-01T00:00:00Z',
+    }
+    setSessionContext({ scope: scopeErr, csrfToken: 'csrf-err' })
+    vi.spyOn(MissionDraftSession.prototype, 'hydrate').mockRejectedValueOnce(new Error('idb falha'))
+    routeFetch({ 'GET /api/missions': () => Response.json([pendente]) })
+    const errView = renderWithI18n(<MissionList scope={scopeErr} />)
+    expect(await screen.findByTestId('missions-draft-error')).toBeVisible()
+    errView.unmount()
+    setSessionContext({ scope: null, csrfToken: null })
+
+    vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
+      throw new DOMException('randomUUID blocked', 'SecurityError')
+    })
+    routeFetch({ 'GET /api/missions': () => Response.json([pendente]) })
+    renderWithI18n(<MissionList />)
+    await screen.findByTestId('missions-list')
+
+    const reported: ErrorEvent[] = []
+    const onError = (event: ErrorEvent) => {
+      reported.push(event)
+      event.preventDefault()
+    }
+    window.addEventListener('error', onError)
+    try {
+      const item = screen.getByTestId('mission-item')
+      fireEvent.click(within(item).getByTestId('mission-start'))
+      fireEvent.click(within(item).getByTestId('reschedule-toggle'))
+      fireEvent.change(within(item).getByTestId('reschedule-deadline'), {
+        target: { value: '2026-10-05T12:00' },
+      })
+      fireEvent.click(within(item).getByTestId('reschedule-reason-dificuldade'))
+      fireEvent.click(within(item).getByTestId('reschedule-submit'))
+    } finally {
+      window.removeEventListener('error', onError)
+    }
+    expect(reported).toHaveLength(2)
+  })
+
+  it('bloqueia iniciar, concluir e reagendar quando ActivityPort recusa tryStart sem estar congelado', async () => {
+    let allow = true
+    const busySnapshot = Object.freeze({ revision: 1, busy: true, frozen: false })
+    const fetchMock = routeFetch({
+      'GET /api/missions': () => Response.json([pendente]),
+      'POST /api/missions/7/start': () => Response.json(pendente),
+      'POST /api/missions/7/complete': () => Response.json(pendente),
+      'POST /api/missions/7/reschedule': () => Response.json(pendente),
+    })
+    renderWithI18n(
+      <ActivityProvider
+        value={{
+          getSnapshot: () => busySnapshot,
+          subscribe: () => () => undefined,
+          tryStart: () => (allow ? () => undefined : null),
+          tryFreeze: () => null,
+        }}
+      >
+        <MissionList />
+      </ActivityProvider>,
+    )
+    const item = await screen.findByTestId('mission-item')
+    fireEvent.click(within(item).getByTestId('reschedule-toggle'))
+    fireEvent.change(within(item).getByTestId('reschedule-deadline'), {
+      target: { value: '2026-10-05T12:00' },
+    })
+    fireEvent.click(within(item).getByTestId('reschedule-reason-dificuldade'))
+    allow = false
+    fireEvent.click(within(item).getByTestId('mission-start'))
+    fireEvent.click(within(item).getByTestId('mission-complete'))
+    fireEvent.click(within(item).getByTestId('reschedule-submit'))
+
+    expect(requestsTo(fetchMock, 'POST /api/missions/7/start')).toHaveLength(0)
+    expect(requestsTo(fetchMock, 'POST /api/missions/7/complete')).toHaveLength(0)
+    expect(requestsTo(fetchMock, 'POST /api/missions/7/reschedule')).toHaveLength(0)
   })
 })

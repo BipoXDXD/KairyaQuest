@@ -19,6 +19,7 @@ import {
 import type { CompletionRegistry } from './useCompletionRegistry'
 import { useRescheduleMission, type RescheduleState } from './useRescheduleMission'
 import { useStartMission, type StartState } from './useStartMission'
+import { useActivity, useFlightActivity } from '../../shared/activity/useActivity'
 import { useAudio } from '../../shared/audio/useAudio'
 import { FailureMessage } from '../../shared/i18n/FailureMessage'
 import type { FailureText } from '../../shared/i18n/failureText'
@@ -135,6 +136,7 @@ function CompletionControls({
   onComplete,
   blocked,
   retryPending,
+  preparedRetry,
   onReload,
   reloadWaiting,
   reloadLabel,
@@ -147,6 +149,8 @@ function CompletionControls({
   blocked: BlockedReason | null
   /** A chave desta missao esta retida no registro (falha que se repete). */
   retryPending: boolean
+  /** Há um corpo persistido a confirmar, inclusive após outra conclusão. */
+  preparedRetry: boolean
   onReload: () => void
   reloadWaiting: boolean
   reloadLabel: MessageKey
@@ -157,12 +161,13 @@ function CompletionControls({
   const blockedId = useId()
   // Missao que ja veio concluida do quadro: nada a oferecer nem a anunciar. O
   // rotulo de estado ja diz "Concluída".
-  if (mission.state === 'concluida' && completion.status === 'idle') {
+  if (mission.state === 'concluida' && completion.status === 'idle' && !preparedRetry) {
     return null
   }
 
   const failure = completion.status === 'failed' ? completion.failure : null
-  const canComplete = mission.state !== 'concluida' && failure?.action !== 'refresh'
+  const canComplete =
+    preparedRetry || (mission.state !== 'concluida' && failure?.action !== 'refresh')
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -334,6 +339,7 @@ function StartControls({
   mission,
   start,
   hasRetainedKey,
+  preparedRetry,
   onStart,
   otherInFlight,
   onReload,
@@ -343,6 +349,7 @@ function StartControls({
   mission: Mission
   start: StartState
   hasRetainedKey: boolean
+  preparedRetry: boolean
   onStart: () => void
   otherInFlight: boolean
   onReload: () => void
@@ -352,6 +359,7 @@ function StartControls({
   const t = useT()
   const failure = start.status === 'failed' ? start.failure : null
   const startable =
+    preparedRetry ||
     (mission.state === 'pendente' && mission.availability === 'disponivel') ||
     start.status === 'submitting'
   // Sem botao, sem aviso e sem anuncio (a missao ja veio em andamento), o
@@ -359,7 +367,7 @@ function StartControls({
   const shown = startable || start.status !== 'idle'
   return (
     <div className={`${shown ? 'mt-3 ' : ''}flex flex-wrap items-center gap-3`}>
-      {failure?.action === 'refresh' ? (
+      {failure?.action === 'refresh' && !preparedRetry ? (
         <RefreshNotice
           failure={failure}
           testId="mission-start"
@@ -498,6 +506,11 @@ export function MissionCard({
   const completing = completion.status === 'submitting'
   const starting = start.status === 'submitting'
   const rescheduling = reschedule.status === 'submitting'
+  const { port: activityPort, snapshot: activitySnapshot } = useActivity()
+  const frozen = activitySnapshot.frozen
+  const completeFlight = useFlightActivity(activityPort, completing)
+  const startFlight = useFlightActivity(activityPort, starting)
+  const rescheduleFlight = useFlightActivity(activityPort, rescheduling)
   const HeadingTag = titleLevel === 4 ? 'h4' : 'h3'
   // Ao concluir, o Concluir (e o formulario) saem do documento, e o foco que
   // estava neles cairia no `body`: quem navega pelo teclado ou por leitor de
@@ -520,6 +533,7 @@ export function MissionCard({
   // O formulario so existe enquanto ha o que concluir: nao na concluida, nem
   // depois de uma falha que pede atualizar (a missao ja mudou no servidor).
   const retryPending = registry.isRetryPending(listed.id)
+  const persistentRetry = registry.persistence !== undefined && retryPending
   const completionStale = completion.status === 'failed' && completion.failure.action === 'refresh'
   const offersEvidence = mission.state !== 'concluida' && !completionStale
   // O reagendamento e so da avulsa (F7: o prazo da diaria e da especial vem do
@@ -619,6 +633,7 @@ export function MissionCard({
             onChange={changeDraft}
             disabled={completion.status === 'submitting'}
             retryPending={retryPending}
+            preserveDraft={registry.persistence !== undefined}
             describedBy={titleId}
           />
         )}
@@ -628,8 +643,19 @@ export function MissionCard({
             mission={mission}
             start={start}
             hasRetainedKey={registry.hasActionKey(listed.id, 'start')}
-            onStart={startMission}
-            otherInFlight={completing || rescheduling}
+            preparedRetry={
+              registry.persistence !== undefined && registry.hasActionKey(listed.id, 'start')
+            }
+            onStart={() => {
+              if (!startFlight.begin()) return
+              try {
+                startMission()
+              } catch (error) {
+                startFlight.abort()
+                throw error
+              }
+            }}
+            otherInFlight={completing || rescheduling || frozen}
             onReload={onReload}
             reloadWaiting={reloadWaiting}
             reloadLabel={reloadLabel}
@@ -640,25 +666,42 @@ export function MissionCard({
           mission={mission}
           completion={completion}
           onComplete={() => {
-            complete(draftInUse ? draft : undefined)
+            if (!completeFlight.begin()) return
+            try {
+              complete(persistentRetry ? undefined : draftInUse ? draft : undefined)
+            } catch (error) {
+              completeFlight.abort()
+              throw error
+            }
           }}
-          blocked={blockedReason(draft)}
+          blocked={persistentRetry ? null : blockedReason(draft)}
           retryPending={retryPending}
+          preparedRetry={persistentRetry}
           onReload={onReload}
           reloadWaiting={reloadWaiting}
           reloadLabel={reloadLabel}
-          otherInFlight={starting || rescheduling}
+          otherInFlight={starting || rescheduling || frozen}
         />
 
         {offersReschedule && (
           <RescheduleForm
             mission={mission}
-            disabled={completing || starting || rescheduling}
+            disabled={completing || starting || rescheduling || frozen}
             failure={rescheduleFailure}
-            onSubmit={rescheduleMission}
+            onSubmit={(nextDraft) => {
+              if (!rescheduleFlight.begin()) return
+              try {
+                rescheduleMission(nextDraft)
+              } catch (error) {
+                rescheduleFlight.abort()
+                throw error
+              }
+            }}
             saved={registry.rescheduleDraftFor(listed.id)}
             onSave={saveReschedule}
             pendingRetry={pendingRetry}
+            preserveDraft={registry.persistence !== undefined}
+            confirmed={reschedule.status === 'rescheduled'}
             describedBy={titleId}
           />
         )}

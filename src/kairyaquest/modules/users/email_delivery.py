@@ -1,0 +1,402 @@
+"""Intenções duráveis; segredo efêmero e HTTP fora de qualquer transação."""
+
+import hashlib
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from typing import Protocol
+from uuid import UUID, uuid4
+
+import httpx2
+from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from kairyaquest.core.clock import Clock
+from kairyaquest.core.config import ConfiguracaoDeEmail
+from kairyaquest.modules.users.auth_domain import (
+    AccountState,
+    AuthTokenPurpose,
+    EmailIntentionState,
+)
+from kairyaquest.modules.users.auth_models import (
+    AuthRateBucket,
+    EmailIntention,
+    UserCredential,
+)
+from kairyaquest.modules.users.auth_service import issue_token
+from kairyaquest.modules.users.models import User
+
+ENDPOINT_RESEND = "https://api.resend.com/emails"
+_BUDGET_KEY = hashlib.sha256(b"global-email-delivery").hexdigest()
+SessionFactory = Callable[[], Session]
+
+
+class DeliveryState(StrEnum):
+    ACCEPTED = "accepted"
+    TEMPORARY_FAILURE = "temporary_failure"
+    PERMANENT_FAILURE = "permanent_failure"
+
+
+@dataclass(frozen=True)
+class EmailMessage:
+    recipient: str = field(repr=False)
+    subject: str = field(repr=False)
+    body: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class DeliveryResult:
+    state: DeliveryState
+    provider_id: UUID | None = None
+
+
+class EmailSender(Protocol):
+    def send(self, message: EmailMessage) -> DeliveryResult: ...
+
+
+class DispatchResult(StrEnum):
+    SENT = "sent"
+    RETRY_SCHEDULED = "retry_scheduled"
+    EXPIRED = "expired"
+    UNCONFIGURED = "unconfigured"
+    IDLE = "idle"
+
+
+class ResendEmailSender:
+    """Um POST por tentativa física, sem redirects, proxy de ambiente ou retry."""
+
+    def __init__(
+        self,
+        config: ConfiguracaoDeEmail,
+        *,
+        transport: httpx2.BaseTransport | None = None,
+    ) -> None:
+        self._config = config
+        self._transport = transport
+
+    def send(self, message: EmailMessage) -> DeliveryResult:
+        assert self._config.email_api_key is not None
+        try:
+            with httpx2.Client(
+                transport=self._transport
+                or httpx2.HTTPTransport(retries=0, trust_env=False),
+                timeout=self._config.email_timeout_seconds,
+                trust_env=False,
+                follow_redirects=False,
+            ) as client:
+                response = client.post(
+                    ENDPOINT_RESEND,
+                    headers={
+                        "Authorization": (
+                            f"Bearer {self._config.email_api_key.get_secret_value()}"
+                        ),
+                        "User-Agent": "KairyaQuest-email/1",
+                    },
+                    json={
+                        "from": self._config.email_from,
+                        "to": [message.recipient],
+                        "subject": message.subject,
+                        "text": message.body,
+                    },
+                )
+                if response.status_code == 429 or response.status_code >= 500:
+                    return DeliveryResult(DeliveryState.TEMPORARY_FAILURE)
+                if not response.is_success:
+                    return DeliveryResult(DeliveryState.PERMANENT_FAILURE)
+                payload = response.json()
+                if not isinstance(payload, dict) or not isinstance(
+                    payload.get("id"), str
+                ):
+                    return DeliveryResult(DeliveryState.TEMPORARY_FAILURE)
+                return DeliveryResult(DeliveryState.ACCEPTED, UUID(payload["id"]))
+        except httpx2.HTTPError, ValueError:
+            # Nem resposta, destinatário, chave ou exceção arbitrária vão ao log/fila.
+            return DeliveryResult(DeliveryState.TEMPORARY_FAILURE)
+
+
+def email_is_configured(config: ConfiguracaoDeEmail) -> bool:
+    return bool(
+        config.email_enabled
+        and config.email_api_key is not None
+        and config.email_from is not None
+        and config.email_public_base_url is not None
+        and config.email_daily_limit > 0
+        and config.email_monthly_limit > 0
+    )
+
+
+class _BudgetUnavailable(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class _Reservation:
+    intention_id: UUID
+    user_id: int
+    lease_id: UUID
+    token: str = field(repr=False)
+
+
+def _available(now: datetime) -> ColumnElement[bool]:
+    return or_(
+        and_(
+            EmailIntention.state == EmailIntentionState.PENDING,
+            EmailIntention.available_at <= now,
+        ),
+        and_(
+            EmailIntention.state == EmailIntentionState.SENDING,
+            EmailIntention.lease_expires_at <= now,
+        ),
+    )
+
+
+def _eligible(
+    session: Session, credential: UserCredential, intention: EmailIntention
+) -> bool:
+    user = session.get(User, credential.user_id, populate_existing=True)
+    assert user is not None
+    return (
+        credential.security_generation == intention.credential_generation
+        and user.state in (AccountState.PENDING_VERIFICATION, AccountState.ACTIVE)
+        and (
+            intention.purpose == AuthTokenPurpose.PASSWORD_RESET
+            or user.state == AccountState.PENDING_VERIFICATION
+        )
+    )
+
+
+def _terminal(intention: EmailIntention, state: EmailIntentionState) -> None:
+    intention.state = state
+    intention.lease_id = None
+    intention.lease_expires_at = None
+
+
+def _reserve_budget(
+    session: Session, config: ConfiguracaoDeEmail, now: datetime
+) -> None:
+    """Janelas civis UTC; ambas reservam ou toda a transação é revertida."""
+    utc = now.astimezone(UTC)
+    day = utc.replace(hour=0, minute=0, second=0, microsecond=0)
+    month = day.replace(day=1)
+    next_month = (
+        month.replace(year=month.year + 1, month=1)
+        if month.month == 12
+        else month.replace(month=month.month + 1)
+    )
+    for scope, start, expiry, limit in (
+        (
+            "email_delivery.daily",
+            day,
+            day + timedelta(days=1),
+            config.email_daily_limit,
+        ),
+        ("email_delivery.monthly", month, next_month, config.email_monthly_limit),
+    ):
+        statement = insert(AuthRateBucket).values(
+            scope=scope,
+            key_hash=_BUDGET_KEY,
+            window_start=start,
+            expires_at=expiry,
+            count=1,
+        )
+        accepted = session.scalar(
+            statement.on_conflict_do_update(
+                index_elements=[
+                    AuthRateBucket.scope,
+                    AuthRateBucket.key_hash,
+                    AuthRateBucket.window_start,
+                ],
+                set_={"count": AuthRateBucket.count + 1},
+                where=AuthRateBucket.count < limit,
+            ).returning(AuthRateBucket.count)
+        )
+        if accepted is None:
+            raise _BudgetUnavailable
+
+
+def _reserve(
+    factory: SessionFactory, config: ConfiguracaoDeEmail, clock: Clock
+) -> _Reservation | DispatchResult:
+    with factory() as session, session.begin():
+        # A ordem é credencial → intenção → orçamento. SKIP LOCKED evita que
+        # consumidores diferentes esperem uma conta já sendo preparada.
+        candidate = session.execute(
+            select(EmailIntention.id, EmailIntention.user_id)
+            .join(UserCredential, UserCredential.user_id == EmailIntention.user_id)
+            .where(_available(clock()))
+            .order_by(EmailIntention.created_at, EmailIntention.id)
+            .limit(1)
+            .with_for_update(of=UserCredential, skip_locked=True)
+        ).one_or_none()
+        if candidate is None:
+            return DispatchResult.IDLE
+        credential = session.get(
+            UserCredential, candidate.user_id, populate_existing=True
+        )
+        intention = session.scalar(
+            select(EmailIntention)
+            .where(EmailIntention.id == candidate.id, _available(clock()))
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        if intention is None:
+            return DispatchResult.IDLE
+        assert credential is not None
+        now = clock()
+        if intention.expires_at <= now:
+            _terminal(intention, EmailIntentionState.EXPIRED)
+            return DispatchResult.EXPIRED
+        if not _eligible(session, credential, intention):
+            _terminal(intention, EmailIntentionState.CANCELLED)
+            return DispatchResult.EXPIRED
+        if intention.attempts >= config.email_max_attempts:
+            _terminal(intention, EmailIntentionState.FAILED)
+            intention.last_error_code = "attempt_limit"
+            return DispatchResult.EXPIRED
+        with session.begin_nested() as budget:
+            _reserve_budget(session, config, now)
+            token = issue_token(
+                session,
+                user_id=intention.user_id,
+                purpose=intention.purpose,
+                credential_generation=intention.credential_generation,
+                clock=clock,
+                expires_at=intention.expires_at,
+            )
+            if token is None:
+                # O prazo pode terminar durante emissão. Reverter somente
+                # custo/token permite confirmar a expiração na transação externa.
+                budget.rollback()
+                _terminal(intention, EmailIntentionState.EXPIRED)
+                return DispatchResult.EXPIRED
+        lease_id = uuid4()
+        intention.state = EmailIntentionState.SENDING
+        intention.lease_id = lease_id
+        intention.lease_expires_at = now + timedelta(seconds=config.email_lease_seconds)
+        intention.attempts += 1
+        intention.last_error_code = None
+        return _Reservation(intention.id, intention.user_id, lease_id, token)
+
+
+def _message(
+    factory: SessionFactory,
+    reservation: _Reservation,
+    config: ConfiguracaoDeEmail,
+    clock: Clock,
+) -> EmailMessage | DispatchResult:
+    with factory() as session, session.begin():
+        credential = session.get(
+            UserCredential,
+            reservation.user_id,
+            with_for_update=True,
+            populate_existing=True,
+        )
+        intention = session.get(
+            EmailIntention,
+            reservation.intention_id,
+            with_for_update=True,
+            populate_existing=True,
+        )
+        if (
+            credential is None
+            or intention is None
+            or intention.state != EmailIntentionState.SENDING
+            or intention.lease_id != reservation.lease_id
+        ):
+            return DispatchResult.IDLE
+        now = clock()
+        if intention.expires_at <= now:
+            _terminal(intention, EmailIntentionState.EXPIRED)
+            return DispatchResult.EXPIRED
+        if not _eligible(session, credential, intention):
+            _terminal(intention, EmailIntentionState.CANCELLED)
+            return DispatchResult.EXPIRED
+        if intention.lease_expires_at is None or intention.lease_expires_at <= now:
+            return DispatchResult.IDLE
+        verify = intention.purpose == AuthTokenPurpose.EMAIL_VERIFICATION
+        path = "/account/verify-email" if verify else "/account/reset-password"
+        subject = "Confirme seu e-mail" if verify else "Redefina sua senha"
+        base = str(config.email_public_base_url).rstrip("/")
+        link = f"{base}{path}#token={reservation.token}"
+        return EmailMessage(
+            recipient=credential.delivery_email,
+            subject=subject,
+            body=(
+                f"{subject} no KairyaQuest:\n\n{link}\n\n"
+                "Se não pediu, ignore esta mensagem."
+            ),
+        )
+
+
+def _record(
+    factory: SessionFactory,
+    reservation: _Reservation,
+    result: DeliveryResult,
+    config: ConfiguracaoDeEmail,
+    clock: Clock,
+) -> DispatchResult:
+    with factory() as session, session.begin():
+        intention = session.get(
+            EmailIntention,
+            reservation.intention_id,
+            with_for_update=True,
+            populate_existing=True,
+        )
+        if (
+            intention is None
+            or intention.state != EmailIntentionState.SENDING
+            or intention.lease_id != reservation.lease_id
+        ):
+            return DispatchResult.IDLE
+        now = clock()
+        if result.state == DeliveryState.ACCEPTED:
+            _terminal(intention, EmailIntentionState.SENT)
+            intention.sent_at = now
+            return DispatchResult.SENT
+        intention.last_error_code = (
+            "provider_rejected"
+            if result.state == DeliveryState.PERMANENT_FAILURE
+            else "provider_unavailable"
+        )
+        if (
+            result.state == DeliveryState.PERMANENT_FAILURE
+            or intention.attempts >= config.email_max_attempts
+        ):
+            _terminal(intention, EmailIntentionState.FAILED)
+            return DispatchResult.EXPIRED
+        if intention.expires_at <= now:
+            _terminal(intention, EmailIntentionState.EXPIRED)
+            return DispatchResult.EXPIRED
+        _terminal(intention, EmailIntentionState.PENDING)
+        intention.available_at = now + timedelta(seconds=60 * intention.attempts)
+        return DispatchResult.RETRY_SCHEDULED
+
+
+def dispatch_email_intention(
+    factory: SessionFactory,
+    sender: EmailSender,
+    *,
+    clock: Clock,
+    config: ConfiguracaoDeEmail | None = None,
+) -> DispatchResult:
+    """Despacha uma intenção. `expired` também representa falha terminal.
+
+    As três transações são curtas; somente digest/lease/custos são duráveis.
+    Queda após HTTP mantém custo e lease, pois a entrega é desconhecida.
+    """
+    policy = config if config is not None else ConfiguracaoDeEmail()
+    if not email_is_configured(policy):
+        return DispatchResult.UNCONFIGURED
+    try:
+        reservation = _reserve(factory, policy, clock)
+    except _BudgetUnavailable:
+        return DispatchResult.UNCONFIGURED
+    if isinstance(reservation, DispatchResult):
+        return reservation
+    message = _message(factory, reservation, policy, clock)
+    if isinstance(message, DispatchResult):
+        return message
+    result = sender.send(message)
+    return _record(factory, reservation, result, policy, clock)

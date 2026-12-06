@@ -68,6 +68,15 @@ export const en = {
   'shell.brand.tagline': 'Your study journey',
   'shell.area.headquarters': 'Headquarters',
   'shell.area.campaigns': 'Campaigns',
+  'shell.area.flashcards': 'Flashcards',
+  'shell.area.drafts': 'Drafts',
+  'shell.area.sessions': 'Account and sessions',
+  'shell.offlineNotice':
+    'Offline mode active. Some remote actions stay unavailable until you reconnect.',
+  'shell.frozenNotice': 'Update in progress. Editing is temporarily locked to preserve your work.',
+  'shell.notFound.title': 'Page not found',
+  'shell.notFound.body': 'This address does not match an area in KairyaQuest.',
+  'shell.notFound.action': 'Go to Headquarters',
 
   'headquarters.header.title': 'Headquarters — your study dashboard',
   'headquarters.header.subtitle': "What's open, with its deadline and reward.",
@@ -356,6 +365,10 @@ export const en = {
   'missions.reschedule.toggle': 'Reschedule deadline',
   'missions.reschedule.deadlineLabel': 'New deadline (Brasília time)',
   'missions.reschedule.reasonLegend': 'Why reschedule?',
+  'missions.reschedule.originalPending':
+    'The previous request still needs confirmation. Your new edits have been kept.',
+  'missions.reschedule.retryOriginal': 'Retry previous deadline',
+  'missions.reschedule.discardDraft': 'Discard deadline draft',
   'missions.reschedule.submit': 'Save new deadline',
   'missions.reschedule.retryNotice':
     'Your previous request may have arrived. Without changes, “Try again” resends it safely.',
@@ -599,6 +612,41 @@ export const en = {
   'campaigns.form.failure.transport.recovery': 'Your entries are still here. Try again.',
   'campaigns.form.success': 'Plan created. Good training.',
   'campaigns.form.createdNext': "Next week's plan is created. It starts {date}.",
+  'campaigns.form.loading': 'Loading draft…',
+  'campaigns.form.draft.saving': 'Saving draft…',
+  'campaigns.form.draft.saved': 'Saved on this device',
+  'campaigns.form.draft.discard': 'Discard draft',
+  'campaigns.form.draft.error.quota': 'Local storage is full. Your entries are still here.',
+  'campaigns.form.draft.error.conflict': 'Another tab changed this draft. Your entries were kept.',
+  'campaigns.form.draft.error.scope': 'This session changed. Sign in again to the right account.',
+  'campaigns.form.draft.error.schema':
+    'Saved draft format is incompatible. Your current entries were kept.',
+  'campaigns.form.draft.error.generic':
+    'Could not save on this device. Your entries are still here.',
+  'campaigns.form.ended.notice':
+    'This draft belongs to the ended week of {date}. Choose a new week to copy it before submitting.',
+  'campaigns.form.ended.copyLegend': 'Copy to which week?',
+  'campaigns.form.ended.copyWeekOption': '{label} ({date})',
+  'campaigns.form.ended.copyAction': 'Copy to selected week',
+  'campaigns.form.ended.copied':
+    'Draft copied to {date}. Review and submit whenever you are ready.',
+  'campaigns.form.pending.title': 'Pending submission for the week of {date}',
+  'campaigns.form.pending.unknown':
+    'Could not confirm yet whether this plan was created on the server.',
+  'campaigns.form.pending.notFound':
+    'No confirmed plan found for the week of {date}. The request may not have arrived or may still be in flight.',
+  'campaigns.form.pending.missingFingerprint':
+    'A plan exists for the week of {date} without a creation receipt. Could not confirm it matches your submission.',
+  'campaigns.form.pending.mismatch':
+    'The plan saved on the server for {date} differs from the pending request on this device.',
+  'campaigns.form.pending.checkError':
+    'Could not check the receipt right now. The pending request was kept.',
+  'campaigns.form.pending.checking': 'Checking receipt…',
+  'campaigns.form.pending.checkReceipt': 'Check receipt',
+  'campaigns.form.pending.retryOriginal': 'Retry previous request',
+  'campaigns.form.pending.discard': 'Discard pending request',
+  'campaigns.form.receipt.confirmed':
+    'Creation confirmed by server receipt for the week of {date}.',
   'campaigns.trail.loading': 'Checking your trail…',
   'campaigns.trail.loadFailed': "Couldn't load your trail.",
   'campaigns.trail.unexpectedFailure': 'Something unexpected went wrong while loading. Try again.',
@@ -636,4 +684,498 @@ export const en = {
   'campaigns.lantern.special.fora_do_plano': 'Great lantern: lights after 7 days in a row',
   'campaigns.headquarters.hint': 'Complete this mission at Headquarters.',
   'campaigns.headquarters.go': 'Go to Headquarters',
+  // Programa original de sete dias; conteúdo autoral, sem geração remota.
+  'flashcards.template.day1.subject': 'Variables, types and operators',
+  'flashcards.template.day1.objective':
+    'Distinguish int, float, str and bool. Trace assignment, precedence, integer division, remainder and concatenation using a table of values and types.',
+  'flashcards.template.day2.subject': 'Conditionals',
+  'flashcards.template.day2.objective':
+    'Combine and, or and not, enter nested decisions and test the 24/25 and 44/45 boundaries, separating an if/elif chain from an independent if.',
+  'flashcards.template.day3.subject': 'Loops',
+  'flashcards.template.day3.objective':
+    'List iterations, test the condition and update the accumulator without including the upper bound.',
+  'flashcards.template.day4.subject': 'Arrays',
+  'flashcards.template.day4.objective':
+    'Update one position and traverse zero based indices to find the first occurrence. Distinguish index 0 from absence and explain stopping at the first match.',
+  'flashcards.template.day5.subject': 'Functions',
+  'flashcards.template.day5.objective':
+    'Decompose a calculation into functions with one responsibility. Trace parameters, local variables, calls and returns, including an input of zero.',
+  'flashcards.template.day6.subject': 'Integrated code tracing',
+  'flashcards.template.day6.objective':
+    'Combine an array, loop, condition and function in one trace, in execution order.',
+  'flashcards.template.day7.subject': 'Mock exam and error log',
+  'flashcards.template.day7.objective':
+    'Solve three questions without notes, correct your reasoning and record each error, cause and a new example.',
+  'flashcards.template.block.review.instruction':
+    'Without notes, write what you already know about the topic. Revisit mistakes from previous days too.',
+  'flashcards.template.block.theory.instruction':
+    'Study the daily objective, explain the rule in your own words and create a minimal example.',
+  'flashcards.template.block.practice.instruction':
+    'Predict the output and justify each step. Then change one input and trace it again.',
+  'flashcards.template.block.cards.instruction':
+    'Review the two candidates, rewrite anything you need and select only the cards you want to save.',
+  'flashcards.template.block.mock_exam.instruction':
+    'Spend 15 minutes on each question without checking the answers. Record the output and reasoning.',
+  'flashcards.template.block.correction.instruction':
+    'Compare each answer with the trace. For each mistake, record the cause and solve a variation.',
+  'flashcards.template.ex1.prompt':
+    'Classify the types of pontos, bonus, razao, nome and revisado and predict the output. Change razao to 2, keeping revisado true, and nome to Sol; explain the changes in values and types.',
+  'flashcards.template.ex1.explanation':
+    'pontos and bonus are int; razao is float; nome is str; revisado is bool. Multiplication precedes addition: pontos becomes 11. // and % produce the integer quotient and remainder; float × int stays float, + concatenates strings and the boolean remains true.',
+  'flashcards.template.ex1.trace':
+    'pontos = 4 × 2 + 3 = 11; 11 // 3 = 3 and 11 % 3 = 2. razao × 2 = 5.0 (float); nome + ! = Lia! (str); revisado = True (bool). Variation with razao = 2 and nome = Sol: the output becomes 3 2 4 Sol! True. Now razao and the product 4 are int; text and boolean keep their types.',
+  'flashcards.template.ex2.prompt':
+    'Predict the output and make a table of the outer test, inner branch and final if. Restart the code for 24, 25, 44 and 45 minutes. With 25 minutes, separately test tem_material false and bloqueado true; justify each output.',
+  'flashcards.template.ex2.explanation':
+    'and requires both conditions to be true, not inverts the boolean and or accepts at least one true condition. The inner if/elif runs only if tem_material and not bloqueado allows entry. The final if is independent, but its own condition prevents appending ! during pausa. Parentheses group the two boundaries accepted by or.',
+  'flashcards.template.ex2.trace':
+    'Initially, True and not False = True: the inner block is reached. 25 >= 45 is false and 25 >= 25 is true, so faixa = regular. In the final if, regular differs from pausa and (25 == 25 or 25 == 45) is true: output regular!. Restarting with material and no block: 24 → curto; 25 → regular!; 44 → regular; 45 → longo!. With 25 minutes, tem_material = False or bloqueado = True → pausa; the inner block does not run and the final if does not append !.',
+  'flashcards.template.ex3.prompt':
+    'What is the final total? Write one row per iteration, including those that add nothing.',
+  'flashcards.template.ex3.explanation':
+    'The accumulator changes only for even numbers. Its sequence of totals is 0, 2, 2, 6.',
+  'flashcards.template.ex3.trace':
+    'range(1, 5) visits 1, 2, 3 and 4; the upper bound 5 is excluded. Only 2 + 4 = 6 are added.',
+  'flashcards.template.ex4.prompt':
+    'Show the array after assignment and trace each visited index while searching for 5. Why is the second 5 not visited? Restart the code searching for 2, 7 and 9; give the index or absence and the stopping condition.',
+  'flashcards.template.ex4.explanation':
+    'The assignment evaluates the right side before writing. Linear search compares one element at a time in index order. encontrado starts at -1 and changes only on a match; break stops at the first match without changing the array. No match visits all four positions and keeps -1; finding index 0 is success.',
+  'flashcards.template.ex4.trace':
+    'Index 1 receives 4 + 2 + 1 = 7; the array becomes [2, 7, 5, 5]. Search for 5: 0: 2 ≠ 5; 1: 7 ≠ 5; 2: 5 = 5, so encontrado = 2 and break ends the search. Index 3 is not visited. Restarting: target 2 → index 0; target 7 → index 1; target 9 → -1 after comparing indices 0, 1, 2 and 3. Index 1 no longer holds the old value 4.',
+  'flashcards.template.ex5.prompt':
+    'Split the calculation into dobrar, somar_bonus and preparar. Explain each function responsibility and draw the calls and returns for preparar(3) and preparar(0). Predict the output; then restart with pontos = 5 and compare the caller state.',
+  'flashcards.template.ex5.explanation':
+    'Decomposition separates responsibilities: dobrar only multiplies; somar_bonus only adds; preparar coordinates both steps. Each call receives its own parameters and returns a value. Reassigning valor inside preparar does not reassign the caller variable pontos; the result is explicitly received in resultado. The smaller functions can be checked separately: dobrar(3) = 6 and somar_bonus(6, 1) = 7.',
+  'flashcards.template.ex5.trace':
+    'preparar(3) calls dobrar(3), which returns 6, and somar_bonus(6, 1), which returns 7. resultado receives 7 and pontos stays 3. preparar(0): dobrar returns 0 and somar_bonus returns 1. The output is 7 3 1. Variation with pontos = 5 → output 11 5 1: dobrar(5) returns 10, somar_bonus(10, 1) returns 11 and the second call with zero still returns 1.',
+  'flashcards.template.ex6.prompt':
+    'Which array is printed? For each value, note whether the function runs and what gets appended.',
+  'flashcards.template.ex6.explanation':
+    'Filtering happens before the call. append keeps the order of inputs that passed the condition.',
+  'flashcards.template.ex6.trace':
+    '1 fails; 3 passes; 2 fails; 4 passes. Only 3 and 4 pass; dobro returns 6 and 8.',
+  'flashcards.template.ex7.prompt':
+    'Mock exam 1: what is the total? Explain the initial value, upper bound and parity test.',
+  'flashcards.template.ex7.explanation':
+    'The total starts at 5, not zero. The condition accepts odd numbers, not even ones.',
+  'flashcards.template.ex7.trace':
+    'The loop visits 2, 3 and 4; only 3 is odd and adds 3 to the initial total 5. The result is 8.',
+  'flashcards.template.ex8.prompt':
+    'Mock exam 2: which value is printed? Show the final array and the index read.',
+  'flashcards.template.ex8.explanation':
+    'The assignment writes index 1; printing reads index 0, which was already 4.',
+  'flashcards.template.ex8.trace':
+    'The array becomes [4, 4]; changing one element does not change the other. valores[0] remains 4.',
+  'flashcards.template.ex9.prompt':
+    'Mock exam 3: what is returned? Remember that > excludes equality.',
+  'flashcards.template.ex9.explanation':
+    '4 > 4 is false. The first return does not run; the return after the if is used.',
+  'flashcards.template.ex9.trace':
+    'The first condition is false, so the function returns 4 + 1 = 5.',
+  'flashcards.template.day1.card1.question': 'How do // and % differ for positive integers?',
+  'flashcards.template.day1.card1.answer':
+    '// is the integer quotient; % is the remainder. For example, 11 // 3 = 3 and 11 % 3 = 2.',
+  'flashcards.template.day1.card2.question':
+    'In x = x * 2 + 3, with x initially 4, what is the new x?',
+  'flashcards.template.day1.card2.answer':
+    '11, of type int. Multiplication comes before addition: 4 * 2 = 8 and 8 + 3 = 11. The right side uses the old x; only then does the assignment replace its value.',
+  'flashcards.template.day2.card1.question': 'When is an elif tested?',
+  'flashcards.template.day2.card1.answer':
+    'When earlier branches in the same chain were false. If the chain is inside another if, its outer condition must allow entry first. After the first true branch, the remaining branches do not run.',
+  'flashcards.template.day2.card2.question':
+    'How do and, or and not decide whether a nested block can run?',
+  'flashcards.template.day2.card2.answer':
+    'and requires both conditions to be true; or accepts at least one; not inverts true/false. With tem_material True and bloqueado False, tem_material and not bloqueado is True, allowing the inner decision to be tested. A later if is independent.',
+  'flashcards.template.day3.card1.question': 'Which values does range(1, 5) produce?',
+  'flashcards.template.day3.card1.answer':
+    '1, 2, 3 and 4. The start is included and the upper bound 5 is excluded.',
+  'flashcards.template.day3.card2.question': 'What does accumulating only even numbers mean?',
+  'flashcards.template.day3.card2.answer':
+    'Initialize a total and, on each iteration, add only if numero % 2 == 0. For [1, 2, 3, 4], add 2 and 4.',
+  'flashcards.template.day4.card1.question':
+    'What is the index of the first element in a Python array?',
+  'flashcards.template.day4.card1.answer': '0. In [2, 4, 5], indices 0, 1 and 2 hold 2, 4 and 5.',
+  'flashcards.template.day4.card2.question':
+    'How does linear search distinguish the first occurrence from a missing value?',
+  'flashcards.template.day4.card2.answer':
+    'Visit indices in order, compare each element with the target and stop at the first match. With encontrado = -1, -1 means absence; 0 is a valid index. In [2, 7, 5, 5], searching for 5 returns 2 and searching for 9 keeps -1.',
+  'flashcards.template.day5.card1.question': 'How does an argument differ from a return value?',
+  'flashcards.template.day5.card1.answer':
+    'An argument is passed into a function; a return value is sent back to the caller by return.',
+  'flashcards.template.day5.card2.question':
+    'How can you decompose and check a function that doubles a number and adds a bonus?',
+  'flashcards.template.day5.card2.answer':
+    'Define each function responsibility: dobrar multiplies, somar_bonus adds and preparar chains the return values. Check each step and the composition: preparar(3) uses 6 and returns 7 with bonus 1. The local parameter does not reassign the original variable.',
+  'flashcards.template.day6.card1.question':
+    'How do you trace a loop containing an if and a function call?',
+  'flashcards.template.day6.card1.answer':
+    'Read the element, test the condition and, if true, run the function and use its return value. Repeat for the next element.',
+  'flashcards.template.day6.card2.question':
+    'What does filtering [1, 3, 2, 4] by value >= 3 and doubling produce?',
+  'flashcards.template.day6.card2.answer':
+    '[6, 8]. Values 3 and 4 pass, in that order; the function returns twice each value.',
+  'flashcards.template.day7.card1.question': 'How can you correct a loop boundary mistake?',
+  'flashcards.template.day7.card1.answer':
+    'List the actual first and last iterations, compare with the intended interval and test a boundary input.',
+  'flashcards.template.day7.card2.question': 'What belongs in a useful error log?',
+  'flashcards.template.day7.card2.answer':
+    'Your answer, the rule you used incorrectly, the correct trace and a new question testing the same difficulty.',
+  'flashcards.template.block.review': 'Review',
+  'flashcards.template.block.theory': 'Theory',
+  'flashcards.template.block.practice': 'Practice',
+  'flashcards.template.block.cards': 'Cards',
+  'flashcards.template.block.mock_exam': 'Mock exam',
+  'flashcards.template.block.correction': 'Correction',
+  'flashcards.template.preview.title': 'Seven day program',
+  'flashcards.template.preview.summary': '7 days · {minutes} minutes · 14 card candidates',
+  'flashcards.template.preview.notice':
+    'Review the schedule and cards. Opening this preview creates no plans or cards and grants no XP.',
+  'flashcards.template.preview.day': 'Day {number} — {date}',
+  'flashcards.template.preview.minutes': '{minutes} min',
+  'flashcards.template.preview.exercise': 'Exercise {number}',
+  'flashcards.template.preview.solution': 'Show explained answer',
+  'flashcards.template.preview.answer': 'Expected output: {answer}',
+  'flashcards.template.preview.candidates': 'Editable candidates',
+  'flashcards.template.preview.card': 'Card {number}',
+  'flashcards.template.preview.select': 'Select card {number} from day {day}',
+  'flashcards.template.preview.question': 'Question',
+  'flashcards.template.preview.cardAnswer': 'Answer',
+  'flashcards.template.preview.subject': 'Subject',
+  'flashcards.template.preview.useCards': 'Review selected cards',
+  'flashcards.template.preview.selectionError':
+    'Select at least one card and fill in question, answer and subject. Remove invalid characters and review the indicated fields.',
+  'flashcards.template.preview.week': 'Week of {date}',
+  'flashcards.template.preview.propose': 'Prepare proposal for week of {date}',
+  'flashcards.template.preview.weekNotice':
+    'Each week needs a complete proposal and your confirmation. Preserved days stay unchanged.',
+  'flashcards.template.preview.outside':
+    'This week remains a preview. Planning allows the current week and the next one.',
+  'flashcards.template.preview.preserved': 'No day from this schedule can be changed in this week.',
+  'flashcards.template.preview.protected': '{count} day(s) preserved.',
+  'pwa.update.title': 'Update available',
+  'pwa.update.available':
+    'A new version is ready. Updating will save your work and reopen the app.',
+  'pwa.update.action': 'Update now',
+  'pwa.update.checking': 'Preparing the update…',
+  'pwa.update.saving': 'Saving your work before updating…',
+  'pwa.update.activating': 'Updating the app. Please wait…',
+  'pwa.update.busy': 'Finish the current activity and try updating again.',
+  'pwa.update.otherWindows': 'Close the other KairyaQuest tabs or windows and try updating again.',
+  'pwa.update.saveFailed':
+    'Your work could not be saved. Stay on this page and try updating again.',
+  'pwa.update.error': 'The app could not be updated. Your work is still on this page. Try again.',
+  'pwa.update.unavailableTitle': 'App update unavailable',
+  'pwa.update.registrationFailed':
+    'You can keep using KairyaQuest in this browser. New versions could not be checked.',
+  'pwa.update.unsupported':
+    'You can keep using KairyaQuest in this browser. App updates are unavailable here.',
+  'drafts.title': 'Drafts on this device',
+  'drafts.intro': 'Resume what you left on this device. Opening an item does not send requests.',
+  'drafts.expiry':
+    'Drafts remain available for 30 days after editing. Pending requests and reviews never expire automatically.',
+  'drafts.offline':
+    'You are offline. Editor context is the last information received; check it when you reconnect.',
+  'drafts.readOnly': 'Wait for the current operation to finish before opening or discarding items.',
+  'drafts.refresh': 'Refresh local list',
+  'drafts.loading': 'Loading data from this device…',
+  'drafts.available': 'Available drafts',
+  'drafts.empty': 'No drafts are available for this account.',
+  'drafts.updated': 'Edited on {date}',
+  'drafts.expires': 'Available until {date}',
+  'drafts.saved': 'Saved on this device',
+  'drafts.open': 'Open {kind} draft {number}',
+  'drafts.discard': 'Discard {kind} draft {number}',
+  'drafts.kind.tutor': 'Kairya conversation',
+  'drafts.kind.evidence': 'Mission evidence',
+  'drafts.kind.reschedule': 'Rescheduling',
+  'drafts.kind.weekly': 'Weekly plan',
+  'drafts.kind.card': 'Study card',
+  'drafts.kind.suggestion': 'Card suggestion',
+  'drafts.operations': 'Requests to resume',
+  'drafts.operationsHelp':
+    'Each request keeps its identity and content. The editor resumes the latest first; earlier requests remain available after reconciliation. Nothing is resent automatically.',
+  'drafts.noOperations': 'No pending requests on this device.',
+  'drafts.operation': 'Request {number} for {kind}',
+  'drafts.unknown': 'Unknown outcome',
+  'drafts.prepared': 'Prepared, sending unconfirmed',
+  'drafts.created': 'Prepared on {date}',
+  'drafts.openOperation': 'Resume {kind} requests {number}',
+  'drafts.downloads': 'Downloads and reviews',
+  'drafts.downloadSummary':
+    '{downloads} download(s) and {reviews} local review(s) for this account.',
+  'drafts.removeDownloads': 'Remove all downloads',
+  'drafts.confirmDownloadsTitle': 'Remove downloads from this device?',
+  'drafts.confirmDownloadsBody':
+    'All downloaded decks for this account will be removed from this device. Server cards and drafts will be preserved. Removal is blocked if local reviews exist; explicitly sync them before trying again.',
+  'drafts.confirmDownloads': 'Remove downloads',
+  'drafts.downloadsRemoved': 'Downloads removed from this device.',
+  'drafts.confirmTitle': 'Discard this draft?',
+  'drafts.confirmBody':
+    'The saved text of this draft will be removed from this device. Prepared requests and requests with unknown outcomes will be preserved, along with reviews and server data. This action cannot be undone.',
+  'drafts.confirm': 'Discard draft',
+  'drafts.discarded': 'Draft discarded from this device.',
+  'drafts.error.busy': 'Wait for the current operation and try again.',
+  'drafts.error.quota':
+    'Local storage is full. Keep your text and only remove downloads after syncing reviews.',
+  'drafts.error.schema':
+    'Local data uses an incompatible format. Nothing was removed. Update the app before trying again.',
+  'drafts.error.blocked':
+    'Another tab blocked local storage. Close old tabs and refresh this list.',
+  'drafts.error.scope':
+    'This session cannot access local data. Sign in again to the correct account.',
+  'drafts.error.conflict':
+    'Another tab changed the data. The latest content was preserved. Refresh the list before trying again.',
+  'drafts.error.access':
+    'The browser did not allow access to device data. Check storage permissions and try again.',
+  'drafts.error.reviews':
+    'Local reviews need to be preserved. Open study cards and explicitly sync before removing downloads.',
+  'drafts.error.generic':
+    'The local operation could not finish. Nothing was reported as saved or removed. Refresh the list and try again.',
+  'drafts.openAction': 'Open draft',
+  'drafts.resumeAction': 'Resume requests',
+
+  'flashcards.page.title': 'Flashcards — study and review',
+  'flashcards.page.subtitle':
+    'Create cards, study offline, and sync your reviews whenever you choose.',
+  'flashcards.page.tabs.label': 'Flashcards sections',
+  'flashcards.page.tabs.library': 'Decks',
+  'flashcards.page.tabs.study': 'Study',
+  'flashcards.page.tabs.editor': 'Create and edit',
+  'flashcards.page.tabs.suggestions': 'AI suggestions',
+  'flashcards.page.frozen': 'Update in progress: editing and sending are temporarily locked.',
+  'flashcards.page.loading': 'Loading your decks…',
+
+  'flashcards.sync.title': 'Local state and sync',
+  'flashcards.sync.network.online': 'Online',
+  'flashcards.sync.network.offline': 'Offline',
+  'flashcards.sync.offlineHint':
+    'You are offline. Your reviews stay saved on this device until you sync.',
+  'flashcards.sync.pending.zero': 'No pending reviews',
+  'flashcards.sync.pending.one': '1 pending review',
+  'flashcards.sync.pending.other': '{count} pending reviews',
+  'flashcards.sync.conflicts.zero': 'No conflicts',
+  'flashcards.sync.conflicts.one': '1 local conflict',
+  'flashcards.sync.conflicts.other': '{count} local conflicts',
+  'flashcards.sync.receipts.other': '{count} confirmed receipt(s)',
+  'flashcards.sync.action': 'Sync reviews',
+  'flashcards.sync.syncing': 'Syncing…',
+  'flashcards.sync.result':
+    'Sync finished: {confirmed} confirmed, {conflicts} conflict(s), {pending} pending.',
+  'flashcards.sync.error.frozen': 'Sync is locked while the app updates.',
+  'flashcards.sync.error.failed':
+    'Could not sync right now. Your reviews remain saved on this device.',
+  'flashcards.sync.conflictsTitle': 'Local conflicts to resolve',
+  'flashcards.sync.conflictItem': 'Card #{cardId} ({reason})',
+  'flashcards.sync.conflictReason.content_changed': 'content changed on server',
+  'flashcards.sync.conflictReason.review_changed': 'newer review on server',
+  'flashcards.sync.conflictReason.card_missing': 'card missing from snapshot',
+  'flashcards.sync.discardConflict': 'Discard local conflict',
+
+  'flashcards.decks.title': 'Your decks',
+  'flashcards.decks.emptyTitle': 'No decks found',
+  'flashcards.decks.emptyBody':
+    'Create your first deck manually or generate suggestions from study notes.',
+  'flashcards.decks.emptyAction': 'Create first deck',
+  'flashcards.decks.create': 'New deck',
+  'flashcards.decks.refresh': 'Refresh decks',
+  'flashcards.decks.loadMore': 'Load more decks',
+  'flashcards.decks.counts': '{total} card(s) · {due} due',
+  'flashcards.decks.status.offline': 'Available offline',
+  'flashcards.decks.status.onlineOnly': 'Online only',
+  'flashcards.decks.study': 'Study',
+  'flashcards.decks.studyDeck': 'Study: {title}',
+  'flashcards.decks.newCard': 'Add card',
+  'flashcards.decks.download': 'Download offline',
+  'flashcards.decks.refreshOffline': 'Update offline copy',
+  'flashcards.decks.downloading': 'Downloading…',
+  'flashcards.decks.downloaded': 'Deck saved on this device for offline study.',
+  'flashcards.decks.removeOffline': 'Remove offline copy',
+  'flashcards.decks.editCards': 'Edit cards ({count})',
+  'flashcards.decks.editCardAction': 'Edit: {question}',
+  'flashcards.decks.error.pendingReviews':
+    'This deck has pending local reviews. Sync before removing the offline copy.',
+  'flashcards.decks.error.downloadFailed': 'Could not download the deck right now. Try again.',
+  'flashcards.decks.error.loadFailed': 'Could not refresh the deck list.',
+
+  'flashcards.study.title': 'Study session',
+  'flashcards.study.noDeck': 'Choose a downloaded deck to study offline.',
+  'flashcards.study.needDownload': 'Download this deck to study offline.',
+  'flashcards.study.downloadNow': 'Download to study',
+  'flashcards.study.remaining': '{count} remaining in this session',
+  'flashcards.study.allDoneTitle': 'All caught up for now',
+  'flashcards.study.allDoneBody':
+    'No reviews are due right now in this deck. Come back when the next interval is due or sync your reviews.',
+  'flashcards.study.question': 'Question',
+  'flashcards.study.answer': 'Answer',
+  'flashcards.study.step': 'Step {step} of 5',
+  'flashcards.study.reveal': 'Reveal answer',
+  'flashcards.study.again': 'Again',
+  'flashcards.study.remembered': 'Remembered',
+  'flashcards.study.savedLocal': 'Review saved on this device.',
+  'flashcards.study.error.failed': 'Could not save the review locally.',
+
+  'flashcards.editor.titleCreateDeck': 'New deck',
+  'flashcards.editor.titleCreateCard': 'New card',
+  'flashcards.editor.titleEditCard': 'Edit card',
+  'flashcards.editor.modeCreateDeck': 'Create deck',
+  'flashcards.editor.modeCreateCard': 'Create card',
+  'flashcards.editor.deckSelect': 'Deck',
+  'flashcards.editor.deckTitle': 'Deck title',
+  'flashcards.editor.deckTitleHelp': '1 to 120 characters.',
+  'flashcards.editor.question': 'Question',
+  'flashcards.editor.questionHelp': 'Plain text, 1 to 500 characters.',
+  'flashcards.editor.answer': 'Answer',
+  'flashcards.editor.answerHelp': 'Plain text, 1 to 4000 characters.',
+  'flashcards.editor.subject': 'Subject',
+  'flashcards.editor.subjectHelp': '1 to 120 characters.',
+  'flashcards.editor.submitCreateDeck': 'Save deck',
+  'flashcards.editor.submitCreateCard': 'Save card',
+  'flashcards.editor.submitEditCard': 'Save changes',
+  'flashcards.editor.submitting': 'Saving…',
+  'flashcards.editor.draft.saving': 'Saving draft…',
+  'flashcards.editor.draft.saved': 'Draft saved on this device',
+  'flashcards.editor.draft.error':
+    'Could not save draft on this device. Your text remains on screen.',
+  'flashcards.editor.success.deckCreated': 'Deck created.',
+  'flashcards.editor.success.cardCreated': 'Card saved to deck.',
+  'flashcards.editor.success.cardUpdated': 'Card updated.',
+  'flashcards.editor.error.required': 'Fill in this field.',
+  'flashcards.editor.error.tooLong': 'Exceeds the character limit.',
+  'flashcards.editor.error.invalidChars': 'Remove invalid characters from this field.',
+  'flashcards.editor.error.noDeck': 'Choose or create a deck first.',
+  'flashcards.editor.error.contentConflict':
+    'This card changed elsewhere. Refresh the deck copy before saving; your draft was preserved.',
+  'flashcards.editor.error.saveFailed':
+    'Could not save to the server. Your draft remains saved on this device.',
+
+  'flashcards.suggestions.title': 'Suggest cards with AI',
+  'flashcards.suggestions.notice':
+    'Generated candidates stay in preview only until you select and save them manually.',
+  'flashcards.suggestions.deck': 'Target deck',
+  'flashcards.suggestions.subject': 'Subject',
+  'flashcards.suggestions.sourceText': 'Source text to generate cards',
+  'flashcards.suggestions.sourceHelp': 'Paste study notes or summary (1 to 4000 characters).',
+  'flashcards.suggestions.count': 'Number of candidates (1 to 10)',
+  'flashcards.suggestions.generate': 'Generate candidates',
+  'flashcards.suggestions.generating': 'Generating candidates…',
+  'flashcards.suggestions.candidatesTitle': 'Candidates to review',
+  'flashcards.suggestions.candidateLabel': 'Candidate {number}',
+  'flashcards.suggestions.selectCandidate': 'Include candidate {number}',
+  'flashcards.suggestions.removeCandidate': 'Delete candidate {number}',
+  'flashcards.suggestions.saveSelected': 'Save selected to deck',
+  'flashcards.suggestions.saving': 'Saving selected…',
+  'flashcards.suggestions.savedCount': '{count} card(s) saved to deck.',
+  'flashcards.suggestions.error.generateFailed':
+    'Could not generate suggestions right now. Your source text was preserved.',
+  'flashcards.suggestions.error.dailyLimit':
+    'Daily AI limit reached. Your source text was preserved.',
+  'flashcards.suggestions.error.unavailable':
+    'Suggestion service unavailable right now. Your source text was preserved.',
+  'flashcards.suggestions.error.saveFailed':
+    'Could not save the selected cards. Your edits remain preserved.',
+  'flashcards.suggestions.error.selection':
+    'Choose a deck and select at least one valid candidate.',
+  'pwa.install.title': 'Add to your home screen',
+  'pwa.install.description':
+    'Add a shortcut to open KairyaQuest from your home screen. You can also keep using this page.',
+  'pwa.install.action': 'Install app',
+  'pwa.install.helpTitle': 'How to add to your home screen',
+  'pwa.install.android':
+    'On Android: open the browser menu and look for Install or Add to home screen, if available. Names may vary by browser.',
+  'pwa.install.ios':
+    'On iPhone with Safari: use Share and Add to Home Screen. Turn on Open as Web App if that option appears.',
+  'pwa.install.prompting': 'Confirm installation in your browser. Your study stays open.',
+  'pwa.install.accepted': 'Installation request accepted. Wait for your browser to confirm.',
+  'pwa.install.dismissed': 'Installation canceled. You can keep using this page.',
+  'pwa.install.completed': 'The browser completed installing or opening the app.',
+  'pwa.install.error': 'Installation could not start. Try again or use your browser menu.',
+  'drafts.page.title': 'Local drafts and pending items',
+  'drafts.page.subtitle': 'Manage work saved on this device and resume pending submissions.',
+  'missions.drafts.loading': 'Loading mission drafts…',
+  'missions.drafts.error':
+    'Could not load local mission drafts. Current edits remain in memory only.',
+  'auth.field.email': 'Email',
+  'auth.field.password': 'Password',
+  'auth.field.newPassword': 'New password',
+  'auth.field.displayName': 'Display name',
+  'auth.validation.emailRequired': 'Enter your email.',
+  'auth.validation.passwordRequired': 'Enter your password.',
+  'auth.validation.passwordTooShort': 'Password must be at least 15 characters.',
+  'auth.validation.passwordTooLong': 'Password must be at most 128 characters.',
+  'auth.validation.displayNameRequired': 'Enter your display name.',
+  'auth.error.invalidCredentials': 'Invalid email or password.',
+  'auth.error.rateLimited': 'Too many attempts. Wait a moment before trying again.',
+  'auth.error.offline': 'Could not reach the server. Check your connection and try again.',
+  'auth.error.emailNotVerified': 'Verify your email before signing in.',
+  'auth.error.invalidToken': 'This link expired or was already used. Request a new one.',
+  'auth.error.generic': 'Could not complete the request right now. Try again.',
+  'auth.gate.checking': 'Checking your session…',
+  'auth.gate.offlineExpired':
+    'Your offline session expired. Reconnect and sign in again to continue.',
+  'auth.gate.bootstrapError': 'Could not verify your session right now. Try again or sign in.',
+  'auth.gate.retry': 'Try again',
+  'auth.gate.goToLogin': 'Go to sign in',
+  'auth.login.title': 'Sign in to KairyaQuest',
+  'auth.login.subtitle': 'Access your missions, study plans, and flashcards.',
+  'auth.login.submit': 'Sign in',
+  'auth.login.submitting': 'Signing in…',
+  'auth.login.toRegister': 'Create account',
+  'auth.login.toForgot': 'Forgot password',
+  'auth.login.toVerify': 'Resend verification email',
+  'auth.register.title': 'Create account',
+  'auth.register.subtitle': 'Your registration completes after verifying your email.',
+  'auth.register.submit': 'Create account',
+  'auth.register.submitting': 'Creating account…',
+  'auth.register.accepted':
+    'If the details are available, we will send a confirmation link to the provided email.',
+  'auth.register.toLogin': 'Already have an account — sign in',
+  'auth.verify.title': 'Verify email',
+  'auth.verify.confirmPrompt': 'Confirm your email address to enable access.',
+  'auth.verify.confirmAction': 'Verify email',
+  'auth.verify.confirming': 'Verifying…',
+  'auth.verify.confirmed': 'Email verified. You can now sign in with your account.',
+  'auth.verify.requestSubtitle': 'Enter your email to receive a new verification link.',
+  'auth.verify.requestAction': 'Send verification link',
+  'auth.verify.requesting': 'Sending…',
+  'auth.verify.requested': 'If the account exists and needs verification, we will send a new link.',
+  'auth.verify.toLogin': 'Go to sign in',
+  'auth.reset.requestTitle': 'Reset password',
+  'auth.reset.requestSubtitle': 'Enter your email to receive reset instructions.',
+  'auth.reset.requestAction': 'Send instructions',
+  'auth.reset.requesting': 'Sending…',
+  'auth.reset.requested': 'If the email is registered, we will send password reset instructions.',
+  'auth.reset.confirmTitle': 'Set new password',
+  'auth.reset.confirmSubtitle': 'Choose a new password to access your account.',
+  'auth.reset.confirmAction': 'Save new password',
+  'auth.reset.confirming': 'Saving…',
+  'auth.reset.confirmed': 'Password updated. Sign in with your new password.',
+  'auth.reset.missingToken': 'Open the full link sent to your email or request a new one.',
+  'auth.reset.toLogin': 'Back to sign in',
+  'auth.reset.toRequest': 'Request new link',
+  'auth.sessions.pageTitle': 'Account and sessions',
+  'auth.sessions.pageSubtitle': 'Manage your connected devices and safe sign-out.',
+  'auth.sessions.title': 'Active sessions',
+  'auth.sessions.loading': 'Loading sessions…',
+  'auth.sessions.loadFailed': 'Could not load sessions right now.',
+  'auth.sessions.offline':
+    'Remote list unavailable offline. You can still sign out from this device.',
+  'auth.sessions.retry': 'Refresh sessions',
+  'auth.sessions.empty': 'No sessions found.',
+  'auth.sessions.currentBadge': 'Current session',
+  'auth.sessions.createdAt': 'Created',
+  'auth.sessions.lastSeenAt': 'Last active',
+  'auth.sessions.expiresAt': 'Expires',
+  'auth.sessions.revoke': 'End session',
+  'auth.sessions.revoking': 'Ending…',
+  'auth.sessions.revoked': 'Session ended.',
+  'auth.sessions.revokeError': 'Could not end this session.',
+  'auth.sessions.logout': 'Sign out of this device',
+  'auth.sessions.logoutAll': 'Sign out of all devices',
+  'auth.sessions.confirmTitle': 'Discard local items on sign out?',
+  'auth.sessions.confirmBody':
+    'There are {drafts} draft(s), {pending} pending operation(s), {downloads} downloaded deck(s), and {reviews} unconfirmed local review(s) on this device. They will be removed when signing out.',
+  'auth.sessions.confirmAction': 'Confirm sign out',
+  'auth.sessions.logoutError': 'Could not complete sign out. Try again.',
+  'auth.sessions.offlineCapability': 'Offline access active on this device until {date}.',
+  'auth.sessions.noOfflineCapability': 'Sign in online to enable offline mode on this device.',
 } as const satisfies Messages

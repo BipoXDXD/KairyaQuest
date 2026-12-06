@@ -20,6 +20,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, InternalError, OperationalError, SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolEsgotadoError
+from starlette.datastructures import MutableHeaders
+from starlette.types import Message, Receive, Scope, Send
 
 from kairyaquest.core.config import ConfiguracaoDeLog
 from kairyaquest.core.database import (
@@ -57,9 +59,15 @@ from kairyaquest.core.errors import (
 )
 from kairyaquest.core.json_mutacao import exigir_json_na_mutacao
 from kairyaquest.core.log import configurar_logging
+from kairyaquest.modules.ai_usage import errors as ai_errors
 from kairyaquest.modules.evaluation.errors import AvaliacaoFalhouError
 from kairyaquest.modules.evaluation.router import router as evaluation_router
 from kairyaquest.modules.evaluation.rubric import rubricas
+from kairyaquest.modules.flashcards.router import (
+    register_flashcards_exception_handlers,
+)
+from kairyaquest.modules.flashcards.router import router as flashcards_router
+from kairyaquest.modules.flashcards.suggestions import cards_prompts
 from kairyaquest.modules.missions.cycle_router import router as cycle_router
 from kairyaquest.modules.missions.domain import FalhaDaAvaliacao, TransicaoIlegalError
 from kairyaquest.modules.missions.router import router as missions_router
@@ -67,6 +75,9 @@ from kairyaquest.modules.progression.router import router as progression_router
 from kairyaquest.modules.tutoring import domain as tutoring_domain
 from kairyaquest.modules.tutoring.persona import personas
 from kairyaquest.modules.tutoring.router import router as tutoring_router
+from kairyaquest.modules.users import auth_errors
+from kairyaquest.modules.users.auth_router import router as auth_router
+from kairyaquest.modules.users.email_worker import start_email_worker
 from kairyaquest.modules.users.router import router as users_router
 
 _log = logging.getLogger(__name__)
@@ -93,9 +104,11 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
     configuracao entra no log.
 
     O desligamento tambem fecha o pool do banco (`descartar_engine`, pendencia
-    14). A partida NAO cria a engine nem toca no banco: ela segue preguicosa, e
-    o `/health` continua sem depender de configuracao. Se fechar o pool falhar,
-    o `try` interno garante que o log e restaurado mesmo assim.
+    14). Com e-mail desabilitado ou sem configuração/cota, a partida não cria
+    engine nem thread. Opt-in completo inicia o consumidor em segundo plano;
+    a factory dele resolve a engine só no despacho. O `/health` continua sem
+    exigir banco. Se parar o consumidor ou fechar o pool falhar, o log ainda
+    é restaurado.
 
     Antes de tudo, le e valida a persona e a rubrica de todo idioma: um
     prompt ausente ou vazio e defeito de build e derruba a partida com
@@ -104,6 +117,7 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
     """
     personas()
     rubricas()
+    cards_prompts()
     raiz = logging.getLogger()
     app_logger = logging.getLogger("kairyaquest")
     handlers_de_antes = raiz.handlers[:]
@@ -111,11 +125,17 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
     nivel = ConfiguracaoDeLog().log_level
     configurar_logging(nivel)
     _log.info("log configurado no nivel %s", nivel)
+    email_worker = None
     try:
+        email_worker = start_email_worker()
         yield
     finally:
         try:
-            descartar_engine()
+            try:
+                if email_worker is not None and not email_worker.stop():
+                    _log.warning("consumidor de e-mail ainda em voo; lease preservada")
+            finally:
+                descartar_engine()
         finally:
             for handler in raiz.handlers[:]:
                 if handler not in handlers_de_antes:
@@ -124,7 +144,30 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
             app_logger.setLevel(nivel_de_antes)
 
 
-app = FastAPI(
+class _ApiSemCachePrivado(FastAPI):
+    """Envolve também o 500 externo sem bufferizar SSE ou capturar exceções.
+
+    Middleware interno ficaria dentro do ServerErrorMiddleware e perderia
+    seus erros 500. O wrapper ASGI mantém a própria aplicação FastAPI e seus
+    atributos, e só altera o cabeçalho no momento em que ele vai para a rede.
+    """
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not (
+            scope["path"] == "/api" or scope["path"].startswith("/api/")
+        ):
+            await super().__call__(scope, receive, send)
+            return
+
+        async def enviar_sem_cache(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cache-Control"] = "private, no-store"
+            await send(message)
+
+        await super().__call__(scope, receive, enviar_sem_cache)
+
+
+app = _ApiSemCachePrivado(
     title="KairyaQuest",
     lifespan=_ciclo_de_vida,
     dependencies=[Depends(exigir_json_na_mutacao)],
@@ -134,7 +177,12 @@ app.include_router(cycle_router)
 app.include_router(progression_router)
 app.include_router(tutoring_router)
 app.include_router(evaluation_router)
+app.include_router(flashcards_router)
 app.include_router(users_router)
+app.include_router(auth_router)
+# Registra handlers proprios de flashcards antes dos globais de `main.py`
+# para preservar o mapeamento canonico de `CodigoDeErro` dos erros de IA e provedor.
+register_flashcards_exception_handlers(app)
 
 # O corpo dos DOIS caminhos de 404, escrito uma vez. Ele e o mesmo de
 # proposito: ver `_nao_pertence`.
@@ -197,6 +245,11 @@ class CodigoDeErro(StrEnum):
     CHAVE_DE_IDEMPOTENCIA_INVALIDA = "chave_de_idempotencia_invalida"
     CHAVE_DE_IDEMPOTENCIA_REUTILIZADA = "chave_de_idempotencia_reutilizada"
     BANCO_OCUPADO = "banco_ocupado"
+    AI_UNAVAILABLE = "ai_unavailable"
+    AI_LIMIT_EXCEEDED = "ai_limit_exceeded"
+    AI_OPERATION_REUSED = "ai_operation_reused"
+    AI_RESERVATION_STATE_CONFLICT = "ai_reservation_state_conflict"
+    AI_RESERVATION_NOT_FOUND = "ai_reservation_not_found"
 
 
 @app.exception_handler(RequestValidationError)
@@ -207,11 +260,21 @@ def _validacao_da_requisicao(request: Request, exc: RequestValidationError) -> R
     representavel. Escapes JSON preservam esse input e o formato nativo do 422;
     erros internos e de resposta continuam fora desta fronteira.
     """
+    errors = exc.errors()
+    if request.url.path.startswith("/api/auth/"):
+        # Nem loc/msg são refletidos: chaves extras e erros JSON podem conter PII.
+        errors = [
+            {
+                "type": "value_error",
+                "loc": ["body"],
+                "msg": "entrada de autenticacao invalida",
+            }
+        ]
     return Response(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         media_type="application/json",
         content=json.dumps(
-            {"detail": jsonable_encoder(exc.errors())},
+            {"detail": jsonable_encoder(errors)},
             ensure_ascii=True,
             allow_nan=False,
             separators=(",", ":"),
@@ -631,3 +694,127 @@ def ready(
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"status": "unavailable", "database": "unavailable"}
     return {"status": "ok", "database": "ok"}
+
+
+@app.exception_handler(auth_errors.AuthenticationRequiredError)
+def _auth_required(
+    request: Request, exc: auth_errors.AuthenticationRequiredError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=401,
+        content={
+            "detail": "autenticacao necessaria",
+            "code": "authentication_required",
+        },
+    )
+
+
+@app.exception_handler(auth_errors.AuthUnavailableError)
+def _auth_unavailable(
+    request: Request, exc: auth_errors.AuthUnavailableError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "autenticacao indisponivel", "code": "auth_unavailable"},
+    )
+
+
+@app.exception_handler(auth_errors.CsrfRejectedError)
+def _csrf_rejected(
+    request: Request, exc: auth_errors.CsrfRejectedError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=403,
+        content={"detail": "origem ou prova csrf invalida", "code": "csrf_rejected"},
+    )
+
+
+@app.exception_handler(auth_errors.SessionChangedError)
+def _session_changed(
+    request: Request, exc: auth_errors.SessionChangedError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "contexto da sessao alterado", "code": "session_changed"},
+    )
+
+
+@app.exception_handler(auth_errors.SessionNotFoundError)
+def _session_not_found(
+    request: Request, exc: auth_errors.SessionNotFoundError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={"detail": "sessao nao encontrada", "code": "session_not_found"},
+    )
+
+
+@app.exception_handler(auth_errors.InvalidAuthTokenError)
+def _invalid_auth_token(
+    request: Request, exc: auth_errors.InvalidAuthTokenError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=400,
+        content={"detail": "token invalido", "code": "invalid_auth_token"},
+    )
+
+
+@app.exception_handler(auth_errors.AuthenticationRateLimitError)
+def _auth_rate_limited(
+    request: Request, exc: auth_errors.AuthenticationRateLimitError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": "limite de tentativas excedido",
+            "code": "auth_rate_limited",
+        },
+        headers={"Retry-After": str(exc.retry_after_seconds)},
+    )
+
+
+@app.exception_handler(ai_errors.AIUnavailableError)
+def _ai_unavailable(
+    request: Request, exc: ai_errors.AIUnavailableError
+) -> JSONResponse:
+    return _erro(
+        status.HTTP_503_SERVICE_UNAVAILABLE, str(exc), CodigoDeErro.AI_UNAVAILABLE
+    )
+
+
+@app.exception_handler(ai_errors.AILimitExceededError)
+def _ai_limit_exceeded(
+    request: Request, exc: ai_errors.AILimitExceededError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content={"detail": str(exc), "code": CodigoDeErro.AI_LIMIT_EXCEEDED},
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
+@app.exception_handler(ai_errors.AIReservationConflictError)
+def _ai_operation_reused(
+    request: Request, exc: ai_errors.AIReservationConflictError
+) -> JSONResponse:
+    return _erro(status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.AI_OPERATION_REUSED)
+
+
+@app.exception_handler(ai_errors.AIReservationStateError)
+def _ai_reservation_state_conflict(
+    request: Request, exc: ai_errors.AIReservationStateError
+) -> JSONResponse:
+    return _erro(
+        status.HTTP_409_CONFLICT,
+        str(exc),
+        CodigoDeErro.AI_RESERVATION_STATE_CONFLICT,
+    )
+
+
+@app.exception_handler(ai_errors.AIReservationNotFoundError)
+def _ai_reservation_not_found(
+    request: Request, exc: ai_errors.AIReservationNotFoundError
+) -> JSONResponse:
+    return _erro(
+        status.HTTP_404_NOT_FOUND, str(exc), CodigoDeErro.AI_RESERVATION_NOT_FOUND
+    )
