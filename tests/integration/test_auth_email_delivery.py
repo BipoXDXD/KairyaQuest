@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from multiprocessing.connection import Connection
 from typing import Any
@@ -637,6 +638,7 @@ def test_cota_e_lease_sao_compartilhadas_com_outro_processo(
     process = context.Process(target=_process_dispatch, args=(url, child))
     process.start()
     child.close()
+    released = False
     try:
         assert parent.poll(15)
         assert parent.recv() == "sending"
@@ -661,12 +663,14 @@ def test_cota_e_lease_sao_compartilhadas_com_outro_processo(
             assert pending.attempts == 0
             assert _credential(session, first_user).security_generation == 1
         assert sender.messages == []
+        released = True
         parent.send("release")
         assert parent.poll(15)
         assert parent.recv() == "sent"
     finally:
-        if process.is_alive():
-            parent.send("release")
+        if not released and process.is_alive():
+            with suppress(BrokenPipeError, OSError):
+                parent.send("release")
         process.join(timeout=15)
         if process.is_alive():
             process.terminate()
