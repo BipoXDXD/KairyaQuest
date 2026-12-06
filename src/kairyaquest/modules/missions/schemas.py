@@ -15,6 +15,7 @@ da fonte -- e a fonte, aqui, e a dificuldade e o par de instantes.
 
 from datetime import date, datetime
 from typing import Annotated, TypedDict
+from uuid import UUID
 
 from pydantic import (
     AfterValidator,
@@ -33,6 +34,8 @@ from kairyaquest.modules.missions.cycle_service import MissaoLida
 from kairyaquest.modules.missions.domain import (
     EstadoDaAvaliacao,
     FalhaDaAvaliacao,
+    FocusState,
+    FocusSummary,
     MissionState,
     MissionType,
     MotivoDoReagendamento,
@@ -44,6 +47,7 @@ from kairyaquest.modules.missions.domain import (
     verificacao_da_missao,
     xp_da_missao,
 )
+from kairyaquest.modules.missions.focus_service import resumo_de_foco_da_missao
 from kairyaquest.modules.missions.models import (
     Mission,
     MissionEvaluation,
@@ -318,6 +322,30 @@ class MissionStart(BaseModel):
     )
 
 
+class MissionFocusCommand(BaseModel):
+    """Comando de pausa ou retomada do cronometro de foco."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation_id: UUID
+
+
+class FocusStateRead(BaseModel):
+    """Estado derivado do cronometro de foco da missao."""
+
+    state: FocusState
+    accumulated_seconds: int = Field(ge=0)
+    active_started_at: datetime | None
+
+    @classmethod
+    def do_resumo(cls, resumo: FocusSummary) -> FocusStateRead:
+        return cls(
+            state=resumo.state,
+            accumulated_seconds=resumo.accumulated_seconds,
+            active_started_at=resumo.active_started_at,
+        )
+
+
 class MissionRescheduleIn(BaseModel):
     """O corpo do reagendamento (F6): a chave, o novo prazo e o motivo.
 
@@ -411,6 +439,7 @@ class MissionRead(BaseModel):
     evidence: EvidenceRead | None
     evaluation: EvaluationSummaryRead | None
     reschedules: list[RescheduleRead]
+    focus: FocusStateRead
 
     @classmethod
     def da_leitura(cls, lida: MissaoLida) -> MissionRead:
@@ -430,6 +459,7 @@ class MissionRead(BaseModel):
             completed_at=missao.completed_at,
             **_campos_da_entrega(missao),
             reschedules=_historico_de_prazos(missao),
+            focus=FocusStateRead.do_resumo(resumo_de_foco_da_missao(missao)),
         )
 
     @computed_field  # type: ignore[prop-decorator]
@@ -488,5 +518,6 @@ class MissionCompletionRead(MissionRead):
             completed_at=missao.completed_at,
             **_campos_da_entrega(missao),
             reschedules=_historico_de_prazos(missao),
+            focus=FocusStateRead.do_resumo(resumo_de_foco_da_missao(missao)),
             reward=recompensa,
         )

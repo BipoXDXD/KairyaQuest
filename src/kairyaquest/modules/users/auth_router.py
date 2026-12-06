@@ -27,12 +27,14 @@ from kairyaquest.modules.users.auth_dependencies import (
 from kairyaquest.modules.users.auth_errors import AuthenticationRequiredError
 from kairyaquest.modules.users.auth_schemas import (
     AuthStatusRead,
+    ChangePassword,
     ConfirmEmail,
     CsrfRead,
     EmailRequest,
     EmptyAuthRequest,
     LoginAccount,
     LoginRead,
+    PasswordChangeRead,
     PendingLogout,
     PendingRevocationRead,
     RegisterAccount,
@@ -193,6 +195,45 @@ def confirm_reset(
     )
     session.commit()
     return AuthStatusRead(status="ok")
+
+
+@router.post("/password/change", dependencies=CSRF)
+def change_password(
+    body: ChangePassword,
+    account: Authenticated,
+    request: Request,
+    response: Response,
+    session: SessaoDaRequisicao,
+    config: AuthConfig,
+    clock: AuthClock,
+) -> PasswordChangeRead:
+    enforce_auth_limits(
+        request,
+        session,
+        config,
+        clock,
+        purpose="password_change",
+        email=str(account.account_id),
+    )
+    revoked_sessions = auth_service.change_password(
+        session,
+        account=account,
+        current_password=body.current_password,
+        new_password=body.new_password,
+        clock=clock,
+    )
+    session.commit()
+    assert config.auth_csrf_secret is not None
+    response.headers["Cache-Control"] = "private, no-store"
+    return PasswordChangeRead(
+        status="ok",
+        revoked_sessions=revoked_sessions,
+        csrf_token=issue_csrf(
+            context=csrf_context(request),
+            secret=config.auth_csrf_secret.get_secret_value().encode(),
+            now=clock(),
+        ),
+    )
 
 
 @router.get("/sessions")

@@ -13,11 +13,17 @@ export const ART = {
     concerned: '/art/kairya/concerned.webp',
     avatar: '/art/kairya/avatar.webp',
   },
-  scenes: { hq: '/art/scenes/hq.webp', campaigns: '/art/scenes/campaigns.webp' },
+  scenes: {
+    hq: '/art/scenes/hq.webp',
+    campaigns: '/art/scenes/campaigns.webp',
+    flashcards: '/art/scenes/flashcards.webp',
+  },
   empty: {
     missions: '/art/empty/missions.webp',
     plan: '/art/empty/plan.webp',
     'campaign-new': '/art/empty/campaign-new.webp',
+    flashcards: '/art/empty/flashcards.webp',
   },
   trial: { weeklyTrial: '/art/trial/weekly-trial.webp' },
+  focus: { lanternStill: '/art/focus/lantern-still.webp' },
 } as const satisfies Record<string, Record<string, `/art/${string}.webp`>>

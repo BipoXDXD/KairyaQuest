@@ -1,4 +1,5 @@
 // Superfície pública da feature: as outras áreas importam só daqui.
+export { CreateMissionForm, type CreateMissionFormProps } from './CreateMissionForm'
 export { CycleSection, type CycleSectionHandle } from './CycleSection'
 export { MissionList, type MissionListHandle } from './MissionList'
 export type { Cycle } from './types'

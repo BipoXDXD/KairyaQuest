@@ -3,7 +3,13 @@ import { LocalStorageError } from './types'
 
 export type DraftCodec<T> = { decode(value: unknown): T; encode(value: T): unknown }
 export type DraftKind =
-  'tutor-message' | 'evidence' | 'reschedule' | 'weekly-plan' | 'card-editor' | 'card-suggestion'
+  | 'tutor-message'
+  | 'evidence'
+  | 'reschedule'
+  | 'weekly-plan'
+  | 'card-editor'
+  | 'card-suggestion'
+  | 'create-mission'
 export const DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000
 export function invalidLocalData(): never {
   throw new LocalStorageError(
@@ -35,7 +41,8 @@ export function draftKind(value: unknown): DraftKind {
     value !== 'reschedule' &&
     value !== 'weekly-plan' &&
     value !== 'card-editor' &&
-    value !== 'card-suggestion'
+    value !== 'card-suggestion' &&
+    value !== 'create-mission'
   )
     return invalidLocalData()
   return value

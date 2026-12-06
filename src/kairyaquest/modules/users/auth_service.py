@@ -13,13 +13,18 @@ from kairyaquest.modules.users.auth_crypto import (
     hash_password,
     normalize_email,
     token_digest,
+    verify_password,
 )
 from kairyaquest.modules.users.auth_domain import (
     AccountState,
+    AuthenticatedAccount,
     AuthTokenPurpose,
     EmailIntentionState,
 )
-from kairyaquest.modules.users.auth_errors import InvalidAuthTokenError
+from kairyaquest.modules.users.auth_errors import (
+    AuthenticationRequiredError,
+    InvalidAuthTokenError,
+)
 from kairyaquest.modules.users.auth_models import (
     AuthSession,
     AuthToken,
@@ -269,3 +274,44 @@ def reset_password(
         .execution_options(synchronize_session="fetch")
     )
     session.flush()
+
+
+def change_password(
+    session: Session,
+    *,
+    account: AuthenticatedAccount,
+    current_password: str,
+    new_password: str,
+    clock: Clock,
+) -> int:
+    """Troca a senha da conta autenticada, preservando apenas a sessao atual."""
+    credential = _lock_credential(session, account.user_id)
+    current_session = session.get(
+        AuthSession, account.session_id, with_for_update=True, populate_existing=True
+    )
+    if (
+        credential is None
+        or current_session is None
+        or current_session.user_id != account.user_id
+        or current_session.revoked_at is not None
+        or not verify_password(current_password, credential.password_hash)
+    ):
+        raise AuthenticationRequiredError
+    now = clock()
+    credential.password_hash = hash_password(new_password)
+    credential.security_generation += 1
+    credential.updated_at = now
+    current_session.credential_generation = credential.security_generation
+    revoked_ids = session.scalars(
+        update(AuthSession)
+        .where(
+            AuthSession.user_id == account.user_id,
+            AuthSession.id != account.session_id,
+            AuthSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+        .returning(AuthSession.id)
+        .execution_options(synchronize_session="fetch")
+    ).all()
+    session.flush()
+    return len(revoked_ids)

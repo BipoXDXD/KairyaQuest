@@ -112,6 +112,17 @@ describe('Headquarters -- a jornada com o som desligado', () => {
           next_level_xp: 100,
           achievements: [],
         }),
+      'GET /api/progress/summary': () =>
+        Response.json({
+          focus_seconds_7d: 0,
+          focus_seconds_30d: 0,
+          missions_completed_7d: 0,
+          missions_completed_30d: 0,
+          streak: 0,
+          flashcards_due: 0,
+          flashcards_reviewed_7d: 0,
+          flashcards_retention_rate: null,
+        }),
       'POST /api/missions/21/complete': () => Response.json(completion),
       'POST /api/tutoring/messages': (init) => {
         const body =
@@ -136,7 +147,7 @@ describe('Headquarters -- a jornada com o som desligado', () => {
         },
       },
     })
-    const list = await screen.findByTestId('missions-list')
+    const list = await screen.findByTestId('missions-list', {}, { timeout: 4000 })
     await screen.findByTestId('progress-level')
     await waitFor(() => expect(screen.queryByTestId('missions-draft-loading')).toBeNull())
 

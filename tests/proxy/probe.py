@@ -7,6 +7,24 @@ from http.client import HTTPConnection, HTTPMessage
 
 COOKIE = "__Host-kairyaquest-session"
 ORIGIN = "https://study.example.org"
+EXPECTED_CSP_DIRECTIVES = {
+    "default-src": "'self'",
+    "script-src": "'self'",
+    "style-src": "'self' 'unsafe-inline'",
+    "img-src": "'self' data: blob:",
+    "font-src": "'self'",
+    "media-src": "'self' blob:",
+    "connect-src": "'self'",
+    "worker-src": "'self'",
+    "manifest-src": "'self'",
+    "object-src": "'none'",
+    "base-uri": "'self'",
+    "frame-ancestors": "'none'",
+    "form-action": "'self'",
+}
+EXPECTED_PERMISSIONS_POLICY = (
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+)
 
 
 def request(
@@ -22,6 +40,22 @@ def request(
 
 
 class PublicShellPrivateApiTest(unittest.TestCase):
+    def assert_security_headers(self, headers: HTTPMessage) -> None:
+        csp = headers.get("Content-Security-Policy")
+        self.assertIsNotNone(csp)
+        assert csp is not None
+        directives: dict[str, str] = {}
+        for part in csp.split(";"):
+            entry = part.strip()
+            if not entry:
+                continue
+            name, _, value = entry.partition(" ")
+            directives[name] = value.strip()
+        self.assertEqual(directives, EXPECTED_CSP_DIRECTIVES)
+        self.assertNotIn("'unsafe-inline'", directives["script-src"])
+        self.assertNotIn("'unsafe-eval'", directives["script-src"])
+        self.assertEqual(headers.get("Permissions-Policy"), EXPECTED_PERMISSIONS_POLICY)
+
     def assert_no_store(self, headers: HTTPMessage) -> None:
         self.assertEqual(headers.get_all("Cache-Control"), ["private, no-store"])
         self.assertIsNone(headers.get("WWW-Authenticate"))
@@ -30,6 +64,19 @@ class PublicShellPrivateApiTest(unittest.TestCase):
         self.assertEqual(headers.get("X-Frame-Options"), "DENY")
         self.assertEqual(headers.get("Referrer-Policy"), "same-origin")
         self.assertEqual(headers.get("X-Robots-Tag"), "noindex, nofollow")
+        self.assert_security_headers(headers)
+
+    def test_html_and_api_enforce_strict_csp_and_permissions_policy(self) -> None:
+        for method, path, req_headers in (
+            ("GET", "/", {}),
+            ("GET", "/headquarters", {}),
+            ("GET", "/api/me", {}),
+            ("GET", "/api/me", {"Cookie": f"{COOKIE}=account-a"}),
+            ("GET", "/api/status/500", {"Cookie": f"{COOKIE}=account-a"}),
+        ):
+            with self.subTest(method=method, path=path, req_headers=req_headers):
+                _status, headers, _body = request(method, path, req_headers)
+                self.assert_security_headers(headers)
 
     def test_public_shell_is_identical_for_anonymous_and_two_accounts(self) -> None:
         bodies = []

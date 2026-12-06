@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 from kairyaquest.core.clock import Clock, system_now
 from kairyaquest.core.config import ConfiguracaoDeEmail
 from kairyaquest.core.database import get_engine
+from kairyaquest.core.request_context import bind_request_context, sanitize_request_id
 from kairyaquest.modules.users.email_delivery import (
+    DispatchResult,
     EmailSender,
     ResendEmailSender,
     SessionFactory,
@@ -53,17 +55,47 @@ class EmailWorker:
 
     def _consume(self) -> None:
         while not self._stop.is_set():
-            try:
-                dispatch_email_intention(
-                    self._factory,
-                    self._sender,
-                    config=self._config,
-                    clock=self._clock,
-                )
-            except Exception:
-                # Exceções de banco/transporte podem carregar segredos: não
-                # registrar repr/traceback. A lease durável permite retomada.
-                _log.warning("falha no consumidor de e-mail; lease preservada")
+            with bind_request_context(
+                request_id=sanitize_request_id(None), entry_point="email_worker"
+            ):
+                try:
+                    result = dispatch_email_intention(
+                        self._factory,
+                        self._sender,
+                        config=self._config,
+                        clock=self._clock,
+                    )
+                except Exception as exc:
+                    # Exceções de banco/transporte podem carregar segredos: não
+                    # registrar repr/traceback. A lease durável permite retomada.
+                    _log.warning(
+                        "falha no consumidor de e-mail; lease preservada",
+                        extra={
+                            "event": "email_dispatch_failed",
+                            "outcome": "error",
+                            "error_type": type(exc).__name__,
+                        },
+                    )
+                else:
+                    if result in (
+                        DispatchResult.IDLE,
+                        DispatchResult.UNCONFIGURED,
+                    ):
+                        _log.debug(
+                            "email_worker_poll",
+                            extra={
+                                "event": "email_worker_poll",
+                                "outcome": result.value,
+                            },
+                        )
+                    else:
+                        _log.info(
+                            "email_dispatch_completed",
+                            extra={
+                                "event": "email_dispatch_completed",
+                                "outcome": result.value,
+                            },
+                        )
             self._stop.wait(self._poll_seconds)
 
 

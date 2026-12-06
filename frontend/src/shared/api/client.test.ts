@@ -1477,3 +1477,20 @@ it('DELETE público mantém corpo JSON vazio e opções padrão', async () => {
   expect(init.body).toBe('{}')
   vi.unstubAllGlobals()
 })
+
+it('postJson envia Idempotency-Key somente quando fornecida', async () => {
+  vi.resetModules()
+  vi.stubEnv('VITE_API_URL', '/api')
+  const client = await loadClient()
+  const fetcher = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ id: 1 })))
+  vi.stubGlobal('fetch', fetcher)
+  await client.postJson('/missions', { instructions: 'x' }, { idempotencyKey: 'idem-1' })
+  await client.postJson('/missions', { instructions: 'y' })
+  expect(
+    new Headers((fetcher.mock.calls[0]?.[1] as RequestInit).headers).get('Idempotency-Key'),
+  ).toBe('idem-1')
+  expect(
+    new Headers((fetcher.mock.calls[1]?.[1] as RequestInit).headers).has('Idempotency-Key'),
+  ).toBe(false)
+  vi.unstubAllGlobals()
+})

@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import {
   LoginForm,
   PasswordReset,
+  ProfileSecuritySection,
   RegisterForm,
   SessionList,
+  type SessionListHandle,
   VerifyEmail,
   type SessionStore,
 } from '../features/auth'
@@ -146,6 +148,7 @@ export function SessionsPage({
   onLoggedOut,
 }: SessionsPageProps) {
   const t = useT()
+  const sessionListRef = useRef<SessionListHandle>(null)
   return (
     <section data-testid="sessions-page" className="flex min-w-0 flex-col gap-6">
       <header>
@@ -160,7 +163,16 @@ export function SessionsPage({
           <p className="mt-2 text-sm text-text-muted">{t('auth.sessions.pageSubtitle')}</p>
         </Panel>
       </header>
+      <ProfileSecuritySection
+        scope={scope}
+        account={account}
+        activity={activity}
+        store={store}
+        readOnly={readOnly}
+        onPasswordChanged={() => sessionListRef.current?.reload()}
+      />
       <SessionList
+        ref={sessionListRef}
         scope={scope}
         account={account}
         offlineReady={offlineReady}

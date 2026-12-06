@@ -30,6 +30,15 @@ from sqlalchemy.pool import ConnectionPoolEntry, Pool
 
 from kairyaquest.core.config import Settings
 
+# Quanto uma rota espera por uma conexao quando o pool (5 + 10 de overflow) esta
+# esgotado, antes de falhar. O padrao do SQLAlchemy e 30 s, acima dos 20 s que
+# o navegador da as rotas de leitura e mutacao: ele desistiria primeiro, e a
+# rota ainda esperaria. 4 s porque a espera do pool soma com o
+# `statement_timeout` (15 s) de um comando: 19 s, ainda abaixo dos 20 s (ADR
+# 0001). Julgamento, sem medida; `tests/unit/test_prazos_coerentes.py` confere
+# a relacao com os prazos do frontend.
+POOL_TIMEOUT_SEGUNDOS = 4
+
 
 @dataclass(frozen=True)
 class LimitesDaSessao:
@@ -45,6 +54,7 @@ class LimitesDaSessao:
     lock_timeout_ms: int
     statement_timeout_ms: int
     idle_in_transaction_timeout_ms: int
+    pool_timeout_seconds: int = POOL_TIMEOUT_SEGUNDOS
 
     @classmethod
     def da_configuracao(cls, settings: Settings) -> LimitesDaSessao:
@@ -52,6 +62,7 @@ class LimitesDaSessao:
             lock_timeout_ms=settings.db_lock_timeout_ms,
             statement_timeout_ms=settings.db_statement_timeout_ms,
             idle_in_transaction_timeout_ms=settings.db_idle_in_transaction_timeout_ms,
+            pool_timeout_seconds=settings.database_pool_timeout_seconds,
         )
 
 
@@ -148,20 +159,11 @@ def motivo_da_falha_transitoria(erro: BaseException) -> str:
     return "pool esgotado" if sqlstate is None else f"sqlstate {sqlstate}"
 
 
-# Quanto uma rota espera por uma conexao quando o pool (5 + 10 de overflow) esta
-# esgotado, antes de falhar. O padrao do SQLAlchemy e 30 s, acima dos 20 s que
-# o navegador da as rotas de leitura e mutacao: ele desistiria primeiro, e a
-# rota ainda esperaria. 4 s porque a espera do pool soma com o
-# `statement_timeout` (15 s) de um comando: 19 s, ainda abaixo dos 20 s (ADR
-# 0001). Julgamento, sem medida; `tests/unit/test_prazos_coerentes.py` confere
-# a relacao com os prazos do frontend.
-POOL_TIMEOUT_SEGUNDOS = 4
-
-
 def create_engine_from_url(
     url: str,
     poolclass: type[Pool] | None = None,
     limites: LimitesDaSessao | None = None,
+    pool_timeout: int | None = None,
 ) -> Engine:
     """Cria a engine -- e e o UNICO lugar onde uma engine desta base nasce: a
     aplicacao, a suite de testes e o Alembic passam por aqui, e por isso
@@ -173,8 +175,9 @@ def create_engine_from_url(
     reaproveita uma que morreu quando o banco reiniciou, o que acontece com
     frequencia em desenvolvimento. `poolclass` existe para o Alembic, que usa
     `NullPool` -- um processo de migracao nao tem por que manter conexao
-    aberta; `None` fica com o pool padrao do dialeto, com o `pool_timeout` de
-    `POOL_TIMEOUT_SEGUNDOS`.
+    aberta; `None` fica com o pool padrao do dialeto, com o `pool_timeout`
+    explicitado (`pool_timeout`, `limites.pool_timeout_seconds` ou
+    `POOL_TIMEOUT_SEGUNDOS`).
 
     `limites` so chega preenchido por `get_engine`: a aplicacao tem tetos de
     sessao, e o Alembic e a suite nao (uma migracao longa nao pode ser cortada).
@@ -185,9 +188,16 @@ def create_engine_from_url(
     # `pool_timeout` e argumento do QueuePool: o NullPool do Alembic o recusa.
     # `poolclass` so chega preenchido pelo Alembic; `None` e o QueuePool do
     # dialeto, o unico pool que tem fila para esperar.
-    argumentos_do_pool = (
-        {"pool_timeout": POOL_TIMEOUT_SEGUNDOS} if poolclass is None else {}
+    timeout_do_pool = (
+        pool_timeout
+        if pool_timeout is not None
+        else (
+            limites.pool_timeout_seconds
+            if limites is not None
+            else POOL_TIMEOUT_SEGUNDOS
+        )
     )
+    argumentos_do_pool = {"pool_timeout": timeout_do_pool} if poolclass is None else {}
     # `hide_parameters`: a mensagem de um erro de banco traria os valores
     # ligados a instrucao -- o texto da missao, a pergunta --, e essa mensagem
     # chega ao log de um 500 (#166).

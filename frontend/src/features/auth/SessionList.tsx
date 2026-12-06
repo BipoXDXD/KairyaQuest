@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Ref,
+} from 'react'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT } from '../../shared/i18n/useT'
@@ -20,7 +29,12 @@ import { authErrorKey } from './authUi'
 import { dispatchPendingRevocations } from './pendingRevocations'
 import { sessionStore, type SessionStore } from './sessionStore'
 
+export interface SessionListHandle {
+  reload: () => void
+}
+
 export interface SessionListProps {
+  ref?: Ref<SessionListHandle>
   scope: SessionScope
   account?: MeRead | null
   offlineReady?: boolean
@@ -69,6 +83,7 @@ export function SessionList(props: SessionListProps) {
 }
 
 function ScopedSessionList({
+  ref,
   scope,
   account = null,
   offlineReady = false,
@@ -122,6 +137,16 @@ function ScopedSessionList({
       updateIfMounted(() => setLoading(false))
     }
   }, [updateIfMounted])
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      reload: () => {
+        void loadSessions()
+      },
+    }),
+    [loadSessions],
+  )
 
   useEffect(() => {
     mountedRef.current = true

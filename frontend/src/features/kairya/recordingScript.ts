@@ -60,6 +60,14 @@ export const SFX_GUIDE: Readonly<Record<SfxName, { prompt: string; seconds: numb
     prompt: 'Soft sliding paper door opening, gentle wooden glide, quiet',
     seconds: 0.8,
   },
+  card_flip: {
+    prompt: 'Soft crisp paper index card turning over on a wooden desk, quiet',
+    seconds: 0.5,
+  },
+  focus_chime: {
+    prompt: 'Gentle warm resonant singing bowl tap with soft wooden overtone, calm',
+    seconds: 1,
+  },
 }
 
 export interface LineEntry {

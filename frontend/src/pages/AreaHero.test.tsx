@@ -9,7 +9,7 @@ import { AreaHero, type AreaScene } from './AreaHero'
 const tokens = parseTokens(readSource('src/styles/tokens.css'))
 const baseCss = readSource('src/styles/base.css')
 const MINIMUM_TEXT_RATIO = 4.5
-const SCENES: readonly AreaScene[] = ['hq', 'campaigns']
+const SCENES: readonly AreaScene[] = ['hq', 'campaigns', 'flashcards']
 
 /**
  * O token de cor efetivo de `element` para o prefixo de utility dado

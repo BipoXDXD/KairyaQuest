@@ -25,6 +25,7 @@ test('mostra a arte decorativa do tipo pedido, título no nível 2 e a ação', 
 test.each([
   ['plan', '/art/empty/plan.webp'],
   ['campaign-new', '/art/empty/campaign-new.webp'],
+  ['flashcards', '/art/empty/flashcards.webp'],
 ] as const)('arte %s aponta para %s', (art, src) => {
   const { container } = render(<EmptyState art={art} title="t" />)
   expect(container.querySelector('img')).toHaveAttribute('src', src)

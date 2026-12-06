@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange, IDBDatabase, IDBObjectStore } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/i18n'
@@ -850,5 +851,49 @@ describe('hub local de rascunhos', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Atualizar lista local' }))
     expect(await screen.findByRole('alert')).toBeVisible()
+  })
+
+  it('filtra rascunhos por tipo, limpa filtro e passa axe nos estados vazio e filtrado', async () => {
+    const view = renderWithI18n(<DraftsHub scope={scope} onOpen={() => undefined} />)
+    expect(await screen.findByText('Sem rascunhos salvos')).toBeVisible()
+    expect(screen.queryByTestId('drafts-filter-bar')).toBeNull()
+    expect((await axe.run(view.container)).violations).toEqual([])
+
+    await saveDraft(scope, input('tutor-message', 'opaque-tutor'), null, codec)
+    await saveDraft(scope, input('evidence', 'opaque-ev'), null, codec)
+    await saveDraft(scope, input('create-mission', 'opaque-cm'), null, codec)
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar lista local' }))
+
+    const filterBar = await screen.findByTestId('drafts-filter-bar')
+    expect(within(filterBar).getByRole('button', { name: 'Todos (3)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(within(filterBar).getByRole('button', { name: /Nova missão manual/ })).toBeVisible()
+
+    fireEvent.click(within(filterBar).getByRole('button', { name: /Evidência de missão/ }))
+    const list = screen.getByRole('list', { name: 'Rascunhos disponíveis' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+
+    fireEvent.click(within(filterBar).getByRole('button', { name: 'Todos (3)' }))
+    expect(
+      within(screen.getByRole('list', { name: 'Rascunhos disponíveis' })).getAllByRole('listitem'),
+    ).toHaveLength(3)
+
+    fireEvent.click(within(filterBar).getByRole('button', { name: /Evidência de missão/ }))
+    const filteredList = screen.getByRole('list', { name: 'Rascunhos disponíveis' })
+    expect(within(filteredList).getAllByRole('listitem')).toHaveLength(1)
+
+    // Descartar o único item do filtro ativo mostra estado vazio filtrado com botão Mostrar todos
+    fireEvent.click(within(filteredList).getByRole('button', { name: /Descartar rascunho/ }))
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Descartar rascunho' }),
+    )
+    expect(await screen.findByText('Nenhum rascunho deste tipo neste dispositivo.')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar todos' }))
+    expect(
+      within(screen.getByRole('list', { name: 'Rascunhos disponíveis' })).getAllByRole('listitem'),
+    ).toHaveLength(2)
+    expect((await axe.run(view.container)).violations).toEqual([])
   })
 })

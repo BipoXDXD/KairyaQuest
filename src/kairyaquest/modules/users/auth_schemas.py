@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from kairyaquest.core.validation import TextoPersistivel
 from kairyaquest.modules.users.auth_crypto import normalize_email
@@ -51,6 +51,17 @@ class ResetPassword(ConfirmEmail):
     password: Password
 
 
+class ChangePassword(AuthInput):
+    current_password: Password
+    new_password: Password
+
+    @model_validator(mode="after")
+    def _nova_senha_diferente(self) -> ChangePassword:
+        if self.new_password == self.current_password:
+            raise ValueError("a nova senha precisa ser diferente da atual")
+        return self
+
+
 class EmptyAuthRequest(AuthInput):
     """Mutações sem parâmetros ainda exigem objeto JSON sem campos extras."""
 
@@ -86,6 +97,12 @@ class CsrfRead(BaseModel):
 
 class AuthStatusRead(BaseModel):
     status: str
+
+
+class PasswordChangeRead(BaseModel):
+    status: str
+    revoked_sessions: int
+    csrf_token: str = Field(repr=False)
 
 
 class SessionRead(BaseModel):

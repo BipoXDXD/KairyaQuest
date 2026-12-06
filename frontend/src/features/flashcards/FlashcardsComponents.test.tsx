@@ -2,7 +2,9 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
+import { fakeAudio, memoryStorage, type FakeAudio } from '../../test/audioDoubles'
 import { renderWithI18n } from '../../test/i18n'
+import { KairyaBubble } from '../kairya'
 import { CardEditor } from './CardEditor'
 import { DeckList } from './DeckList'
 import { ReviewSession } from './ReviewSession'
@@ -770,5 +772,176 @@ describe('flashcards componentes', () => {
 
     const audit = await axe.run(view.container)
     expect(audit.violations).toEqual([])
+  })
+
+  it('ReviewSession toca card_flip, suporta atalhos Espaco e 1-4, barra de progresso e celebra conclusao com focus_chime e Kairya', async () => {
+    const onReveal = vi.fn()
+    const onAnswer = vi.fn().mockResolvedValue(true)
+    const onDownloadDeck = vi.fn()
+    const onBackToDecks = vi.fn()
+    const deck = makeStoredDeck()
+    const card1 = makeCard({ id: 10, question: 'Q1', answer: 'A1' })
+    const card2 = makeCard({ id: 11, question: 'Q2', answer: 'A2' })
+
+    const elements: FakeAudio[] = []
+    const view = renderWithI18n(
+      <>
+        <KairyaBubble />
+        <ReviewSession
+          activeDeckId={1}
+          activeDeck={deck}
+          dueCards={[card1, card2]}
+          currentCard={card1}
+          revealed={false}
+          recording={false}
+          error={null}
+          frozen={false}
+          onReveal={onReveal}
+          onAnswer={onAnswer}
+          onDownloadDeck={onDownloadDeck}
+          onBackToDecks={onBackToDecks}
+        />
+      </>,
+      {
+        audio: {
+          storage: memoryStorage({
+            'kairyaquest.soundInvite': '1',
+            'kairyaquest.sound': JSON.stringify({ voice: true, sfx: true }),
+          }),
+          createElement: () => {
+            const el = fakeAudio()
+            elements.push(el)
+            return el
+          },
+        },
+      },
+    )
+
+    expect(screen.getByTestId('flashcards-progress')).toHaveAttribute('aria-valuenow', '0')
+    expect(screen.getByTestId('flashcards-progress')).toHaveAttribute('aria-valuemax', '2')
+    expect(screen.getByTestId('flashcards-shortcuts-hint')).toBeVisible()
+
+    // Modificador ou repeticao nao dispara atalho
+    fireEvent.keyDown(window, { key: ' ', ctrlKey: true })
+    fireEvent.keyDown(window, { key: ' ', repeat: true })
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(onReveal).not.toHaveBeenCalled()
+
+    // Espaco sobre botao, link ou contentEditable nao dispara atalho global
+    const revealButton = screen.getByRole('button', { name: 'Revelar resposta' })
+    fireEvent.keyDown(revealButton, { key: ' ' })
+    const anchor = document.createElement('a')
+    anchor.href = '#top'
+    document.body.appendChild(anchor)
+    fireEvent.keyDown(anchor, { key: ' ' })
+    anchor.remove()
+    expect(onReveal).not.toHaveBeenCalled()
+
+    const editable = document.createElement('div')
+    Object.defineProperty(editable, 'isContentEditable', { value: true })
+    document.body.appendChild(editable)
+    fireEvent.keyDown(editable, { key: ' ' })
+    expect(onReveal).not.toHaveBeenCalled()
+    editable.remove()
+
+    // Espaco fora de input/botao revela resposta e toca card_flip
+    fireEvent.keyDown(window, { key: ' ' })
+    expect(onReveal).toHaveBeenCalledTimes(1)
+    expect(elements.some((el) => el.src.endsWith('/audio/sfx/card_flip.mp3'))).toBe(true)
+
+    // Enquanto nao revelado, teclas 1-4 nao respondem
+    fireEvent.keyDown(window, { key: '1' })
+    expect(onAnswer).not.toHaveBeenCalled()
+
+    // Revelado: teclas 1-2 chamam again, 3-4 chamam remembered
+    view.rerender(
+      <>
+        <KairyaBubble />
+        <ReviewSession
+          activeDeckId={1}
+          activeDeck={deck}
+          dueCards={[card1, card2]}
+          currentCard={card1}
+          revealed={true}
+          recording={false}
+          error={null}
+          frozen={false}
+          onReveal={onReveal}
+          onAnswer={onAnswer}
+          onDownloadDeck={onDownloadDeck}
+          onBackToDecks={onBackToDecks}
+        />
+      </>,
+    )
+
+    // Espaco sobre input nao dispara
+    const tempInput = document.createElement('input')
+    document.body.appendChild(tempInput)
+    fireEvent.keyDown(tempInput, { key: '1' })
+    expect(onAnswer).not.toHaveBeenCalled()
+    tempInput.remove()
+
+    await act(async () => {
+      fireEvent.keyDown(window, { key: '2' })
+    })
+    expect(onAnswer).toHaveBeenCalledWith('again')
+
+    await act(async () => {
+      fireEvent.keyDown(window, { key: '4' })
+    })
+    expect(onAnswer).toHaveBeenCalledWith('remembered')
+
+    // Avança para o fim da sessao -> celebra com focus_chime + fala flashcards_done da Kairya
+    view.rerender(
+      <>
+        <KairyaBubble />
+        <ReviewSession
+          activeDeckId={1}
+          activeDeck={deck}
+          dueCards={[]}
+          currentCard={null}
+          revealed={false}
+          recording={false}
+          error={null}
+          frozen={false}
+          onReveal={onReveal}
+          onAnswer={onAnswer}
+          onDownloadDeck={onDownloadDeck}
+          onBackToDecks={onBackToDecks}
+        />
+      </>,
+    )
+
+    expect(await screen.findByTestId('flashcards-session-complete')).toHaveTextContent(
+      '2 cartão(ões) revisado(s) nesta sessão',
+    )
+    expect(elements.some((el) => el.src.endsWith('/audio/sfx/focus_chime.mp3'))).toBe(true)
+    expect(elements.some((el) => el.src.includes('/audio/pt-BR/flashcards_done_'))).toBe(true)
+    expect(screen.getByTestId('kairya-bubble-anchor')).toHaveTextContent(
+      /Revisão concluída|Cartas em dia/,
+    )
+    expect((await axe.run(view.container)).violations).toEqual([])
+
+    // Trocar de baralho zera a contagem da sessao
+    view.rerender(
+      <>
+        <KairyaBubble />
+        <ReviewSession
+          activeDeckId={2}
+          activeDeck={makeStoredDeck(2, 'Outro', [])}
+          dueCards={[]}
+          currentCard={null}
+          revealed={false}
+          recording={false}
+          error={null}
+          frozen={false}
+          onReveal={onReveal}
+          onAnswer={onAnswer}
+          onDownloadDeck={onDownloadDeck}
+          onBackToDecks={onBackToDecks}
+        />
+      </>,
+    )
+    expect(screen.queryByTestId('flashcards-session-complete')).toBeNull()
   })
 })

@@ -166,6 +166,11 @@ class Mission(Base):
     reschedules: Mapped[list[MissionReschedule]] = relationship(
         order_by="MissionReschedule.id", cascade="all, delete-orphan", lazy="select"
     )
+    focus_sessions: Mapped[list[MissionFocusSession]] = relationship(
+        order_by="MissionFocusSession.started_at, MissionFocusSession.id",
+        cascade="all, delete-orphan",
+        lazy="select",
+    )
 
     # As restricoes sao repetidas aqui porque o modelo precisa DESCREVER a
     # tabela que a migracao criou, com os mesmos nomes. Nao e o modelo que
@@ -438,5 +443,41 @@ class IdempotencyKey(Base):
         CheckConstraint(
             "request_fingerprint ~ '^[0-9a-f]{64}$'",
             name="ck_idempotency_keys_request_fingerprint",
+        ),
+    )
+
+
+class MissionFocusSession(Base):
+    """Segmento continuo de foco em uma missao (B1.1)."""
+
+    __tablename__ = "mission_focus_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    mission_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("missions.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE")
+    )
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "ended_at IS NULL OR ended_at >= started_at",
+            name="ck_mission_focus_sessions_interval",
+        ),
+        Index(
+            "uq_mission_focus_sessions_one_open",
+            "mission_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+        Index(
+            "ix_mission_focus_sessions_user_started_at",
+            "user_id",
+            "started_at",
         ),
     )

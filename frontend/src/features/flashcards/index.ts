@@ -69,6 +69,7 @@ export {
   saveDownload,
   type SyncSummary,
 } from './storage'
+export { countLocalDueCards } from './dueCount'
 export type {
   CardInput,
   CardPatch,

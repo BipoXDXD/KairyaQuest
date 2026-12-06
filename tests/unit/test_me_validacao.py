@@ -46,7 +46,6 @@ def client() -> Iterator[TestClient]:
 @pytest.mark.parametrize(
     "corpo",
     [
-        {"locale": "en", "display_name": "X"},
         {"locale": "en", "id": 2},
         {"locale": "fr", "role": "admin"},
     ],

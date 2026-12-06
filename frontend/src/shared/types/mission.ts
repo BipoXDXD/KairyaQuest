@@ -109,6 +109,25 @@ export interface Reschedule {
   rescheduled_at: string
 }
 
+/** O estado da sessao de foco de uma missao (`FocusStateRead`). */
+export type FocusState = 'idle' | 'running' | 'paused' | 'completed'
+
+/** O resumo do tempo de foco retornado em `MissionRead.focus`. */
+export interface FocusSummary {
+  state: FocusState
+  accumulated_seconds: number
+  active_started_at: string | null
+}
+
+/** O contrato de entrada de `POST /api/missions`. */
+export interface MissionCreateInput {
+  instructions: string
+  completion_criterion: string
+  difficulty: number
+  estimated_minutes: number
+  deadline: string
+}
+
 export interface Mission {
   id: number
   instructions: string
@@ -142,6 +161,8 @@ export interface Mission {
    * houve reagendamento (e sempre vazia em diaria e especial).
    */
   reschedules: Reschedule[]
+  /** Estado de foco da missao (`FocusStateRead`). Opcional para compatibilidade com snapshots antigos. */
+  focus?: FocusSummary
 }
 
 /**

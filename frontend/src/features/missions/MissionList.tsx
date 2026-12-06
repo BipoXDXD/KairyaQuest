@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, type ReactElement, type Ref } from 'react'
+import { CreateMissionForm } from './CreateMissionForm'
 import { MissionCard } from './MissionCard'
 import { useCompletionRegistry, type CompletionRegistry } from './useCompletionRegistry'
 import { useMissions, type MissionsState, type MoreMissionsState } from './useMissions'
@@ -257,6 +258,7 @@ export function MissionList({
         <h2 id="missions-heading" className="mb-3 text-lg text-text-primary">
           {t('missions.list.title')}
         </h2>
+        <CreateMissionForm scope={scope} onCreated={requestReload} />
         {/* A regiao viva da espera existe desde o primeiro render, vazia, em
             todos os estados da lista: um leitor de tela so anuncia mudanca numa
             regiao que ja estava no documento. `sr-only` porque o texto visivel

@@ -1159,3 +1159,37 @@ it('assinante reentrante inicia B antes do CAS A terminar sem receber erro antig
   expect(await db.readActiveSession()).toEqual(b)
   stop()
 })
+
+it('updateAccountDisplayName exige escopo ativo correspondente, aceita expectedScope omitido e ignora offline sem account', async () => {
+  expect(() => store.updateAccountDisplayName('Sem Sessão')).toThrow()
+  expect(() => store.rotateCsrfToken('csrf-anon')).toThrow()
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) =>
+      Response.json(path.endsWith('/csrf') ? { csrf_token: 'csrf' } : result(idA)),
+    ),
+  )
+  const scope = await store.login({ email: 'a', password: 'x' })
+  expect(() => store.updateAccountDisplayName('X', { ...scope, accountId: idB })).toThrow()
+  expect(() =>
+    store.updateAccountDisplayName('X', { ...scope, sessionId: 'other-session' }),
+  ).toThrow()
+  expect(() => store.updateAccountDisplayName('X', { ...scope, epoch: scope.epoch + 1 })).toThrow()
+  expect(() =>
+    store.updateAccountDisplayName('X', { ...scope, offlineUntil: '2099-01-01T00:00:00Z' }),
+  ).toThrow()
+
+  store.updateAccountDisplayName('Novo Nome')
+  expect(store.getSnapshot().account?.display_name).toBe('Novo Nome')
+  store.rotateCsrfToken('csrf-rotated-direct')
+  expect(getSessionContext().csrfToken).toBe('csrf-rotated-direct')
+
+  // Estado offline tem scope mas account === null -> no-op seguro
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+  const offlineStore = new SessionStore(() => Promise.resolve(db))
+  await offlineStore.bootstrap()
+  expect(offlineStore.getSnapshot()).toMatchObject({ status: 'offline', account: null })
+  offlineStore.updateAccountDisplayName('Ignorado')
+  expect(offlineStore.getSnapshot().account).toBeNull()
+})

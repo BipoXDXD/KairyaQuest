@@ -72,6 +72,16 @@ async function setup(page: Page) {
       next_level_xp: 100,
       achievements: [],
     },
+    '/api/progress/summary': {
+      focus_seconds_7d: 0,
+      focus_seconds_30d: 0,
+      missions_completed_7d: 0,
+      missions_completed_30d: 0,
+      streak: 0,
+      flashcards_due: 0,
+      flashcards_reviewed_7d: 0,
+      flashcards_retention_rate: null,
+    },
     '/api/plans/current': { plan: null, streak: 0, days_to_milestone: 7 },
     '/api/tutoring/status': { available: true },
     '/api/tutoring/messages': [],
@@ -135,6 +145,12 @@ for (const noPlan of [false, true]) {
       // depois vem o resumo colapsável da oferta de instalação (P2) antes do
       // painel da Kairya.
       await expect(page.getByTestId('week-plan-open')).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByTestId('study-summary-window-7d')).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByTestId('study-summary-window-30d')).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByTestId('create-mission-toggle')).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(page.getByText('Como adicionar à tela inicial')).toBeFocused()
       await page.keyboard.press('Tab')

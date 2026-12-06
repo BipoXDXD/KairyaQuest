@@ -12,7 +12,14 @@ export type CelebrationReason =
 
 /** Falas avulsas, sem humor próprio. */
 export type SayTopic =
-  'evalMeets' | 'evalPartial' | 'proposalAccepted' | 'weekPlanCreated' | 'farewell'
+  | 'evalMeets'
+  | 'evalPartial'
+  | 'proposalAccepted'
+  | 'weekPlanCreated'
+  | 'farewell'
+  | 'focusPaused'
+  | 'focusResumed'
+  | 'flashcardsDone'
 
 /**
  * O detalhe que só a legenda mostra. Números e nomes ficam fora da fala

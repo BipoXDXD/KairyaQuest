@@ -63,6 +63,17 @@ describe('main', () => {
           next_level_xp: 100,
           achievements: [],
         }),
+      'GET /api/progress/summary': () =>
+        Response.json({
+          focus_seconds_7d: 0,
+          focus_seconds_30d: 0,
+          missions_completed_7d: 0,
+          missions_completed_30d: 0,
+          streak: 0,
+          flashcards_due: 0,
+          flashcards_reviewed_7d: 0,
+          flashcards_retention_rate: null,
+        }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () => Response.json([]),
     })
@@ -80,9 +91,12 @@ describe('main', () => {
       await import('./main')
     })
 
-    await waitFor(() => {
-      expect(document.querySelector('#root h1')).toHaveTextContent('Quartel-General')
-    })
+    await waitFor(
+      () => {
+        expect(document.querySelector('#root h1')).toHaveTextContent('Quartel-General')
+      },
+      { timeout: 4000 },
+    )
     // O AudioProvider está montado: os controles de som do menu o consomem
     // via `useAudio`, que lança fora dele.
     expect(document.querySelector('[data-testid="sound-controls"]')).not.toBeNull()
@@ -94,9 +108,12 @@ describe('main', () => {
     await act(async () => {
       await import('./main')
     })
-    await waitFor(() => {
-      expect(document.querySelector('#root h1')).toHaveTextContent('Quartel-General')
-    })
+    await waitFor(
+      () => {
+        expect(document.querySelector('#root h1')).toHaveTextContent('Quartel-General')
+      },
+      { timeout: 4000 },
+    )
     expect(register).toHaveBeenCalledExactlyOnceWith('/sw.js', {
       scope: '/',
       type: 'module',

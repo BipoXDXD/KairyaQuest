@@ -225,3 +225,32 @@ it('não anuncia sucesso de confirmação com status desconhecido', async () => 
 it.each([1, { ...me, display_name: 1 }])('não coage estrutura ou texto de resposta %#', (value) =>
   expect(() => api.decodeMe(value)).toThrow(),
 )
+
+it('updateProfileDisplayName e changePassword validam contrato de resposta', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ display_name: 'Ana', locale: 'en' }))
+      .mockResolvedValueOnce(Response.json({ display_name: 'Ana', locale: 'fr' }))
+      .mockResolvedValueOnce(
+        Response.json({ status: 'ok', revoked_sessions: 1, csrf_token: 'next-csrf' }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ status: 'ok', revoked_sessions: -1, csrf_token: 'next-csrf' }),
+      ),
+  )
+
+  await expect(api.updateProfileDisplayName('Ana')).resolves.toEqual({
+    display_name: 'Ana',
+    locale: 'en',
+  })
+  await expect(api.updateProfileDisplayName('Ana')).rejects.toMatchObject({ kind: 'format' })
+
+  await expect(
+    api.changePassword({ current_password: 'old-password-15', new_password: 'new-password-15' }),
+  ).resolves.toEqual({ status: 'ok', revoked_sessions: 1, csrf_token: 'next-csrf' })
+  await expect(
+    api.changePassword({ current_password: 'old-password-15', new_password: 'new-password-15' }),
+  ).rejects.toMatchObject({ kind: 'format' })
+})

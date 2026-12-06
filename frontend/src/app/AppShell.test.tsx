@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionStore } from '../features/auth'
+import { saveDownload } from '../features/flashcards'
 import { setSessionContext } from '../shared/api/sessionContext'
 import { DRAFT_TTL_MS } from '../shared/storage/codecs'
 import { saveDraft } from '../shared/storage/draftRepository'
@@ -51,6 +52,17 @@ function stubPrivateApis() {
         level_floor_xp: 0,
         next_level_xp: 100,
         achievements: [],
+      }),
+    'GET /api/progress/summary': () =>
+      Response.json({
+        focus_seconds_7d: 0,
+        focus_seconds_30d: 0,
+        missions_completed_7d: 0,
+        missions_completed_30d: 0,
+        streak: 0,
+        flashcards_due: 0,
+        flashcards_reviewed_7d: 0,
+        flashcards_retention_rate: null,
       }),
     'GET /api/tutoring/status': () => Response.json({ available: true }),
     'GET /api/tutoring/messages': () => Response.json([]),
@@ -251,6 +263,17 @@ describe('AppShell', () => {
       ['weekly-plan', `${scopeA.accountId}:weekly-plan:2026-09-21`, { weekStart: '2026-09-21' }],
       ['card-editor', `${scopeA.accountId}:flashcards:editor`, { front: 'F', back: 'B' }],
       ['card-suggestion', `${scopeA.accountId}:flashcards:suggestion`, { sourceText: 'Texto' }],
+      [
+        'create-mission',
+        `${scopeA.accountId}:create-mission:${scopeA.accountId}:${String(scopeA.epoch)}`,
+        {
+          instructions: 'Nova',
+          completionCriterion: 'Feita',
+          difficulty: 2,
+          estimatedMinutes: '25',
+          deadlineCivil: '',
+        },
+      ],
     ] as const) {
       await saveDraft(
         scopeA,
@@ -322,6 +345,12 @@ describe('AppShell', () => {
           expect(await screen.findByTestId('flashcards')).toBeVisible()
         },
       ],
+      [
+        /Abrir rascunho: Nova missão manual/,
+        async () => {
+          await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.headquarters))
+        },
+      ],
     ]
     // Fecha painel da Kairya para testar abertura via rascunho tutor-message
     fireEvent.click(screen.getByTestId('tutor-panel-toggle'))
@@ -374,6 +403,93 @@ describe('AppShell', () => {
     view.unmount()
     await act(async () => {
       resolveWorker({ status: 'unsupported' })
+    })
+  })
+
+  it('mostra contagem local de cartoes devidos no SideNav, atualiza ao revisar e resiste a falha de IDB', async () => {
+    stubPrivateApis()
+    await saveDownload(scopeA, {
+      schema_version: 1,
+      schedule_version: 1,
+      account_id: scopeA.accountId,
+      generated_at: '2026-12-04T10:00:00Z',
+      deck: {
+        id: 7,
+        title: 'Deck Local',
+        mission_id: null,
+        content_version: 1,
+        created_at: '2026-12-04T08:00:00Z',
+        updated_at: '2026-12-04T08:00:00Z',
+      },
+      cards: [
+        {
+          id: 71,
+          deck_id: 7,
+          question: 'Q1',
+          answer: 'A1',
+          subject: 'S1',
+          content_version: 1,
+          review_version: 0,
+          step: 0,
+          due_at: '2020-01-01T00:00:00Z',
+          created_at: '2020-01-01T00:00:00Z',
+          last_reviewed_at: null,
+        },
+        {
+          id: 72,
+          deck_id: 7,
+          question: 'Q2',
+          answer: 'A2',
+          subject: 'S1',
+          content_version: 1,
+          review_version: 0,
+          step: 1,
+          due_at: '2035-01-01T00:00:00Z',
+          created_at: '2020-01-01T00:00:00Z',
+          last_reviewed_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    })
+
+    const store = new SessionStore()
+    const view = renderWithI18n(
+      <AppShell scope={scopeA} account={accountA} store={store} workerRegistration={null} />,
+    )
+
+    expect(await screen.findByTestId('nav-flashcards-due')).toHaveTextContent('1')
+    expect(screen.getByTestId('headquarters')).toBeVisible()
+
+    // Navegar para Flashcards mantém e sincroniza contagem
+    fireEvent.click(screen.getByTestId('nav-flashcards'))
+    expect(await screen.findByTestId('flashcards')).toBeVisible()
+    expect(screen.getByTestId('nav-flashcards-due')).toHaveTextContent('1')
+    view.unmount()
+
+    // Falha ao ler IndexedDB na contagem local não quebra o shell
+    const brokenIdb = {
+      open: () => {
+        throw new DOMException('blocked', 'SecurityError')
+      },
+    } as unknown as IDBFactory
+    vi.stubGlobal('indexedDB', brokenIdb)
+    window.history.replaceState(null, '', APP_PATHS.headquarters)
+    const brokenView = renderWithI18n(
+      <AppShell scope={scopeA} account={accountA} store={store} workerRegistration={null} />,
+    )
+    expect(await screen.findByTestId('headquarters')).toBeVisible()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByTestId('nav-flashcards-due')).toBeNull()
+    brokenView.unmount()
+
+    // Desmontagem antes da rejeicao tardia de countLocalDueCards nao tenta atualizar estado
+    const lateRejectView = renderWithI18n(
+      <AppShell scope={scopeA} account={accountA} store={store} workerRegistration={null} />,
+    )
+    lateRejectView.unmount()
+    await act(async () => {
+      await Promise.resolve()
     })
   })
 })

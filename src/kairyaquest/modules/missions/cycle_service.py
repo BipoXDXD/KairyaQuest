@@ -17,7 +17,8 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Text, select, type_coerce
+from sqlalchemy import Text, func, select, type_coerce
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -59,6 +60,7 @@ from kairyaquest.modules.missions.models import (
     Mission,
     MissionEvaluation,
     MissionEvidence,
+    MissionFocusSession,
     WeeklyPlan,
 )
 from kairyaquest.modules.missions.plan_fingerprint import creation_fingerprint
@@ -420,6 +422,7 @@ def _ler_plano_com_sequencia(
             selectinload(Mission.evidence),
             selectinload(Mission.evaluation),
             selectinload(Mission.reschedules),
+            selectinload(Mission.focus_sessions),
         )
     ):
         if missao.mission_type is MissionType.DIARIA:
@@ -757,6 +760,32 @@ def ler_ciclo(session: Session, user_id: int, *, clock: Clock) -> CicloLido:
     """
     agora = clock()
     hoje = dia_de(agora)
+    focus_subq = (
+        select(
+            MissionFocusSession.mission_id.label("focus_mission_id"),
+            func.jsonb_agg(
+                aggregate_order_by(
+                    func.jsonb_build_object(
+                        "id",
+                        MissionFocusSession.id,
+                        "mission_id",
+                        MissionFocusSession.mission_id,
+                        "user_id",
+                        MissionFocusSession.user_id,
+                        "started_at",
+                        MissionFocusSession.started_at,
+                        "ended_at",
+                        MissionFocusSession.ended_at,
+                    ),
+                    MissionFocusSession.started_at,
+                    MissionFocusSession.id,
+                )
+            ).label("focus_rows"),
+        )
+        .where(MissionFocusSession.user_id == user_id)
+        .group_by(MissionFocusSession.mission_id)
+        .subquery()
+    )
     linhas = (
         session.execute(
             select(
@@ -773,11 +802,13 @@ def ler_ciclo(session: Session, user_id: int, *, clock: Clock) -> CicloLido:
                 ),
                 WeeklyPlan.created_at.label("plano_criado_em"),
                 WeeklyPlan.week_start.label("semana"),
+                focus_subq.c.focus_rows,
             )
             .select_from(Mission)
             .join(WeeklyPlan, Mission.plan_id == WeeklyPlan.id)
             .outerjoin(MissionEvidence, MissionEvidence.mission_id == Mission.id)
             .outerjoin(MissionEvaluation, MissionEvaluation.mission_id == Mission.id)
+            .outerjoin(focus_subq, focus_subq.c.focus_mission_id == Mission.id)
             .where(
                 Mission.user_id == user_id,
                 Mission.mission_type.in_((MissionType.DIARIA, MissionType.ESPECIAL)),
@@ -794,6 +825,21 @@ def ler_ciclo(session: Session, user_id: int, *, clock: Clock) -> CicloLido:
         missao = Mission(
             **{coluna.key: linha[coluna.key] for coluna in Mission.__table__.columns}
         )
+        focus_rows = linha["focus_rows"] or []
+        missao.focus_sessions = [
+            MissionFocusSession(
+                id=item["id"],
+                mission_id=item["mission_id"],
+                user_id=item["user_id"],
+                started_at=datetime.fromisoformat(item["started_at"]),
+                ended_at=(
+                    None
+                    if item["ended_at"] is None
+                    else datetime.fromisoformat(item["ended_at"])
+                ),
+            )
+            for item in focus_rows
+        ]
         if linha["evidence_mission_id"] is not None:
             missao.evidence = MissionEvidence(
                 **{

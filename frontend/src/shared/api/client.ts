@@ -197,6 +197,8 @@ export interface HttpOptions {
   auth?: 'context' | 'bootstrap' | 'capability'
   scope?: SessionScope
   csrfToken?: string
+  /** Suprime invalidação de sessão em 401 (ex.: conferência de senha atual). */
+  skipUnauthorizedInvalidation?: boolean
 }
 type ClientRequestInit = RequestInit & HttpOptions
 async function open(
@@ -205,7 +207,13 @@ async function open(
   onErrorStatus?: () => void,
 ): Promise<{ response: Response; assertCurrent: () => void }> {
   const context = getSessionContext()
-  const { auth = 'context', csrfToken, scope, ...transport } = init
+  const {
+    auth = 'context',
+    csrfToken,
+    scope,
+    skipUnauthorizedInvalidation = false,
+    ...transport
+  } = init
   const headers = new Headers(transport.headers)
   const assertCurrent = () => {
     if (auth === 'context' && (context.scope !== null || scope !== undefined))
@@ -243,7 +251,7 @@ async function open(
     const reason =
       code === 'session_changed'
         ? 'session_changed'
-        : response.status === 401
+        : response.status === 401 && !skipUnauthorizedInvalidation
           ? 'unauthorized'
           : response.status === 403
             ? 'forbidden'
@@ -413,6 +421,8 @@ export interface PostOptions extends HttpOptions {
    * `postJson`). Sem a opcao, o pedido nao tem prazo.
    */
   timeoutMs?: number
+  /** Chave de idempotência enviada no cabeçalho `Idempotency-Key`. */
+  idempotencyKey?: string
 }
 
 /**
@@ -470,8 +480,15 @@ async function sendWithBody<T>(
     auth: options.auth,
     scope: options.scope,
     csrfToken: options.csrfToken,
+    skipUnauthorizedInvalidation: options.skipUnauthorizedInvalidation,
     method,
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...(options.idempotencyKey === undefined
+        ? {}
+        : { 'Idempotency-Key': options.idempotencyKey }),
+    },
     body: JSON.stringify(body),
   }
   const { timeoutMs } = options

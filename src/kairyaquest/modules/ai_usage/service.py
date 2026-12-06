@@ -6,6 +6,7 @@ criação e recuperação pré-despacho. Não há HTTP, commit ou rollback escon
 `mark_ai_dispatched` deve ser COMMITADO antes do primeiro byte externo.
 """
 
+import logging
 import math
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
@@ -38,6 +39,7 @@ from kairyaquest.modules.users.models import User
 
 _SAO_PAULO = ZoneInfo("America/Sao_Paulo")
 _GLOBAL = "global:concurrency"
+_log = logging.getLogger(__name__)
 _TERMINAL = frozenset(
     {
         AIReservationState.SUCCEEDED,
@@ -168,8 +170,29 @@ def _replay(
         record.estimated_input_tokens,
         record.max_output_tokens,
     ) != (fingerprint, input_tokens, output_tokens):
+        _log.warning(
+            "ai_reservation_conflict",
+            extra={
+                "event": "ai_reservation_conflict",
+                "kind": record.kind.value,
+                "reservation_id": record.id,
+                "outcome": "conflict",
+            },
+        )
         raise AIReservationConflictError()
-    return _dto(record, replay=True)
+    dto = _dto(record, replay=True)
+    _log.info(
+        "ai_request_reserved",
+        extra={
+            "event": "ai_request_reserved",
+            "kind": record.kind.value,
+            "reservation_id": record.id,
+            "replay": True,
+            "state": record.state.value,
+            "estimated_tokens": dto.estimated_tokens,
+        },
+    )
+    return dto
 
 
 def _check_limits(
@@ -201,6 +224,15 @@ def _check_limits(
         bucket = _bucket(session, key)
         used = 0 if bucket is None else getattr(bucket, counter)
         if used + cost > getattr(policy, field):
+            _log.warning(
+                "ai_limit_exceeded",
+                extra={
+                    "event": "ai_limit_exceeded",
+                    "limit": field,
+                    "retry_after": retry,
+                    "outcome": "limit_exceeded",
+                },
+            )
             raise AILimitExceededError(limit=field, retry_after=retry)
 
 
@@ -229,6 +261,14 @@ def reserve_ai_request(
     existing = _scoped(session, user_id, kind, operation_id)
     enabled = all(getattr(policy, field.name) > 0 for field in fields(policy))
     if existing is None and not enabled:
+        _log.warning(
+            "ai_reservation_unavailable",
+            extra={
+                "event": "ai_reservation_unavailable",
+                "kind": kind.value,
+                "outcome": "unavailable",
+            },
+        )
         raise AIUnavailableError()
     _lock(session, user_id)
     existing = _scoped(session, user_id, kind, operation_id)
@@ -258,6 +298,17 @@ def reserve_ai_request(
     )
     session.add(record)
     _adjust(session, record, requests=1, tokens=estimate, active=1)
+    _log.info(
+        "ai_request_reserved",
+        extra={
+            "event": "ai_request_reserved",
+            "kind": kind.value,
+            "reservation_id": record.id,
+            "replay": False,
+            "state": record.state.value,
+            "estimated_tokens": estimate,
+        },
+    )
     return _dto(record, replay=False)
 
 
@@ -287,6 +338,15 @@ def mark_ai_dispatched(session: Session, *, reservation_id: UUID, clock: Clock) 
     record.state = AIReservationState.DISPATCHING
     record.dispatched_at = now
     session.flush()
+    _log.info(
+        "ai_request_dispatched",
+        extra={
+            "event": "ai_request_dispatched",
+            "kind": record.kind.value,
+            "reservation_id": record.id,
+            "state": record.state.value,
+        },
+    )
 
 
 def finalize_ai_request(
@@ -326,6 +386,17 @@ def finalize_ai_request(
         if record.state != AIReservationState.RESERVED:
             raise AIReservationStateError()
         _release(session, record, now)
+        _log.info(
+            "ai_request_finalized",
+            extra={
+                "event": "ai_request_finalized",
+                "kind": record.kind.value,
+                "reservation_id": record.id,
+                "outcome": outcome.value,
+                "state": record.state.value,
+                "accounted_tokens": record.accounted_tokens,
+            },
+        )
         return
     if record.state not in {AIReservationState.DISPATCHING, AIReservationState.UNKNOWN}:
         raise AIReservationStateError()
@@ -360,3 +431,16 @@ def finalize_ai_request(
         record.finished_at = now
     record.state = target
     session.flush()
+    _log.info(
+        "ai_request_finalized",
+        extra={
+            "event": "ai_request_finalized",
+            "kind": record.kind.value,
+            "reservation_id": record.id,
+            "outcome": outcome.value,
+            "state": record.state.value,
+            "accounted_tokens": record.accounted_tokens,
+            "input_tokens": record.observed_input_tokens,
+            "output_tokens": record.observed_output_tokens,
+        },
+    )

@@ -76,6 +76,16 @@ async function setup(page: Page) {
       next_level_xp: 100,
       achievements: [],
     },
+    '/api/progress/summary': {
+      focus_seconds_7d: 0,
+      focus_seconds_30d: 0,
+      missions_completed_7d: 0,
+      missions_completed_30d: 0,
+      streak: 0,
+      flashcards_due: 0,
+      flashcards_reviewed_7d: 0,
+      flashcards_retention_rate: null,
+    },
     '/api/plans/current': { plan: null, streak: 0, days_to_milestone: 7 },
     '/api/cycle': {
       today: diaRelativo(0),

@@ -3,6 +3,25 @@ import type { MessageKey } from '../../shared/i18n/catalog'
 
 export const MIN_PASSWORD_LENGTH = 15
 export const MAX_PASSWORD_LENGTH = 128
+export const MAX_DISPLAY_NAME_LENGTH = 80
+
+function hasControlCharacter(value: string): boolean {
+  for (const ch of value) {
+    const code = ch.charCodeAt(0)
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      return true
+    }
+  }
+  return false
+}
+
+export function displayNameValidationKey(displayName: string): MessageKey | null {
+  if (hasControlCharacter(displayName)) return 'auth.validation.displayNameInvalidChars'
+  const trimmed = displayName.trim()
+  if (trimmed === '') return 'auth.validation.displayNameRequired'
+  if (trimmed.length > MAX_DISPLAY_NAME_LENGTH) return 'auth.validation.displayNameTooLong'
+  return null
+}
 
 export function passwordValidationKey(password: string): MessageKey | null {
   if (password === '') return 'auth.validation.passwordRequired'

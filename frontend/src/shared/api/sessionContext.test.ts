@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
+  assertSessionContext,
   getSessionContext,
   setSessionContext,
   subscribeSessionInvalidation,
   notifySessionInvalidation,
+  updateCsrfToken,
 } from './sessionContext'
 const scope = {
   accountId: 'a',
@@ -122,3 +124,14 @@ it.each([
     expect(seen).toEqual([{ scope, reason }])
   },
 )
+
+it('updateCsrfToken atualiza o CSRF sem invalidar observadores da mesma sessão', () => {
+  const captured = getSessionContext()
+  updateCsrfToken('csrf-rotated', scope)
+  expect(getSessionContext()).toBe(captured)
+  expect(getSessionContext().csrfToken).toBe('csrf-rotated')
+  expect(() => assertSessionContext(captured, scope)).not.toThrow()
+  expect(() => updateCsrfToken('x', { ...scope, epoch: 99 })).toThrow()
+  setSessionContext({ scope: null, csrfToken: null })
+  expect(() => updateCsrfToken('x')).toThrow()
+})

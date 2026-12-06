@@ -8,7 +8,7 @@ import type {
 } from './events'
 
 /**
- * As 36 falas gravadas, por grupo. A ordem dos grupos define a de `LINE_IDS`;
+ * As 40 falas gravadas, por grupo. A ordem dos grupos define a de `LINE_IDS`;
  * o texto de cada id mora no catálogo, em `kairya.lines.<id>`.
  */
 export const LINE_GROUPS = {
@@ -28,6 +28,9 @@ export const LINE_GROUPS = {
   proposalAccepted: ['proposal_accepted_1', 'proposal_accepted_2'],
   tutorOffline: ['tutor_offline_1', 'tutor_offline_2'],
   farewell: ['farewell_1', 'farewell_2'],
+  focusPaused: ['focus_paused_1'],
+  focusResumed: ['focus_resumed_1'],
+  flashcardsDone: ['flashcards_done_1', 'flashcards_done_2'],
 } as const satisfies Record<string, readonly [string, ...string[]]>
 
 export type LineGroup = keyof typeof LINE_GROUPS
@@ -73,6 +76,9 @@ const SAY_GROUP: Readonly<Record<SayTopic, LineGroup>> = {
   proposalAccepted: 'proposalAccepted',
   weekPlanCreated: 'weekPlanCreated',
   farewell: 'farewell',
+  focusPaused: 'focusPaused',
+  focusResumed: 'focusResumed',
+  flashcardsDone: 'flashcardsDone',
 }
 
 /** A chave do catálogo com o texto da fala. */

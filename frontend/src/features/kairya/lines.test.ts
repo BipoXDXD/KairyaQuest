@@ -15,9 +15,9 @@ import {
 } from './lines'
 
 describe('catálogo de falas da Kairya', () => {
-  it('há exatamente 36 ids, sem repetição', () => {
-    expect(LINE_IDS).toHaveLength(36)
-    expect(new Set(LINE_IDS).size).toBe(36)
+  it('há exatamente 40 ids, sem repetição', () => {
+    expect(LINE_IDS).toHaveLength(40)
+    expect(new Set(LINE_IDS).size).toBe(40)
   })
 
   it.each<[LineGroup, number]>([
@@ -37,6 +37,9 @@ describe('catálogo de falas da Kairya', () => {
     ['proposalAccepted', 2],
     ['tutorOffline', 2],
     ['farewell', 2],
+    ['focusPaused', 1],
+    ['focusResumed', 1],
+    ['flashcardsDone', 2],
   ])('o grupo %s tem %d falas (spec §4)', (group, n) => {
     expect(LINE_GROUPS[group]).toHaveLength(n)
   })
@@ -128,6 +131,9 @@ describe('catálogo de falas da Kairya', () => {
     [{ type: 'say', topic: 'proposalAccepted' }, 'proposalAccepted'],
     [{ type: 'say', topic: 'weekPlanCreated' }, 'weekPlanCreated'],
     [{ type: 'say', topic: 'farewell' }, 'farewell'],
+    [{ type: 'say', topic: 'focusPaused' }, 'focusPaused'],
+    [{ type: 'say', topic: 'focusResumed' }, 'focusResumed'],
+    [{ type: 'say', topic: 'flashcardsDone' }, 'flashcardsDone'],
   ])('linesFor(%o) devolve o grupo %s', (event, group) => {
     expect(linesFor(event)).toEqual(LINE_GROUPS[group])
   })

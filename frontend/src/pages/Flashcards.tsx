@@ -1,4 +1,4 @@
-import { useImperativeHandle, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useState, type Ref } from 'react'
 import {
   CardEditor,
   DeckList,
@@ -13,7 +13,8 @@ import {
 import { useT } from '../shared/i18n/useT'
 import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort } from '../shared/types/activity'
-import { Button, Panel } from '../shared/ui'
+import { Button } from '../shared/ui'
+import { AreaHero } from './AreaHero'
 import { FLASHCARDS_HEADING_ID } from './headings'
 
 export type FlashcardsSection = 'library' | 'study' | 'editor' | 'suggestions'
@@ -25,6 +26,7 @@ export interface FlashcardsPageProps {
   initialSection?: FlashcardsSection
   readOnly?: boolean
   now?: () => string
+  onDueCountChange?: (count: number) => void
   ref?: Ref<{
     flush: () => Promise<void>
     hasPendingWrites: () => boolean
@@ -46,6 +48,7 @@ export function Flashcards({
   initialSection,
   readOnly = false,
   now,
+  onDueCountChange,
   ref,
 }: FlashcardsPageProps) {
   const t = useT()
@@ -54,6 +57,26 @@ export function Flashcards({
   )
 
   const state = useFlashcards({ scope, activity, initialDeckId, readOnly, now })
+
+  useEffect(() => {
+    if (onDueCountChange === undefined || !state.ready) return
+    const nowMs = now === undefined ? Date.now() : Date.parse(now())
+    const storedById = new Map(
+      state.downloadedDecks.map((item) => [item.authoritative.deck.id, item]),
+    )
+    let total = 0
+    for (const stored of state.downloadedDecks) {
+      for (const card of stored.projected.cards) {
+        if (Date.parse(card.due_at) <= nowMs) total += 1
+      }
+    }
+    for (const deck of state.decks) {
+      if (!storedById.has(deck.id)) {
+        total += deck.due_count
+      }
+    }
+    onDueCountChange(total)
+  }, [now, onDueCountChange, state.decks, state.downloadedDecks, state.ready])
 
   useImperativeHandle(
     ref,
@@ -81,18 +104,12 @@ export function Flashcards({
 
   return (
     <section data-testid="flashcards" className="flex min-w-0 flex-col gap-6">
-      <header>
-        <Panel elevation="surface">
-          <h1
-            id={FLASHCARDS_HEADING_ID}
-            tabIndex={-1}
-            className="rounded-ui text-2xl text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:text-3xl"
-          >
-            {t('flashcards.page.title')}
-          </h1>
-          <p className="mt-2 text-sm text-text-muted">{t('flashcards.page.subtitle')}</p>
-        </Panel>
-      </header>
+      <AreaHero
+        scene="flashcards"
+        headingId={FLASHCARDS_HEADING_ID}
+        title={t('flashcards.page.title')}
+        note={t('flashcards.page.subtitle')}
+      />
 
       {state.frozen && (
         <p
@@ -116,7 +133,10 @@ export function Flashcards({
         onDiscardConflict={(opId) => void state.discardConflict(opId)}
       />
 
-      <nav aria-label={t('flashcards.page.tabs.label')} className="flex flex-wrap gap-2">
+      <nav
+        aria-label={t('flashcards.page.tabs.label')}
+        className="flex flex-wrap gap-2 rounded-ui border border-border-subtle bg-bg-surface p-2"
+      >
         {(
           [
             ['library', 'flashcards.page.tabs.library'],

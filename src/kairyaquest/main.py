@@ -8,6 +8,7 @@ aceita dar para um bloqueio previsto (README s8: "explique bloqueios").
 
 import json
 import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from enum import StrEnum
@@ -59,6 +60,7 @@ from kairyaquest.core.errors import (
 )
 from kairyaquest.core.json_mutacao import exigir_json_na_mutacao
 from kairyaquest.core.log import configurar_logging
+from kairyaquest.core.request_context import bind_request_context, sanitize_request_id
 from kairyaquest.modules.ai_usage import errors as ai_errors
 from kairyaquest.modules.evaluation.errors import AvaliacaoFalhouError
 from kairyaquest.modules.evaluation.router import router as evaluation_router
@@ -122,8 +124,9 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
     app_logger = logging.getLogger("kairyaquest")
     handlers_de_antes = raiz.handlers[:]
     nivel_de_antes = app_logger.level
-    nivel = ConfiguracaoDeLog().log_level
-    configurar_logging(nivel)
+    config_log = ConfiguracaoDeLog()
+    nivel = config_log.log_level
+    configurar_logging(nivel, formato=config_log.log_format)
     _log.info("log configurado no nivel %s", nivel)
     email_worker = None
     try:
@@ -149,22 +152,56 @@ class _ApiSemCachePrivado(FastAPI):
 
     Middleware interno ficaria dentro do ServerErrorMiddleware e perderia
     seus erros 500. O wrapper ASGI mantém a própria aplicação FastAPI e seus
-    atributos, e só altera o cabeçalho no momento em que ele vai para a rede.
+    atributos, e altera cabeçalhos e contexto no transporte sem bufferizar.
     """
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not (
-            scope["path"] == "/api" or scope["path"].startswith("/api/")
-        ):
+        if scope["type"] != "http":
             await super().__call__(scope, receive, send)
             return
 
-        async def enviar_sem_cache(message: Message) -> None:
+        incoming_request_id: str | None = None
+        for name, raw_value in scope.get("headers", ()):
+            if name.lower() == b"x-request-id":
+                incoming_request_id = raw_value.decode("latin-1")
+                break
+        request_id = sanitize_request_id(incoming_request_id)
+        is_api = scope["path"] == "/api" or scope["path"].startswith("/api/")
+        response_status: int | None = None
+        started_at = time.monotonic()
+
+        async def enviar_com_observabilidade(message: Message) -> None:
+            nonlocal response_status
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message)["Cache-Control"] = "private, no-store"
+                response_status = int(message["status"])
+                headers = MutableHeaders(scope=message)
+                headers["X-Request-ID"] = request_id
+                if is_api:
+                    headers["Cache-Control"] = "private, no-store"
             await send(message)
 
-        await super().__call__(scope, receive, enviar_sem_cache)
+        with bind_request_context(request_id=request_id, entry_point="http"):
+            try:
+                await super().__call__(scope, receive, enviar_com_observabilidade)
+            finally:
+                duration_ms = round((time.monotonic() - started_at) * 1000, 2)
+                route_obj = scope.get("route")
+                route_path = getattr(route_obj, "path", None)
+                path_value = (
+                    route_path if isinstance(route_path, str) else scope["path"]
+                )
+                _log.info(
+                    "http_request_completed",
+                    extra={
+                        "event": "http_request_completed",
+                        "method": scope.get("method", ""),
+                        "path": path_value,
+                        "status": (
+                            response_status if response_status is not None else 500
+                        ),
+                        "duration_ms": duration_ms,
+                    },
+                )
 
 
 app = _ApiSemCachePrivado(
