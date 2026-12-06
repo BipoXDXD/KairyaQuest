@@ -365,8 +365,15 @@ test('cache HTTP private no-store A/B, zero /api/* no Cache Storage e spoof de X
   }
 
   // Spoof de X-Forwarded-For / Forwarded / X-Real-IP contra API real com --no-proxy-headers.
+  // Congela o relogio da API para os 32 requests nao cruzarem uma virada de minuto UTC (:00.000).
   await resetE2ERateLimits()
   try {
+    const freezeRes = await fetch(`${API_URL}/_e2e/clock`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ now: new Date().toISOString() }),
+    })
+    expect(freezeRes.status).toBe(200)
     const csrfRes = await fetch(`${API_URL}/api/auth/csrf`, {
       headers: { Origin: WEB_URL },
     })
@@ -416,6 +423,8 @@ test('cache HTTP private no-store A/B, zero /api/* no Cache Storage e spoof de X
     expect((await apiB.get('/api/me')).status()).toBe(200)
     await apiB.dispose()
   } finally {
+    const unfreezeRes = await fetch(`${API_URL}/_e2e/clock`, { method: 'DELETE' })
+    expect(unfreezeRes.status).toBe(204)
     await resetE2ERateLimits()
   }
 })
