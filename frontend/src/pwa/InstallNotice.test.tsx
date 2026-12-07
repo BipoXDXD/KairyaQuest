@@ -126,3 +126,19 @@ it('modo app já conhecido não repete oferta de instalação', () => {
   setup({ standalone: true })
   expect(screen.queryByRole('heading', { name: 'Adicionar à tela inicial' })).toBeNull()
 })
+
+it('no iOS Safari não-standalone abre ajuda automaticamente e permite dispensar o aviso', () => {
+  setup({
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  })
+  const help = screen.getByText('Como adicionar à tela inicial')
+  expect(help.closest('details')).toHaveAttribute('open')
+  expect(screen.getByTestId('pwa-install-ios-hint')).toHaveTextContent(
+    'Compartilhar → Adicionar à Tela de Início',
+  )
+  const dismiss = screen.getByTestId('pwa-install-dismiss')
+  expect(dismiss).toHaveClass('min-h-11')
+  fireEvent.click(dismiss)
+  expect(screen.queryByTestId('pwa-install-notice')).toBeNull()
+})

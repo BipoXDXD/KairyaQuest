@@ -291,7 +291,7 @@ test('corrida multiaba na mesma sessão/época com mesmo client_message_id e set
     const pendingAfterStaleSettle = await tab2.evaluate(
       async ({ accountId, opId }) => {
         const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const req = indexedDB.open('kairyaquest-local', 1)
+          const req = indexedDB.open('kairyaquest-local')
           req.onsuccess = () => resolve(req.result)
           req.onerror = () => reject(req.error)
         })

@@ -12,8 +12,8 @@ from kairyaquest.core.request_context import bind_request_context, sanitize_requ
 from kairyaquest.modules.users.email_delivery import (
     DispatchResult,
     EmailSender,
-    ResendEmailSender,
     SessionFactory,
+    create_email_sender,
     dispatch_email_intention,
     email_is_configured,
 )
@@ -109,6 +109,6 @@ def start_email_worker(
     def factory() -> Session:
         return Session(bind=get_engine(), expire_on_commit=False)
 
-    worker = EmailWorker(factory, ResendEmailSender(policy), config=policy)
+    worker = EmailWorker(factory, create_email_sender(policy), config=policy)
     worker.start()
     return worker

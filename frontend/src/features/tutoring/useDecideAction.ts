@@ -41,8 +41,14 @@ export function useDecideAction(
   action: ActionRead,
   keys: ActionKeys,
   on: { changed: (action: ActionRead) => void; missionCreated: () => void },
-): { state: DecisionState; confirm: () => void; reject: () => void } {
+): {
+  state: DecisionState
+  confirm: () => void
+  reject: () => void
+  confirmResult: ConfirmRead | null
+} {
   const [state, setState] = useState<DecisionState>({ status: 'idle' })
+  const [confirmResult, setConfirmResult] = useState<ConfirmRead | null>(null)
   const inFlight = useRef(false)
   const { changed, missionCreated } = on
 
@@ -59,6 +65,7 @@ export function useDecideAction(
     )
       .then((result) => {
         keys.release(action.id)
+        setConfirmResult(result)
         setState({ status: 'idle' })
         changed(result.action)
         missionCreated()
@@ -104,5 +111,5 @@ export function useDecideAction(
       })
   }, [action, changed])
 
-  return { state, confirm, reject }
+  return { state, confirm, reject, confirmResult }
 }

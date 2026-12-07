@@ -178,6 +178,8 @@ for (const noPlan of [false, true]) {
       await page.keyboard.press('Tab')
       await expect(page.getByTestId('create-mission-toggle')).toBeFocused()
       await page.keyboard.press('Tab')
+      await expect(page.getByTestId('pwa-install-dismiss')).toBeFocused()
+      await page.keyboard.press('Tab')
       await expect(page.getByText('Como adicionar à tela inicial')).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(page.getByTestId('tutor-panel-toggle')).toBeFocused()

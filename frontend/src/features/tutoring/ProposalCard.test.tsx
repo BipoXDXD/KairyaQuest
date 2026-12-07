@@ -385,7 +385,7 @@ describe('ProposalCard em ingles', () => {
   })
 
   it('E7 um kind desconhecido', () => {
-    const future = { ...proposta, kind: 'split_mission' } as unknown as ActionRead
+    const future = { ...proposta, kind: 'future_tool' } as unknown as ActionRead
     renderWithI18n(<Harness initial={future} />, { locale: 'en' })
 
     expect(screen.getByTestId('tutor-proposal-unknown')).toHaveTextContent(
@@ -422,6 +422,68 @@ describe('ProposalCard em ingles', () => {
     renderWithI18n(<Harness initial={planProposal} />)
 
     expect(screen.getByTestId('tutor-plan-proposal')).toHaveAttribute('data-action-id', '99')
+  })
+
+  it('E9 despacha split_mission, submit_activity e request_reward_evaluation', () => {
+    const split: ActionRead = {
+      id: 101,
+      kind: 'split_mission',
+      state: 'proposta',
+      payload: {
+        mission_id: 10,
+        mission_instructions: 'Ler capítulo 2',
+        parts: [
+          {
+            instructions: 'Parte 1',
+            estimated_minutes: 15,
+            difficulty: 2,
+            deadline: '2027-02-15T21:00:00-03:00',
+          },
+          {
+            instructions: 'Parte 2',
+            estimated_minutes: 20,
+            difficulty: 2,
+            deadline: '2027-02-16T21:00:00-03:00',
+          },
+        ],
+      },
+      mission_id: null,
+      error_code: null,
+    }
+    const submit: ActionRead = {
+      id: 102,
+      kind: 'submit_activity',
+      state: 'proposta',
+      payload: {
+        mission_id: 11,
+        mission_instructions: 'Fazer resumo',
+        evidence_text: 'Resumo completo em 3 tópicos.',
+      },
+      mission_id: null,
+      error_code: null,
+    }
+    const evaluate: ActionRead = {
+      id: 103,
+      kind: 'request_reward_evaluation',
+      state: 'proposta',
+      payload: {
+        mission_id: 12,
+        mission_instructions: 'Resolver lista',
+      },
+      mission_id: null,
+      error_code: null,
+    }
+
+    const first = renderWithI18n(<Harness initial={split} />)
+    expect(screen.getByTestId('tutor-split-proposal')).toHaveAttribute('data-action-id', '101')
+    first.unmount()
+
+    const second = renderWithI18n(<Harness initial={submit} />)
+    expect(screen.getByTestId('tutor-submit-proposal')).toHaveAttribute('data-action-id', '102')
+    second.unmount()
+
+    renderWithI18n(<Harness initial={evaluate} />)
+    expect(screen.getByTestId('tutor-evaluation-proposal')).toHaveAttribute('data-action-id', '103')
   })
 })
 

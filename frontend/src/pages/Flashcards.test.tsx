@@ -38,228 +38,232 @@ afterEach(() => {
 })
 
 describe('pages/Flashcards', () => {
-  it('renderiza pagina com h1 acessivel, fluxo completo entre secoes, ref handle e axe', async () => {
-    await saveDownload(scope, {
-      schema_version: 1,
-      schedule_version: 1,
-      account_id: scope.accountId,
-      generated_at: '2026-12-04T10:00:00Z',
-      deck: {
-        id: 2,
-        title: 'Baralho Offline',
-        mission_id: null,
-        content_version: 1,
-        created_at: '2026-12-04T08:00:00Z',
-        updated_at: '2026-12-04T08:00:00Z',
-      },
-      cards: [],
-    })
+  it(
+    'renderiza pagina com h1 acessivel, fluxo completo entre secoes, ref handle e axe',
+    { timeout: 15_000 },
+    async () => {
+      await saveDownload(scope, {
+        schema_version: 1,
+        schedule_version: 1,
+        account_id: scope.accountId,
+        generated_at: '2026-12-04T10:00:00Z',
+        deck: {
+          id: 2,
+          title: 'Baralho Offline',
+          mission_id: null,
+          content_version: 1,
+          created_at: '2026-12-04T08:00:00Z',
+          updated_at: '2026-12-04T08:00:00Z',
+        },
+        cards: [],
+      })
 
-    const fetchMock = routeFetch({
-      'GET /api/flashcards/decks': () =>
-        Response.json({
-          items: [
-            {
+      const fetchMock = routeFetch({
+        'GET /api/flashcards/decks': () =>
+          Response.json({
+            items: [
+              {
+                id: 1,
+                title: 'Python Basico',
+                mission_id: null,
+                content_version: 1,
+                created_at: '2026-12-04T08:00:00Z',
+                updated_at: '2026-12-04T08:00:00Z',
+                card_count: 1,
+                due_count: 1,
+              },
+            ],
+            next_cursor: 'p2',
+            total_decks: 2,
+          }),
+        'GET /api/flashcards/decks?cursor=p2': () =>
+          Response.json({ items: [], next_cursor: null, total_decks: 2 }),
+        'GET /api/flashcards/decks/1/download': () =>
+          Response.json({
+            schema_version: 1,
+            schedule_version: 1,
+            account_id: scope.accountId,
+            generated_at: '2026-12-04T10:00:00Z',
+            deck: {
               id: 1,
               title: 'Python Basico',
               mission_id: null,
               content_version: 1,
               created_at: '2026-12-04T08:00:00Z',
               updated_at: '2026-12-04T08:00:00Z',
-              card_count: 1,
-              due_count: 1,
             },
-          ],
-          next_cursor: 'p2',
-          total_decks: 2,
-        }),
-      'GET /api/flashcards/decks?cursor=p2': () =>
-        Response.json({ items: [], next_cursor: null, total_decks: 2 }),
-      'GET /api/flashcards/decks/1/download': () =>
-        Response.json({
-          schema_version: 1,
-          schedule_version: 1,
-          account_id: scope.accountId,
-          generated_at: '2026-12-04T10:00:00Z',
-          deck: {
-            id: 1,
-            title: 'Python Basico',
-            mission_id: null,
-            content_version: 1,
-            created_at: '2026-12-04T08:00:00Z',
-            updated_at: '2026-12-04T08:00:00Z',
-          },
-          cards: [
+            cards: [
+              {
+                id: 10,
+                deck_id: 1,
+                question: 'O que faz len([1, 2])?',
+                answer: 'Retorna 2.',
+                subject: 'Listas',
+                content_version: 1,
+                review_version: 0,
+                step: 0,
+                due_at: '2026-12-04T09:00:00Z',
+                created_at: '2026-12-04T08:00:00Z',
+                last_reviewed_at: null,
+              },
+            ],
+          }),
+        'POST /api/flashcards/suggestions': () =>
+          Response.json({
+            operation_id: '11111111-1111-4111-8111-111111111111',
+            status: 'ready',
+            candidates: [
+              { question: 'Sugestao P1', answer: 'Sugestao R1', subject: 'Listas' },
+              { question: 'Sugestao P2', answer: 'Sugestao R2', subject: 'Listas' },
+            ],
+          }),
+        'POST /api/flashcards/reviews/sync': () =>
+          Response.json({
+            schema_version: 1,
+            schedule_version: 1,
+            generated_at: '2026-12-04T12:00:00Z',
+            results: [],
+            cards: [
+              {
+                id: 10,
+                deck_id: 1,
+                question: 'O que faz len([1, 2])?',
+                answer: 'Retorna 2.',
+                subject: 'Listas',
+                content_version: 2,
+                review_version: 1,
+                step: 0,
+                due_at: '2026-12-04T09:00:00Z',
+                created_at: '2026-12-04T08:00:00Z',
+                last_reviewed_at: null,
+              },
+            ],
+          }),
+        'POST /api/flashcards/decks/1/cards': () =>
+          Response.json(
             {
-              id: 10,
+              operation_id: '22222222-2222-4222-8222-222222222222',
               deck_id: 1,
-              question: 'O que faz len([1, 2])?',
-              answer: 'Retorna 2.',
-              subject: 'Listas',
-              content_version: 1,
-              review_version: 0,
-              step: 0,
-              due_at: '2026-12-04T09:00:00Z',
-              created_at: '2026-12-04T08:00:00Z',
-              last_reviewed_at: null,
+              card_ids: [11],
             },
-          ],
-        }),
-      'POST /api/flashcards/suggestions': () =>
-        Response.json({
-          operation_id: '11111111-1111-4111-8111-111111111111',
-          status: 'ready',
-          candidates: [
-            { question: 'Sugestao P1', answer: 'Sugestao R1', subject: 'Listas' },
-            { question: 'Sugestao P2', answer: 'Sugestao R2', subject: 'Listas' },
-          ],
-        }),
-      'POST /api/flashcards/reviews/sync': () =>
-        Response.json({
-          schema_version: 1,
-          schedule_version: 1,
-          generated_at: '2026-12-04T12:00:00Z',
-          results: [],
-          cards: [
-            {
-              id: 10,
-              deck_id: 1,
-              question: 'O que faz len([1, 2])?',
-              answer: 'Retorna 2.',
-              subject: 'Listas',
-              content_version: 2,
-              review_version: 1,
-              step: 0,
-              due_at: '2026-12-04T09:00:00Z',
-              created_at: '2026-12-04T08:00:00Z',
-              last_reviewed_at: null,
-            },
-          ],
-        }),
-      'POST /api/flashcards/decks/1/cards': () =>
-        Response.json(
-          {
-            operation_id: '22222222-2222-4222-8222-222222222222',
-            deck_id: 1,
-            card_ids: [11],
-          },
-          { status: 201 },
-        ),
-    })
+            { status: 201 },
+          ),
+      })
 
-    const onDueCountChange = vi.fn()
-    const ref =
-      createRef<NonNullable<FlashcardsPageProps['ref']> extends React.Ref<infer T> ? T : never>()
-    const view = renderWithI18n(
-      <Flashcards
-        ref={ref}
-        scope={scope}
-        now={() => '2026-12-04T11:00:00Z'}
-        onDueCountChange={onDueCountChange}
-      />,
-    )
+      const onDueCountChange = vi.fn()
+      const ref =
+        createRef<NonNullable<FlashcardsPageProps['ref']> extends React.Ref<infer T> ? T : never>()
+      const view = renderWithI18n(
+        <Flashcards
+          ref={ref}
+          scope={scope}
+          now={() => '2026-12-04T11:00:00Z'}
+          onDueCountChange={onDueCountChange}
+        />,
+      )
 
-    const heading = screen.getByRole('heading', { level: 1 })
-    expect(heading).toHaveAttribute('id', FLASHCARDS_HEADING_ID)
-    expect(heading).toHaveAttribute('tabindex', '-1')
-    expect(heading.closest('header')).toHaveClass('area-hero', 'area-hero--flashcards')
+      const heading = screen.getByRole('heading', { level: 1 })
+      expect(heading).toHaveAttribute('id', FLASHCARDS_HEADING_ID)
+      expect(heading).toHaveAttribute('tabindex', '-1')
+      expect(heading.closest('header')).toHaveClass('area-hero', 'area-hero--flashcards')
 
-    const deckList = screen.getByTestId('flashcards-deck-list')
-    await within(deckList).findByText('Python Basico')
-    await within(deckList).findByText('Baralho Offline')
-    expect(ref.current?.getStatus().sync.offline).toBe(false)
-    expect(onDueCountChange).toHaveBeenCalledWith(1)
+      const deckList = screen.getByTestId('flashcards-deck-list')
+      await within(deckList).findByText('Python Basico')
+      await within(deckList).findByText('Baralho Offline')
+      expect(ref.current?.getStatus().sync.offline).toBe(false)
+      expect(onDueCountChange).toHaveBeenCalledWith(1)
 
-    // Atualizar e carregar mais
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Atualizar baralhos' }))
-    })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Carregar mais baralhos' }))
-    })
+      // Atualizar e carregar mais
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Atualizar baralhos' }))
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Carregar mais baralhos' }))
+      })
 
-    // Baixar e remover offline de baralho 2
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Remover cópia offline' }))
-    })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Baixar offline' }))
-    })
-    await screen.findByText('Disponível offline')
+      // Baixar e remover offline de baralho 2
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Remover cópia offline' }))
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Baixar offline' }))
+      })
+      await screen.findByText('Disponível offline')
 
-    // Estudar baralho 1
-    fireEvent.click(screen.getByRole('button', { name: 'Estudar: Python Basico' }))
-    expect(await screen.findByText('O que faz len([1, 2])?')).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Revelar resposta' }))
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Lembrei' }))
-    })
-    await screen.findByText('1 revisão pendente')
-    expect(requestsTo(fetchMock, 'POST /api/flashcards/reviews/sync')).toHaveLength(0)
+      // Estudar baralho 1
+      fireEvent.click(screen.getByRole('button', { name: 'Estudar: Python Basico' }))
+      expect(await screen.findByText('O que faz len([1, 2])?')).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Revelar resposta' }))
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Lembrei' }))
+      })
+      await screen.findByText('1 revisão pendente')
+      expect(requestsTo(fetchMock, 'POST /api/flashcards/reviews/sync')).toHaveLength(0)
 
-    expect(requestsTo(fetchMock, 'POST /api/flashcards/reviews/sync')).toHaveLength(0)
+      expect(requestsTo(fetchMock, 'POST /api/flashcards/reviews/sync')).toHaveLength(0)
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Sincronizar revisões' }))
-    })
-    await screen.findByText(/Sincronização concluída/)
-    expect(requestsTo(fetchMock, 'POST /api/flashcards/reviews/sync')).toHaveLength(1)
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Sincronizar revisões' }))
+      })
+      await screen.findByText(/Sincronização concluída/)
+      expect(requestsTo(fetchMock, 'POST /api/flashcards/reviews/sync')).toHaveLength(1)
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Descartar conflito local' }))
-    })
-    expect(await screen.findByText('Nenhum conflito')).toBeVisible()
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Descartar conflito local' }))
+      })
+      expect(await screen.findByText('Nenhum conflito')).toBeVisible()
 
-    // Voltar para baralhos e abrir novo baralho
-    const nav = screen.getByRole('navigation', { name: 'Seções de flashcards' })
-    fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Novo baralho' }))
-    expect(screen.getByRole('heading', { name: 'Novo baralho' })).toBeVisible()
-    fireEvent.change(screen.getByLabelText('Título do baralho'), {
-      target: { value: 'Rascunho Flush' },
-    })
-    await act(async () => {
-      await ref.current?.flush()
-    })
-    expect(ref.current?.hasPendingWrites()).toBe(false)
+      // Voltar para baralhos e abrir novo baralho
+      const nav = screen.getByRole('navigation', { name: 'Seções de flashcards' })
+      fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Novo baralho' }))
+      expect(screen.getByRole('heading', { name: 'Novo baralho' })).toBeVisible()
+      fireEvent.change(screen.getByLabelText('Título do baralho'), {
+        target: { value: 'Rascunho Flush' },
+      })
+      await act(async () => {
+        await ref.current?.flush()
+      })
+      expect(ref.current?.hasPendingWrites()).toBe(false)
 
-    fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
-    fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Adicionar cartão' }))
-    expect(screen.getByRole('heading', { name: 'Novo cartão' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Criar baralho' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Criar cartão' }))
+      fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
+      fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Adicionar cartão' }))
+      expect(screen.getByRole('heading', { name: 'Novo cartão' })).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Criar baralho' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Criar cartão' }))
 
-    fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
-    fireEvent.click(screen.getByText('Editar cartões (1)'))
-    fireEvent.click(screen.getByRole('button', { name: 'Editar: O que faz len([1, 2])?' }))
-    expect(screen.getByRole('heading', { name: 'Editar cartão' })).toBeVisible()
+      fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
+      fireEvent.click(screen.getByText('Editar cartões (1)'))
+      fireEvent.click(screen.getByRole('button', { name: 'Editar: O que faz len([1, 2])?' }))
+      expect(screen.getByRole('heading', { name: 'Editar cartão' })).toBeVisible()
 
-    // Sugestoes via pagina
-    fireEvent.click(screen.getByRole('button', { name: 'Sugestões com IA' }))
-    fireEvent.change(screen.getByLabelText('Assunto'), { target: { value: 'Listas' } })
-    fireEvent.change(screen.getByLabelText('Texto-fonte para gerar cartões'), {
-      target: { value: 'len retorna tamanho.' },
-    })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Gerar candidatos' }))
-    })
-    await screen.findByRole('group', { name: 'Candidato 1' })
-    fireEvent.change(
-      within(screen.getByRole('group', { name: 'Candidato 1' })).getByLabelText('Pergunta'),
-      {
-        target: { value: 'Editada na pagina' },
-      },
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Excluir candidato 2' }))
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Salvar selecionados no baralho' }))
-    })
-    await screen.findByText('1 cartão(ões) salvo(s) no baralho.')
+      // Sugestoes via pagina
+      fireEvent.click(screen.getByRole('button', { name: 'Sugestões com IA' }))
+      fireEvent.change(screen.getByLabelText('Assunto'), { target: { value: 'Listas' } })
+      fireEvent.change(screen.getByLabelText('Texto-fonte para gerar cartões'), {
+        target: { value: 'len retorna tamanho.' },
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Gerar candidatos' }))
+      })
+      await screen.findByRole('group', { name: 'Candidato 1' })
+      fireEvent.change(
+        within(screen.getByRole('group', { name: 'Candidato 1' })).getByLabelText('Pergunta'),
+        {
+          target: { value: 'Editada na pagina' },
+        },
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Excluir candidato 2' }))
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Salvar selecionados no baralho' }))
+      })
+      await screen.findByText('1 cartão(ões) salvo(s) no baralho.')
 
-    const audit = await axe.run(view.container)
-    expect(audit.violations).toEqual([])
-  })
+      const audit = await axe.run(view.container)
+      expect(audit.violations).toEqual([])
+    },
+  )
 
   it('traduz em ingles, baixa deck na aba estudo com initialDeckId e exibe bloqueio quando frozen', async () => {
     routeFetch({

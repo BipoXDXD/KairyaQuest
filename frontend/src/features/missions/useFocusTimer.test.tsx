@@ -340,4 +340,33 @@ describe('useFocusTimer', () => {
       await Promise.resolve()
     })
   })
+
+  it('ativa wakeLock apenas quando focus.state === running e libera ao pausar', async () => {
+    const release = vi.fn().mockResolvedValue(undefined)
+    const request = vi.fn().mockResolvedValue({ release })
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request },
+    })
+
+    const { rerender, unmount } = renderHook(
+      ({ focus }) => useFocusTimer({ missionId: 42, focus }),
+      { initialProps: { focus: baseMission.focus } },
+    )
+    expect(request).toHaveBeenCalledWith('screen')
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    rerender({
+      focus: { state: 'paused', accumulated_seconds: 185, active_started_at: null },
+    })
+    expect(release).toHaveBeenCalledTimes(1)
+
+    unmount()
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: undefined,
+    })
+  })
 })

@@ -5,6 +5,7 @@ import { ActivityProvider } from '../../shared/activity/useActivity'
 import { renderWithI18n } from '../../test/i18n'
 import { applyShortcut } from './shortcuts'
 import { TutorConversation } from './TutorConversation'
+import type { ActionRead } from './types'
 import { describeQuestionLength } from './questionLimit'
 import type { UseTutorConversationResult } from './useTutorConversation'
 
@@ -303,5 +304,136 @@ describe('TutorConversation: 5 atalhos rapidos', () => {
     fireEvent.click(screen.getByTestId('tutor-retry'))
     expect(submit).not.toHaveBeenCalled()
     expect(retry).not.toHaveBeenCalled()
+  })
+
+  it('atalho Divida esta missao preenche o pedido claramente no campo em pt-BR e en', () => {
+    const setDraftPt = vi.fn()
+    const ptView = renderWithI18n(
+      <TutorConversation
+        conversation={makeConversation({ draft: '', setDraft: setDraftPt })}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Divida esta missão' }))
+    expect(setDraftPt).toHaveBeenCalledWith('Divida esta missão')
+    expect(screen.getByTestId('tutor-input')).toHaveFocus()
+    ptView.unmount()
+
+    const setDraftEn = vi.fn()
+    renderWithI18n(
+      <TutorConversation
+        conversation={makeConversation({ draft: '', setDraft: setDraftEn })}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+      />,
+      { locale: 'en' },
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Split this mission' }))
+    expect(setDraftEn).toHaveBeenCalledWith('Split this mission')
+    expect(screen.getByTestId('tutor-input')).toHaveFocus()
+  })
+
+  it.each<[ActionRead['kind'], ActionRead, string]>([
+    [
+      'split_mission',
+      {
+        id: 71,
+        kind: 'split_mission',
+        state: 'proposta',
+        payload: {
+          mission_id: 1,
+          parts: [
+            {
+              instructions: 'Parte 1',
+              estimated_minutes: 15,
+              difficulty: 2,
+              deadline: '2027-02-15T21:00:00-03:00',
+            },
+            {
+              instructions: 'Parte 2',
+              estimated_minutes: 15,
+              difficulty: 2,
+              deadline: '2027-02-16T21:00:00-03:00',
+            },
+          ],
+        },
+        mission_id: null,
+        error_code: null,
+      },
+      'Deixei uma proposta para dividir esta missão em partes menores.',
+    ],
+    [
+      'submit_activity',
+      {
+        id: 72,
+        kind: 'submit_activity',
+        state: 'proposta',
+        payload: {
+          mission_id: 2,
+          evidence_text: 'Resumo entregue.',
+        },
+        mission_id: null,
+        error_code: null,
+      },
+      'Deixei uma proposta de envio de atividade para você revisar.',
+    ],
+    [
+      'request_reward_evaluation',
+      {
+        id: 73,
+        kind: 'request_reward_evaluation',
+        state: 'proposta',
+        payload: { mission_id: 3 },
+        mission_id: null,
+        error_code: null,
+      },
+      'Deixei uma proposta para avaliar sua evidência e liberar o bônus.',
+    ],
+  ])('proposalLine exibe frase padrao para %s sem texto', (_kind, action, expectedLine) => {
+    renderWithI18n(
+      <TutorConversation
+        conversation={makeConversation({
+          messages: [
+            {
+              id: 10,
+              role: 'tutor',
+              content: '   ',
+              status: 'completa',
+              client_message_id: null,
+              reply_to_id: 9,
+              error_code: null,
+              fallback_model: null,
+              created_at: '2027-02-10T12:00:00Z',
+              actions: [action],
+            },
+          ],
+        })}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={(a) => <div data-testid={`rendered-${a.kind}`} />}
+      />,
+    )
+
+    expect(screen.getByTestId('tutor-message-content')).toHaveTextContent(expectedLine)
+    expect(screen.getByTestId(`rendered-${action.kind}`)).toBeInTheDocument()
+  })
+
+  it('marca o campo como somente leitura quando canEdit e false', () => {
+    renderWithI18n(
+      <TutorConversation
+        conversation={{ ...makeConversation(), canEdit: false }}
+        status={{ status: 'available' }}
+        onReloadStatus={vi.fn()}
+        renderAction={() => <></>}
+      />,
+    )
+
+    const input = screen.getByTestId('tutor-input')
+    expect(input).toHaveAttribute('readonly')
+    expect(input).toHaveAttribute('aria-readonly', 'true')
+    expect(screen.getByTestId('tutor-send')).toBeDisabled()
   })
 })

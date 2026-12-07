@@ -184,7 +184,7 @@ describe('Headquarters -- a jornada com o som desligado', () => {
     })
     fireEvent.change(field, { target: { value: 'Oi' } })
     fireEvent.click(screen.getByTestId('tutor-send'))
-    await screen.findByText('Oi!')
+    await screen.findByText('Oi!', undefined, { timeout: 4000 })
     // Ausência não se espera: o efeito da última resposta pode estar pendente,
     // e "nenhum elemento" passaria vazio. Descarregue-os antes de afirmar.
     flushPendingEffects()

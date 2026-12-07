@@ -2,9 +2,12 @@
   "id": "/",
   "name": "KairyaQuest",
   "short_name": "KairyaQuest",
+  "description": "Sua jornada de estudos com missões, trilhas, matérias e flashcards offline.",
+  "categories": ["education", "productivity"],
   "start_url": "/headquarters",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "lang": "pt-BR",
   "background_color": "#0d1520",
   "theme_color": "#0d1520",
@@ -26,6 +29,56 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Missão de hoje",
+      "short_name": "Hoje",
+      "url": "/headquarters",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Revisar flashcards",
+      "short_name": "Flashcards",
+      "url": "/flashcards",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Matérias",
+      "short_name": "Matérias",
+      "url": "/subjects",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Diário",
+      "short_name": "Diário",
+      "url": "/journal",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

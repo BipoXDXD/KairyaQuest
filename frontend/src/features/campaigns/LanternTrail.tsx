@@ -1,15 +1,32 @@
-import { useEffect, useImperativeHandle, useRef, type ReactElement, type Ref } from 'react'
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactElement,
+  type Ref,
+} from 'react'
 import { useAudio } from '../../shared/audio/useAudio'
 import { LoadFailureMessage } from '../../shared/i18n/LoadFailureMessage'
+import type { LoadFailure } from '../../shared/i18n/failureText'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { plural } from '../../shared/i18n/plural'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT } from '../../shared/i18n/useT'
 import { civilWeekday, formatCivilDate } from '../../shared/lib/civilDate'
+import {
+  formatSnapshotTime,
+  isFiniteNumber,
+  isRecordValue,
+  isValidCivilDate,
+  loadSnapshot,
+  saveSnapshot,
+  type StoredSnapshot,
+} from '../../shared/storage/snapshotCache'
 import type { SessionScope } from '../../shared/types/account'
 import type { ActivityPort } from '../../shared/types/activity'
 import { DAYS_PER_MILESTONE, type Availability } from '../../shared/types/mission'
-import { Badge, Button, Panel, Skeleton } from '../../shared/ui'
+import { Badge, Button, Panel, Skeleton, StatusLine } from '../../shared/ui'
 import { LanternGlyph } from './LanternGlyph'
 import { useLanternReveal } from './lanternReveal'
 import {
@@ -19,7 +36,7 @@ import {
   type LanternState,
   type SpecialLantern,
 } from './lanterns'
-import type { Plan } from './types'
+import type { CurrentPlan, Plan } from './types'
 import { useCurrentPlan, type CurrentPlanState } from './useCurrentPlan'
 import { WeekPlanEntry } from './WeekPlanEntry'
 
@@ -374,6 +391,50 @@ function TrailContent({
  * quando a aba volta a ficar visivel; se falhar, o aviso `trail-stale` diz que
  * a trilha pode estar desatualizada.
  */
+function isTransportLoadFailure(failure: LoadFailure): boolean {
+  if (!navigator.onLine) return true
+  if (failure.kind !== 'api') return false
+  return (
+    failure.text.message === 'shared.apiError.network.message' ||
+    failure.text.message === 'shared.apiError.timeout.message' ||
+    failure.text.message === 'shared.apiError.interrupted.message'
+  )
+}
+
+function isPlanDaySnapshot(value: unknown): boolean {
+  return (
+    isRecordValue(value) &&
+    isValidCivilDate(value.day) &&
+    typeof value.availability === 'string' &&
+    (value.mission === null || isRecordValue(value.mission))
+  )
+}
+
+function validateCampaignsSnapshot(value: unknown): CurrentPlan | null {
+  if (!isRecordValue(value)) return null
+  if (!isFiniteNumber(value.streak) || !isFiniteNumber(value.days_to_milestone)) {
+    return null
+  }
+  if (value.plan !== null) {
+    if (!isRecordValue(value.plan)) return null
+    if (
+      !isValidCivilDate(value.plan.week_start) ||
+      !Array.isArray(value.plan.days) ||
+      !value.plan.days.every(isPlanDaySnapshot) ||
+      !isRecordValue(value.plan.special) ||
+      typeof value.plan.special.availability !== 'string' ||
+      !isFiniteNumber(value.plan.special.progress)
+    ) {
+      return null
+    }
+  }
+  return {
+    plan: value.plan as Plan | null,
+    streak: value.streak,
+    days_to_milestone: value.days_to_milestone,
+  }
+}
+
 export function LanternTrail({
   ref,
   onOpenHeadquarters,
@@ -388,7 +449,35 @@ export function LanternTrail({
   initialResourceKey?: string
 } = {}) {
   const t = useT()
+  const { locale } = useLocale()
   const { state, reload, refresh } = useCurrentPlan()
+  const [offlineSnapshot, setOfflineSnapshot] = useState<{
+    failure: unknown
+    snapshot: StoredSnapshot<CurrentPlan>
+  } | null>(null)
+
+  useEffect(() => {
+    if (scope === undefined) return
+    let active = true
+    if ((state.status === 'loaded' && !state.refreshFailed) || state.status === 'no-plan') {
+      void saveSnapshot(scope, 'campaigns', {
+        plan: state.status === 'loaded' ? state.plan : null,
+        streak: state.streak,
+        days_to_milestone: state.days_to_milestone,
+      })
+    } else if (state.status === 'error' && isTransportLoadFailure(state.failure)) {
+      const targetFailure = state.failure
+      void loadSnapshot(scope, 'campaigns', validateCampaignsSnapshot).then((cached) => {
+        if (active && cached !== null) {
+          setOfflineSnapshot({ failure: targetFailure, snapshot: cached })
+        }
+      })
+    }
+    return () => {
+      active = false
+    }
+  }, [scope, state])
+
   useImperativeHandle(ref, () => ({ refresh }), [refresh])
   const heading = useRef<HTMLHeadingElement>(null)
   // O plano criado troca o "sem plano" pela trilha: o foco, que estava no
@@ -397,6 +486,10 @@ export function LanternTrail({
     refresh()
     heading.current?.focus()
   }
+  const activeOfflineSnapshot =
+    state.status === 'error' && offlineSnapshot?.failure === state.failure
+      ? offlineSnapshot.snapshot
+      : null
   return (
     <Panel as="section" aria-labelledby="lantern-trail-heading" data-testid="campaign-trail">
       <h2
@@ -407,16 +500,46 @@ export function LanternTrail({
       >
         {t('campaigns.lantern.title')}
       </h2>
-      <TrailContent
-        state={state}
-        reload={reload}
-        onPlanCreated={handlePlanCreated}
-        onPlanExists={refresh}
-        onOpenHeadquarters={onOpenHeadquarters}
-        scope={scope}
-        activity={activity}
-        initialResourceKey={initialResourceKey}
-      />
+      {activeOfflineSnapshot !== null ? (
+        <div className="flex flex-col gap-4" data-testid="campaigns-offline-snapshot">
+          <StatusLine tone="neutral" data-testid="offline-snapshot-badge">
+            {t('shell.offlineSnapshot.badge', {
+              time: formatSnapshotTime(activeOfflineSnapshot.syncedAt, locale),
+            })}
+          </StatusLine>
+          {activeOfflineSnapshot.payload.plan !== null ? (
+            <TrailLoaded
+              plan={activeOfflineSnapshot.payload.plan}
+              streak={activeOfflineSnapshot.payload.streak}
+              daysToMilestone={activeOfflineSnapshot.payload.days_to_milestone}
+              refreshFailed={false}
+              reload={reload}
+              onOpenHeadquarters={onOpenHeadquarters}
+            />
+          ) : (
+            <div className="flex flex-col gap-4">
+              <StreakSummary
+                streak={activeOfflineSnapshot.payload.streak}
+                daysToMilestone={activeOfflineSnapshot.payload.days_to_milestone}
+              />
+              <p data-testid="trail-no-plan" className="text-base text-text-muted">
+                {t('campaigns.trail.noPlan')}
+              </p>
+            </div>
+          )}
+        </div>
+      ) : (
+        <TrailContent
+          state={state}
+          reload={reload}
+          onPlanCreated={handlePlanCreated}
+          onPlanExists={refresh}
+          onOpenHeadquarters={onOpenHeadquarters}
+          scope={scope}
+          activity={activity}
+          initialResourceKey={initialResourceKey}
+        />
+      )}
     </Panel>
   )
 }

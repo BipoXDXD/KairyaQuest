@@ -20,13 +20,14 @@ import math
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from typing import NoReturn
 from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.exc import TimeoutError as PoolEsgotadoError
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from kairyaquest.core.clock import Clock
 from kairyaquest.core.database import (
@@ -35,9 +36,11 @@ from kairyaquest.core.database import (
 )
 from kairyaquest.core.errors import (
     AcaoNaoEncontradaError,
+    AvaliacaoEmAndamentoError,
     EstimativaForaDoLimite,
     LimiteDiarioDaTutoriaError,
     MensagemEmAndamentoError,
+    MissaoExpiradaError,
     MissaoNaoEncontradaError,
     NaoPertenceAoUsuarioError,
     OperacaoReutilizadaError,
@@ -47,6 +50,7 @@ from kairyaquest.core.errors import (
     PrazoExpiradoError,
     PrazoForaDoLimite,
     PrazoInalteradoError,
+    ProvedorNaoConfiguradoError,
     SemanaDistanteError,
     SemanaEncerradaError,
 )
@@ -59,6 +63,7 @@ from kairyaquest.modules.ai_usage.service import (
 )
 from kairyaquest.modules.missions.cycle_domain import (
     DIAS_DA_SEMANA,
+    NAO_CONCLUIVEIS,
     dia_de,
     fim_do_dia,
     inicio_do_dia,
@@ -66,17 +71,22 @@ from kairyaquest.modules.missions.cycle_domain import (
 )
 from kairyaquest.modules.missions.cycle_schemas import PlanCreate
 from kairyaquest.modules.missions.cycle_service import (
+    MissaoLida,
     NovaDiaria,
     NovaEspecial,
     PlanoLido,
     criar_plano,
     dia_da_diaria,
+    leitura_da_avulsa,
     ler_ciclo,
+    ler_missao,
     ler_plano_por_id,
     ler_planos_para_contexto,
     replanejar_plano,
 )
 from kairyaquest.modules.missions.domain import (
+    EstadoDaAvaliacao,
+    FalhaDaAvaliacao,
     MissionState,
     MissionType,
     OrigemDoReagendamento,
@@ -84,27 +94,53 @@ from kairyaquest.modules.missions.domain import (
 )
 from kairyaquest.modules.missions.models import (
     Mission,
+    MissionEvaluation,
     MissionReschedule,
     WeeklyPlan,
 )
 from kairyaquest.modules.missions.schemas import MissionCreate
 from kairyaquest.modules.missions.service import (
+    ParteDaDivisao,
+    buscar_para_escrever,
     criar_missao,
+    dividir_missao,
     listar_missoes,
     missao_reagendavel,
     reagendar_missao,
+    registrar_evidencia,
     validar_limites_da_avulsa,
 )
-from kairyaquest.modules.progression.service import ler_progresso
-from kairyaquest.modules.tutoring.context import montar_turno, tardias_do_ciclo
+from kairyaquest.modules.progression.service import (
+    Recompensa,
+    ler_progresso,
+    recompensa_do_bonus,
+)
+from kairyaquest.modules.subjects.domain import (
+    MasteryState,
+    MateriaNoGrafo,
+    calcular_bloqueios,
+    ordenar_topologicamente,
+)
+from kairyaquest.modules.subjects.models import Subject, SubjectPrerequisite
+from kairyaquest.modules.tutoring.context import (
+    MAX_MATERIAS_NO_CONTEXTO,
+    MateriaContexto,
+    montar_turno,
+    tardias_do_ciclo,
+)
 from kairyaquest.modules.tutoring.domain import (
+    AVALIACAO_JA_CONCLUIDA,
+    DIVISAO_INVALIDA,
+    ENVIO_INVALIDO,
     ESTIMATIVA_FORA_DO_LIMITE,
+    MISSAO_EXPIRADA,
     PLANO_NAO_REPLANEJAVEL,
     PRAZO_EXPIRADO,
     PRAZO_FORA_DO_LIMITE,
     PROPOSTA_INVALIDA,
     REAGENDAMENTO_INVALIDO,
     RESPOSTA_LONGA,
+    SEM_EVIDENCIA,
     SEMANA_DISTANTE,
     SEMANA_ENCERRADA,
     CodigoDoStream,
@@ -128,9 +164,14 @@ from kairyaquest.modules.tutoring.provider import (
 )
 from kairyaquest.modules.tutoring.schemas import (
     CAMPOS_DO_RETRATO,
+    CAMPOS_DO_RETRATO_DA_MISSAO,
     CAMPOS_DO_RETRATO_DO_PLANO,
+    CAMPOS_INTERNOS_DA_DIVISAO,
+    RequestEvaluationProposal,
     RescheduleProposal,
     RetratoDoReagendamento,
+    SplitMissionProposal,
+    SubmitActivityProposal,
 )
 from kairyaquest.modules.users.models import User
 from kairyaquest.modules.users.preferences_service import ler_preferencias
@@ -231,7 +272,14 @@ class RespostaFalhou:
 EventoDoTurno = PerguntaGravada | Trecho | RespostaConcluida | RespostaFalhou
 
 # A entrada validada de uma proposta: o tipo diz qual ferramenta foi (F18).
-DadosDaProposta = MissionCreate | RescheduleProposal | PlanCreate
+DadosDaProposta = (
+    MissionCreate
+    | RescheduleProposal
+    | PlanCreate
+    | SplitMissionProposal
+    | SubmitActivityProposal
+    | RequestEvaluationProposal
+)
 
 # O esquema de cada ferramenta de proposta, pelo NOME que o modelo chamou
 # (F18). Nome fora daqui e `proposta_invalida`: com duas ferramentas, a
@@ -241,6 +289,9 @@ _ESQUEMA_DA_FERRAMENTA: dict[str, type[DadosDaProposta]] = {
     TipoDeAcao.CRIAR_MISSAO: MissionCreate,
     TipoDeAcao.REAGENDAR_MISSAO: RescheduleProposal,
     TipoDeAcao.PROPOR_PLANO: PlanCreate,
+    TipoDeAcao.DIVIDIR_MISSAO: SplitMissionProposal,
+    TipoDeAcao.ENVIAR_ATIVIDADE: SubmitActivityProposal,
+    TipoDeAcao.PEDIR_AVALIACAO: RequestEvaluationProposal,
 }
 
 
@@ -343,6 +394,7 @@ def preparar_turno(
         ciclo = ler_ciclo(session, user_id, clock=lambda: agora)
         planos = ler_planos_para_contexto(session, user_id, clock=lambda: agora)
         preferencias = ler_preferencias(session, user_id)
+        materias = ler_materias_para_contexto(session, user_id)
         turno = montar_turno(
             persona=persona_do_idioma(idioma),
             agora=agora,
@@ -360,6 +412,7 @@ def preparar_turno(
             ciclo=ciclo,
             planos=planos,
             preferencias=preferencias,
+            materias=materias,
         )
         reserva = reserve_ai_request(
             session,
@@ -383,6 +436,49 @@ def preparar_turno(
         turno=turno,
         user_id=user_id,
         reservation_id=reserva.id,
+    )
+
+
+def ler_materias_para_contexto(
+    session: Session, user_id: int
+) -> tuple[MateriaContexto, ...]:
+    """Carrega ate 20 materias ativas com bloqueios de pre-requisitos para o turno."""
+    materias = list(
+        session.scalars(
+            select(Subject)
+            .where(Subject.user_id == user_id, Subject.archived_at.is_(None))
+            .order_by(Subject.id)
+        ).all()
+    )
+    if not materias:
+        return ()
+    ids_ativos = {m.id for m in materias}
+    linhas = session.execute(
+        select(SubjectPrerequisite.subject_id, SubjectPrerequisite.prerequisite_id)
+        .where(SubjectPrerequisite.user_id == user_id)
+        .order_by(SubjectPrerequisite.subject_id, SubjectPrerequisite.prerequisite_id)
+    ).all()
+    arestas = [
+        (sid, pid) for sid, pid in linhas if sid in ids_ativos and pid in ids_ativos
+    ]
+    nos = [
+        MateriaNoGrafo(
+            id=m.id,
+            title=m.title,
+            mastery_state=MasteryState(m.mastery_state),
+        )
+        for m in materias
+    ]
+    bloqueios = calcular_bloqueios(nos, arestas)
+    ordenados = ordenar_topologicamente(nos, arestas)
+    return tuple(
+        MateriaContexto(
+            id=no.id,
+            title=no.title,
+            mastery_state=no.mastery_state.value,
+            blocked_by_titles=tuple(b.title for b in bloqueios[no.id]),
+        )
+        for no, _profundidade in ordenados[:MAX_MATERIAS_NO_CONTEXTO]
     )
 
 
@@ -753,9 +849,79 @@ class PropostaInvalida:
     acao: TutorAction
 
 
+@dataclass(frozen=True)
+class DivisaoExecutada:
+    acao: TutorAction
+    missao: Mission
+    missoes_criadas: tuple[Mission, ...]
+
+
+@dataclass(frozen=True)
+class DivisaoInvalida:
+    """A missao nao pode mais ser dividida (concluida ou do ciclo)."""
+
+    acao: TutorAction
+
+
+@dataclass(frozen=True)
+class EnvioInvalido:
+    """A missao ja possui evidencia registrada."""
+
+    acao: TutorAction
+
+
+@dataclass(frozen=True)
+class MissaoExpirada:
+    """A missao do ciclo ja passou do prazo de envio."""
+
+    acao: TutorAction
+
+
+@dataclass(frozen=True)
+class SemEvidencia:
+    """A missao nao possui evidencia para avaliacao."""
+
+    acao: TutorAction
+
+
+@dataclass(frozen=True)
+class AvaliacaoJaConcluida:
+    """A missao ja possui avaliacao concluida."""
+
+    acao: TutorAction
+
+
+@dataclass(frozen=True)
+class ParaAvaliarEntrega:
+    """Pre-validacao curta concluida; o router deve fechar a transacao e avaliar."""
+
+    acao_id: int
+    mission_id: int
+    operation_id: str
+    tutoria: Tutoria
+
+
+@dataclass(frozen=True)
+class AvaliacaoExecutada:
+    acao: TutorAction
+    missao: Mission
+    lida: MissaoLida
+    avaliacao: MissionEvaluation
+    recompensa: Recompensa | None
+
+
+@dataclass(frozen=True)
+class AvaliacaoFalhou:
+    acao: TutorAction
+    codigo: str
+
+
 ResultadoDaConfirmacao = (
     Executada
+    | DivisaoExecutada
     | PlanoExecutado
+    | AvaliacaoExecutada
+    | ParaAvaliarEntrega
     | PrazoExpirado
     | ReagendamentoInvalido
     | ForaDoLimite
@@ -763,6 +929,12 @@ ResultadoDaConfirmacao = (
     | SemanaEncerrada
     | SemanaDistante
     | PlanoNaoReplanejavel
+    | DivisaoInvalida
+    | EnvioInvalido
+    | MissaoExpirada
+    | SemEvidencia
+    | AvaliacaoJaConcluida
+    | AvaliacaoFalhou
 )
 
 # O `error_code` gravado na acao para cada recusa de limite da avulsa.
@@ -792,6 +964,8 @@ def confirmar_acao(
     operation_id: str,
     *,
     clock: Clock,
+    avaliador_disponivel: bool = True,
+    obter_tutoria: Callable[[], Tutoria | None] | None = None,
 ) -> ResultadoDaConfirmacao:
     """Confirma a proposta e a executa, na mesma transacao.
 
@@ -825,6 +999,20 @@ def confirmar_acao(
             return _confirmar_reagendamento(session, user_id, acao, operation_id, clock)
         if acao.kind is TipoDeAcao.PROPOR_PLANO:
             return _confirmar_plano(session, user_id, acao, operation_id, clock)
+        if acao.kind is TipoDeAcao.DIVIDIR_MISSAO:
+            return _confirmar_divisao(session, user_id, acao, operation_id, clock)
+        if acao.kind is TipoDeAcao.ENVIAR_ATIVIDADE:
+            return _confirmar_envio(session, user_id, acao, operation_id, clock)
+        if acao.kind is TipoDeAcao.PEDIR_AVALIACAO:
+            return _preparar_confirmacao_avaliacao(
+                session,
+                user_id,
+                acao,
+                operation_id,
+                clock,
+                avaliador_disponivel=avaliador_disponivel,
+                obter_tutoria=obter_tutoria,
+            )
         try:
             dados = MissionCreate.model_validate(acao.payload)
         except ValidationError:
@@ -858,13 +1046,21 @@ def confirmar_acao(
         acao.decided_at = agora
         session.flush()
     except IntegrityError as erro:
-        # A janela que a trava NAO fecha: duas acoes diferentes com a mesma
-        # chave nao disputam trava nenhuma. Quem recusa e a UNIQUE -- nos dois
-        # tipos de acao, inclusive no `flush` da falha gravada.
-        if UNICIDADE_DA_CONFIRMACAO not in str(erro.orig):
-            raise
-        raise OperacaoReutilizadaError(_reuso_da_confirmacao(operation_id)) from erro
+        _relancar_como_reuso_se_unico(erro, operation_id)
     return Executada(acao, missao)
+
+
+def _relancar_como_reuso_se_unico(erro: IntegrityError, operation_id: str) -> NoReturn:
+    if UNICIDADE_DA_CONFIRMACAO not in str(erro.orig):
+        raise erro
+    raise OperacaoReutilizadaError(_reuso_da_confirmacao(operation_id)) from erro
+
+
+def _flush_ou_reuso(session: Session, operation_id: str) -> None:
+    try:
+        session.flush()
+    except IntegrityError as erro:
+        _relancar_como_reuso_se_unico(erro, operation_id)
 
 
 def _entrada_sem_retrato(payload: object, campos_do_retrato: tuple[str, ...]) -> object:
@@ -1032,6 +1228,231 @@ def _confirmar_plano(
     acao.decided_at = clock()
     session.flush()
     return PlanoExecutado(acao, plano_lido)
+
+
+def _confirmar_divisao(
+    session: Session,
+    user_id: int,
+    acao: TutorAction,
+    operation_id: str,
+    clock: Clock,
+) -> ResultadoDaConfirmacao:
+    """Executa `split_mission` atualizando a missao original e criando Partes 2..N."""
+    entrada = _entrada_sem_retrato(acao.payload, CAMPOS_INTERNOS_DA_DIVISAO)
+    try:
+        dados = SplitMissionProposal.model_validate(entrada)
+    except ValidationError:
+        return _falhar_por_proposta_invalida(session, acao, operation_id, clock())
+
+    partes = [
+        ParteDaDivisao(
+            instructions=parte.instructions,
+            completion_criterion=parte.completion_criterion,
+            difficulty=parte.difficulty,
+            estimated_minutes=parte.estimated_minutes,
+            deadline=parte.deadline,
+        )
+        for parte in dados.parts
+    ]
+    try:
+        resultado = dividir_missao(
+            session, user_id, dados.mission_id, partes=partes, clock=clock
+        )
+    except PrazoExpiradoError:
+        _gravar_falha(acao, PRAZO_EXPIRADO, operation_id, clock())
+        session.flush()
+        return PrazoExpirado(acao)
+    except (EstimativaForaDoLimite, PrazoForaDoLimite) as recusa:
+        return _falhar_por_limite(session, acao, recusa, operation_id, clock())
+    except TransicaoIlegalError, PrazoDerivadoError:
+        _gravar_falha(acao, DIVISAO_INVALIDA, operation_id, clock())
+        session.flush()
+        return DivisaoInvalida(acao)
+
+    acao.state = EstadoDaAcao.EXECUTADA
+    acao.mission_id = resultado.missao_original.id
+    acao.operation_id = operation_id
+    acao.decided_at = clock()
+    acao.payload = {
+        **(acao.payload if isinstance(acao.payload, dict) else {}),
+        "created_mission_ids": [m.id for m in resultado.missoes_criadas],
+    }
+    session.flush()
+    return DivisaoExecutada(acao, resultado.missao_original, resultado.missoes_criadas)
+
+
+def _confirmar_envio(
+    session: Session,
+    user_id: int,
+    acao: TutorAction,
+    operation_id: str,
+    clock: Clock,
+) -> ResultadoDaConfirmacao:
+    """Executa `submit_activity` gravando evidencia (e concluindo se aberta)."""
+    entrada = _entrada_sem_retrato(acao.payload, CAMPOS_DO_RETRATO_DA_MISSAO)
+    try:
+        dados = SubmitActivityProposal.model_validate(entrada)
+    except ValidationError:
+        return _falhar_por_proposta_invalida(session, acao, operation_id, clock())
+
+    try:
+        missao = registrar_evidencia(
+            session,
+            user_id,
+            dados.mission_id,
+            operation_id,
+            texto=dados.evidence_text,
+            clock=clock,
+        )
+    except MissaoExpiradaError:
+        _gravar_falha(acao, MISSAO_EXPIRADA, operation_id, clock())
+        session.flush()
+        return MissaoExpirada(acao)
+    except TransicaoIlegalError:
+        _gravar_falha(acao, ENVIO_INVALIDO, operation_id, clock())
+        session.flush()
+        return EnvioInvalido(acao)
+
+    acao.state = EstadoDaAcao.EXECUTADA
+    acao.mission_id = missao.id
+    acao.operation_id = operation_id
+    acao.decided_at = clock()
+    session.flush()
+    return Executada(acao, missao)
+
+
+def _preparar_confirmacao_avaliacao(
+    session: Session,
+    user_id: int,
+    acao: TutorAction,
+    operation_id: str,
+    clock: Clock,
+    *,
+    avaliador_disponivel: bool,
+    obter_tutoria: Callable[[], Tutoria | None] | None,
+) -> ResultadoDaConfirmacao:
+    """Valida pre-condicoes da avaliacao em transacao curta antes de liberar o banco."""
+    entrada = _entrada_sem_retrato(acao.payload, CAMPOS_DO_RETRATO_DA_MISSAO)
+    try:
+        dados = RequestEvaluationProposal.model_validate(entrada)
+    except ValidationError:
+        return _falhar_por_proposta_invalida(session, acao, operation_id, clock())
+
+    agora = clock()
+    missao = buscar_para_escrever(session, user_id, dados.mission_id, travar=False)
+    ler_missao(session, missao, agora)
+    if missao.evidence is None:
+        _gravar_falha(acao, SEM_EVIDENCIA, operation_id, agora)
+        session.flush()
+        return SemEvidencia(acao)
+    avaliacao = missao.evaluation
+    if avaliacao is not None and avaliacao.state is EstadoDaAvaliacao.CONCLUIDA:
+        _gravar_falha(acao, AVALIACAO_JA_CONCLUIDA, operation_id, agora)
+        session.flush()
+        return AvaliacaoJaConcluida(acao)
+    tutoria = None if obter_tutoria is None else obter_tutoria()
+    limite_orfao = (
+        timedelta(seconds=54) + FOLGA_DO_ORFAO
+        if tutoria is None
+        else tutoria.limite + FOLGA_DO_ORFAO
+    )
+    if (
+        avaliacao is not None
+        and avaliacao.state is EstadoDaAvaliacao.AVALIANDO
+        and avaliacao.requested_at >= agora - limite_orfao
+    ):
+        raise AvaliacaoEmAndamentoError(
+            f"missao {dados.mission_id} ja esta sendo avaliada"
+        )
+    if not avaliador_disponivel or tutoria is None:
+        raise ProvedorNaoConfiguradoError("a Kairya esta sem provedor configurado")
+    return ParaAvaliarEntrega(
+        acao_id=acao.id,
+        mission_id=dados.mission_id,
+        operation_id=operation_id,
+        tutoria=tutoria,
+    )
+
+
+def finalizar_avaliacao_executada(
+    session: Session,
+    *,
+    user_id: int,
+    action_id: int,
+    mission_id: int,
+    operation_id: str,
+    clock: Clock,
+) -> ResultadoDaConfirmacao:
+    """Marca a acao como executada em transacao curta apos avaliacao concluida."""
+    acao = _buscar_acao(session, user_id, action_id)
+    agora = clock()
+    if acao.operation_id == operation_id:
+        return _resultado_anterior(session, acao, agora)
+    # Mitiga corrida TOCTOU entre o commit da avaliacao e esta transacao final:
+    # se outra requisicao marcou `falhou (avaliacao_ja_concluida)` nesse intervalo,
+    # esta requisicao concluiu a avaliacao e promove a acao para `executada`.
+    if not (
+        acao.state is EstadoDaAcao.FALHOU and acao.error_code == AVALIACAO_JA_CONCLUIDA
+    ):
+        validar_transicao_da_acao(acao.state, EstadoDaAcao.EXECUTADA)
+    acao.state = EstadoDaAcao.EXECUTADA
+    acao.mission_id = mission_id
+    acao.operation_id = operation_id
+    acao.error_code = None
+    acao.decided_at = agora
+    _flush_ou_reuso(session, operation_id)
+    missao = _carregar_missao_completa(session, mission_id)
+    assert missao.evaluation is not None
+    return AvaliacaoExecutada(
+        acao,
+        missao,
+        _leitura_da_missao(session, missao, agora),
+        missao.evaluation,
+        recompensa_do_bonus(session, missao),
+    )
+
+
+def _carregar_missao_completa(session: Session, mission_id: int) -> Mission:
+    missao = session.scalar(
+        select(Mission)
+        .options(
+            selectinload(Mission.evidence),
+            selectinload(Mission.evaluation),
+            selectinload(Mission.reschedules),
+            selectinload(Mission.focus_sessions),
+        )
+        .where(Mission.id == mission_id)
+    )
+    assert missao is not None
+    return missao
+
+
+def _leitura_da_missao(
+    session: Session, missao: Mission, agora: datetime
+) -> MissaoLida:
+    if missao.mission_type is MissionType.AVULSA:
+        return leitura_da_avulsa(missao)
+    return ler_missao(session, missao, agora)
+
+
+def finalizar_avaliacao_falhou(
+    session: Session,
+    *,
+    user_id: int,
+    action_id: int,
+    operation_id: str,
+    codigo: str,
+    clock: Clock,
+) -> ResultadoDaConfirmacao:
+    """Marca a acao como falhou em transacao curta quando o avaliador falha."""
+    acao = _buscar_acao(session, user_id, action_id)
+    agora = clock()
+    if acao.operation_id == operation_id:
+        return _resultado_anterior(session, acao, agora)
+    validar_transicao_da_acao(acao.state, EstadoDaAcao.FALHOU)
+    _gravar_falha(acao, codigo, operation_id, agora)
+    _flush_ou_reuso(session, operation_id)
+    return AvaliacaoFalhou(acao, codigo)
 
 
 def _exigir_elo_da_kairya(session: Session, user_id: int, operation_id: str) -> None:
@@ -1280,6 +1701,26 @@ def _completar(
         resposta.content = texto
         if isinstance(dados, RescheduleProposal):
             payload = _payload_do_reagendamento(session, resposta.user_id, dados)
+            kind_proposto: TipoDeAcao | None = TipoDeAcao.REAGENDAR_MISSAO
+        elif isinstance(dados, PlanCreate):
+            payload = _payload_do_plano(session, resposta.user_id, dados, agora)
+            kind_proposto = TipoDeAcao.PROPOR_PLANO
+        elif isinstance(dados, SplitMissionProposal):
+            payload = _payload_da_divisao(session, resposta.user_id, dados)
+            kind_proposto = TipoDeAcao.DIVIDIR_MISSAO
+        elif isinstance(dados, SubmitActivityProposal):
+            payload = _payload_do_envio(session, resposta.user_id, dados, agora)
+            kind_proposto = TipoDeAcao.ENVIAR_ATIVIDADE
+        elif isinstance(dados, RequestEvaluationProposal):
+            payload = _payload_da_avaliacao(session, resposta.user_id, dados, agora)
+            kind_proposto = TipoDeAcao.PEDIR_AVALIACAO
+        elif dados is not None:
+            payload = dados.model_dump(mode="json")
+            kind_proposto = TipoDeAcao.CRIAR_MISSAO
+        else:
+            payload = None
+            kind_proposto = None
+        if kind_proposto is not None:
             if payload is None:
                 return _recusar_pre_condicao(
                     session, resposta, reservation_id=reservation_id, agora=agora
@@ -1288,35 +1729,8 @@ def _completar(
                 TutorAction(
                     user_id=resposta.user_id,
                     message_id=resposta.id,
-                    kind=TipoDeAcao.REAGENDAR_MISSAO,
+                    kind=kind_proposto,
                     payload=payload,
-                    state=EstadoDaAcao.PROPOSTA,
-                    created_at=agora,
-                )
-            )
-        elif isinstance(dados, PlanCreate):
-            payload_plano = _payload_do_plano(session, resposta.user_id, dados, agora)
-            if payload_plano is None:
-                return _recusar_pre_condicao(
-                    session, resposta, reservation_id=reservation_id, agora=agora
-                )
-            session.add(
-                TutorAction(
-                    user_id=resposta.user_id,
-                    message_id=resposta.id,
-                    kind=TipoDeAcao.PROPOR_PLANO,
-                    payload=payload_plano,
-                    state=EstadoDaAcao.PROPOSTA,
-                    created_at=agora,
-                )
-            )
-        elif dados is not None:
-            session.add(
-                TutorAction(
-                    user_id=resposta.user_id,
-                    message_id=resposta.id,
-                    kind=TipoDeAcao.CRIAR_MISSAO,
-                    payload=dados.model_dump(mode="json"),
                     state=EstadoDaAcao.PROPOSTA,
                     created_at=agora,
                 )
@@ -1436,6 +1850,60 @@ def _payload_do_reagendamento(
     return normalizada.model_dump(mode="json") | retrato.model_dump(mode="json")
 
 
+def _payload_da_divisao(
+    session: Session, user_id: int, dados: SplitMissionProposal
+) -> dict[str, object] | None:
+    alvo = missao_reagendavel(session, user_id, dados.mission_id)
+    if alvo is None:
+        return None
+    partes = [
+        parte.model_copy(update={"deadline": parte.deadline.astimezone(UTC)})
+        for parte in dados.parts
+    ]
+    normalizada = dados.model_copy(update={"parts": partes})
+    return normalizada.model_dump(mode="json") | {
+        "mission_instructions": alvo.instructions
+    }
+
+
+def _payload_do_envio(
+    session: Session, user_id: int, dados: SubmitActivityProposal, agora: datetime
+) -> dict[str, object] | None:
+    missao = session.get(Mission, dados.mission_id)
+    if missao is None or missao.user_id != user_id:
+        return None
+    try:
+        lida = ler_missao(session, missao, agora)
+    except MissaoNaoEncontradaError:
+        return None
+    if missao.state is MissionState.CONCLUIDA:
+        if missao.evidence is not None:
+            return None
+    elif lida.availability in NAO_CONCLUIVEIS:
+        return None
+    return dados.model_dump(mode="json") | {"mission_instructions": missao.instructions}
+
+
+def _payload_da_avaliacao(
+    session: Session, user_id: int, dados: RequestEvaluationProposal, agora: datetime
+) -> dict[str, object] | None:
+    missao = session.get(Mission, dados.mission_id)
+    if missao is None or missao.user_id != user_id:
+        return None
+    try:
+        ler_missao(session, missao, agora)
+    except MissaoNaoEncontradaError:
+        return None
+    if missao.evidence is None:
+        return None
+    if (
+        missao.evaluation is not None
+        and missao.evaluation.state is EstadoDaAvaliacao.CONCLUIDA
+    ):
+        return None
+    return dados.model_dump(mode="json") | {"mission_instructions": missao.instructions}
+
+
 def _buscar_acao(session: Session, user_id: int, action_id: int) -> TutorAction:
     """A acao do usuario, travada (`FOR UPDATE`), ou `AcaoNaoEncontradaError`.
 
@@ -1481,6 +1949,35 @@ def _resultado_anterior(
             )
         missao = session.get(Mission, acao.mission_id)
         assert missao is not None
+        if acao.kind is TipoDeAcao.DIVIDIR_MISSAO:
+            ids_criadas = [
+                mid
+                for mid in acao.payload.get("created_mission_ids", [])
+                if isinstance(mid, int)
+            ]
+            criadas = (
+                tuple(
+                    session.scalars(
+                        select(Mission)
+                        .where(Mission.id.in_(ids_criadas))
+                        .order_by(Mission.id)
+                    ).all()
+                )
+                if ids_criadas
+                else ()
+            )
+            return DivisaoExecutada(acao, missao, criadas)
+        if acao.kind is TipoDeAcao.PEDIR_AVALIACAO:
+            assert acao.mission_id is not None
+            missao_completa = _carregar_missao_completa(session, acao.mission_id)
+            assert missao_completa.evaluation is not None
+            return AvaliacaoExecutada(
+                acao,
+                missao_completa,
+                _leitura_da_missao(session, missao_completa, agora),
+                missao_completa.evaluation,
+                recompensa_do_bonus(session, missao_completa),
+            )
         return Executada(acao, missao)
     if acao.error_code == SEMANA_ENCERRADA:
         return SemanaEncerrada(acao)
@@ -1490,6 +1987,19 @@ def _resultado_anterior(
         return PlanoNaoReplanejavel(acao)
     if acao.error_code == REAGENDAMENTO_INVALIDO:
         return ReagendamentoInvalido(acao)
+    if acao.error_code == DIVISAO_INVALIDA:
+        return DivisaoInvalida(acao)
+    if acao.error_code == ENVIO_INVALIDO:
+        return EnvioInvalido(acao)
+    if acao.error_code == MISSAO_EXPIRADA:
+        return MissaoExpirada(acao)
+    if acao.error_code == SEM_EVIDENCIA:
+        return SemEvidencia(acao)
+    if acao.error_code == AVALIACAO_JA_CONCLUIDA:
+        return AvaliacaoJaConcluida(acao)
+    if acao.error_code in {f.value for f in FalhaDaAvaliacao}:
+        assert acao.error_code is not None
+        return AvaliacaoFalhou(acao, acao.error_code)
     if acao.error_code in (ESTIMATIVA_FORA_DO_LIMITE, PRAZO_FORA_DO_LIMITE):
         return ForaDoLimite(acao, acao.error_code)
     if acao.error_code == PROPOSTA_INVALIDA:

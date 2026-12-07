@@ -614,4 +614,36 @@ describe('useDecideAction — uma decisao em voo por instancia', () => {
     expect(primeira.result.current.decision.state).toEqual({ status: 'confirming' })
     expect(segunda.result.current.decision.state).toEqual({ status: 'confirming' })
   })
+
+  it('expoe confirmResult com evaluation e reward apos confirmacao bem-sucedida', async () => {
+    const payload = {
+      action: executada,
+      mission: null,
+      evaluation: {
+        state: 'concluida' as const,
+        verdict: 'atende' as const,
+        feedback: 'Muito bom.',
+        error_code: null,
+        model: 'openai/gpt-oss-20b',
+        finished_at: '2027-02-15T18:00:00Z',
+      },
+      reward: {
+        xp_awarded: 30,
+        xp_total: 130,
+        level_before: 1,
+        level_after: 2,
+        achievements_unlocked: [],
+      },
+    }
+    routeFetch({ [CONFIRM]: () => Response.json(payload) })
+    const { result } = mount()
+
+    expect(result.current.decision.confirmResult).toBeNull()
+    act(() => {
+      result.current.decision.confirm()
+    })
+    await waitFor(() => {
+      expect(result.current.decision.confirmResult).toEqual(payload)
+    })
+  })
 })

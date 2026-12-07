@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError } from '../../shared/api/client'
 import { useRefreshOnReturn } from '../../shared/hooks/useRefreshOnReturn'
 import { loadFailureFor, type LoadFailure } from '../../shared/i18n/failureText'
+import {
+  isFiniteNumber,
+  isRecordValue,
+  isValidIsoDate,
+  loadSnapshot,
+  saveSnapshot,
+} from '../../shared/storage/snapshotCache'
+import type { SessionScope } from '../../shared/types/account'
 import {
   fetchStudyJournal,
   type JournalEntry,
@@ -29,9 +38,48 @@ export interface UseStudyJournalResult {
   days: JournalWindowDays
   setDays: (nextDays: JournalWindowDays) => void
   state: StudyJournalState
+  snapshotSyncedAt: string | null
   reload: () => void
   refresh: () => void
   loadMore: () => void
+}
+
+const TRANSPORT_ERROR_KINDS: ReadonlySet<string> = new Set(['network', 'timeout', 'interrupted'])
+
+function isTransportError(error: unknown): boolean {
+  if (!navigator.onLine) return true
+  return error instanceof ApiError && TRANSPORT_ERROR_KINDS.has(error.kind)
+}
+
+function isJournalEntrySnapshot(value: unknown): value is JournalEntry {
+  return (
+    isRecordValue(value) &&
+    typeof value.id === 'string' &&
+    typeof value.kind === 'string' &&
+    isValidIsoDate(value.occurred_at) &&
+    typeof value.civil_date === 'string' &&
+    typeof value.title === 'string'
+  )
+}
+
+function validateJournalPageSnapshot(value: unknown): JournalPage | null {
+  if (!isRecordValue(value)) return null
+  if (
+    typeof value.timezone !== 'string' ||
+    !isFiniteNumber(value.days) ||
+    typeof value.kind !== 'string' ||
+    !Array.isArray(value.items) ||
+    !value.items.every(isJournalEntrySnapshot)
+  ) {
+    return null
+  }
+  return {
+    timezone: value.timezone,
+    days: value.days as JournalWindowDays,
+    kind: value.kind as JournalFilterKind,
+    items: value.items,
+    next_cursor: typeof value.next_cursor === 'string' ? value.next_cursor : null,
+  }
 }
 
 function stateFromPage(page: JournalPage): StudyJournalState {
@@ -68,13 +116,16 @@ function mergeUniqueEntries(
 export function useStudyJournal(
   initialKind: JournalFilterKind = 'all',
   initialDays: JournalWindowDays = 30,
+  scope?: SessionScope,
 ): UseStudyJournalResult {
   const [kind, setKindState] = useState<JournalFilterKind>(initialKind)
   const [days, setDaysState] = useState<JournalWindowDays>(initialDays)
   const [state, setState] = useState<StudyJournalState>({ status: 'loading' })
+  const [snapshotSyncedAt, setSnapshotSyncedAt] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const requestId = useRef(0)
   const loadMoreController = useRef<AbortController | null>(null)
+  const canUseSnapshot = scope !== undefined && kind === 'all' && days === 30
 
   const abortLoadMore = useCallback(() => {
     if (loadMoreController.current !== null) {
@@ -90,6 +141,7 @@ export function useStudyJournal(
       }
       abortLoadMore()
       requestId.current += 1
+      setSnapshotSyncedAt(null)
       setState({ status: 'loading' })
       setKindState(nextKind)
     },
@@ -103,6 +155,7 @@ export function useStudyJournal(
       }
       abortLoadMore()
       requestId.current += 1
+      setSnapshotSyncedAt(null)
       setState({ status: 'loading' })
       setDaysState(nextDays)
     },
@@ -112,6 +165,7 @@ export function useStudyJournal(
   const reload = useCallback(() => {
     abortLoadMore()
     requestId.current += 1
+    setSnapshotSyncedAt(null)
     setState({ status: 'loading' })
     setAttempt((prev) => prev + 1)
   }, [abortLoadMore])
@@ -124,19 +178,35 @@ export function useStudyJournal(
         if (requestId.current !== id) {
           return
         }
+        setSnapshotSyncedAt(null)
         setState(stateFromPage(page))
+        if (canUseSnapshot) {
+          void saveSnapshot(scope, 'journal', page)
+        }
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         if (controller.signal.aborted || requestId.current !== id) {
           return
         }
+        if (canUseSnapshot && isTransportError(error)) {
+          const cached = await loadSnapshot(scope, 'journal', validateJournalPageSnapshot)
+          if (controller.signal.aborted || requestId.current !== id) {
+            return
+          }
+          if (cached !== null) {
+            setSnapshotSyncedAt(cached.syncedAt)
+            setState(stateFromPage(cached.payload))
+            return
+          }
+        }
+        setSnapshotSyncedAt(null)
         setState({ status: 'error', failure: loadFailureFor(error) })
       })
     return () => {
       controller.abort()
       abortLoadMore()
     }
-  }, [abortLoadMore, attempt, days, kind])
+  }, [abortLoadMore, attempt, canUseSnapshot, days, kind, scope])
 
   const refresh = useCallback(() => {
     abortLoadMore()
@@ -146,11 +216,26 @@ export function useStudyJournal(
         if (requestId.current !== id) {
           return
         }
+        setSnapshotSyncedAt(null)
         setState(stateFromPage(page))
+        if (canUseSnapshot) {
+          void saveSnapshot(scope, 'journal', page)
+        }
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         if (requestId.current !== id) {
           return
+        }
+        if (canUseSnapshot && isTransportError(error)) {
+          const cached = await loadSnapshot(scope, 'journal', validateJournalPageSnapshot)
+          if (requestId.current !== id) {
+            return
+          }
+          if (cached !== null) {
+            setSnapshotSyncedAt(cached.syncedAt)
+            setState(stateFromPage(cached.payload))
+            return
+          }
         }
         setState((current) => {
           if (current.status === 'loaded' || current.status === 'empty') {
@@ -162,7 +247,7 @@ export function useStudyJournal(
           return current
         })
       })
-  }, [abortLoadMore, days, kind])
+  }, [abortLoadMore, canUseSnapshot, days, kind, scope])
 
   const loadMore = useCallback(() => {
     if (state.status !== 'loaded' || state.nextCursor === null || state.loadingMore) {
@@ -204,5 +289,5 @@ export function useStudyJournal(
 
   useRefreshOnReturn(refresh)
 
-  return { kind, setKind, days, setDays, state, reload, refresh, loadMore }
+  return { kind, setKind, days, setDays, state, snapshotSyncedAt, reload, refresh, loadMore }
 }

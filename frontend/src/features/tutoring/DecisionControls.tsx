@@ -1,4 +1,6 @@
+import type { ReactElement, ReactNode, RefObject } from 'react'
 import { failedActionText } from './actionFailure'
+import type { ActionState } from './types'
 import type { DecisionState } from './useDecideAction'
 import { useActivity } from '../../shared/activity/useActivity'
 import { FailureMessage } from '../../shared/i18n/FailureMessage'
@@ -148,7 +150,7 @@ export function BoardLink({
   const t = useT()
   const text = label ?? t('tutoring.proposal.boardLink')
   const className =
-    'cursor-pointer rounded-ui text-action-primary underline underline-offset-2 hover:text-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
+    'inline-flex min-h-11 cursor-pointer items-center rounded-ui text-action-primary underline underline-offset-2 hover:text-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
   if (href === undefined) {
     return (
       <button type="button" data-testid={testId} onClick={onGoToBoard} className={className}>
@@ -161,4 +163,86 @@ export function BoardLink({
       {text}
     </a>
   )
+}
+
+/**
+ * Desfecho padrão das propostas de ação sobre uma missão (`split_mission`,
+ * `submit_activity`, `request_reward_evaluation`), exaustivo sobre `ActionState`.
+ */
+export function ProposalOutcome({
+  state,
+  errorCode,
+  target,
+  decision,
+  onConfirm,
+  onReject,
+  onRefresh,
+  doneLabel,
+  doneTestId,
+  boardHref,
+  onGoToBoard,
+  outcomeRef,
+  describedBy,
+  extraExecuted,
+}: {
+  state: ActionState
+  errorCode: string | null
+  target: string
+  decision: DecisionState
+  onConfirm: () => void
+  onReject: () => void
+  onRefresh: () => void
+  doneLabel: string
+  doneTestId: string
+  boardHref?: string
+  onGoToBoard?: () => void
+  outcomeRef: RefObject<HTMLParagraphElement | null>
+  describedBy: string
+  extraExecuted?: ReactNode
+}): ReactElement {
+  const t = useT()
+  switch (state) {
+    case 'proposta':
+      return (
+        <DecisionControls
+          target={target}
+          decision={decision}
+          onConfirm={onConfirm}
+          onReject={onReject}
+          onRefresh={onRefresh}
+        />
+      )
+    case 'executada':
+      return (
+        <div className="mt-3 flex flex-col gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <p
+              ref={outcomeRef}
+              tabIndex={-1}
+              aria-describedby={describedBy}
+              data-testid={doneTestId}
+              className="rounded-ui font-bold text-feedback-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              {doneLabel}
+            </p>
+            <BoardLink href={boardHref} onGoToBoard={onGoToBoard} />
+          </div>
+          {extraExecuted}
+        </div>
+      )
+    case 'recusada':
+      return (
+        <p
+          ref={outcomeRef}
+          tabIndex={-1}
+          aria-describedby={describedBy}
+          data-testid="proposal-rejected"
+          className="mt-3 rounded-ui text-sm text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+        >
+          {t('tutoring.proposal.rejected')}
+        </p>
+      )
+    case 'falhou':
+      return <RecordedFailure errorCode={errorCode} announce={decision.status === 'failed'} />
+  }
 }

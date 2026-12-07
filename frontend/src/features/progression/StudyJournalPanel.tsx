@@ -3,6 +3,8 @@ import { LoadFailureMessage } from '../../shared/i18n/LoadFailureMessage'
 import { plural } from '../../shared/i18n/plural'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT, type Translate } from '../../shared/i18n/useT'
+import { formatSnapshotTime } from '../../shared/storage/snapshotCache'
+import type { SessionScope } from '../../shared/types/account'
 import { Badge, Button, EmptyState, Panel, StatusLine, type BadgeTone } from '../../shared/ui'
 import type { JournalEntry, JournalFilterKind, JournalKind, JournalWindowDays } from './journalApi'
 import { useStudyJournal, type StudyJournalState } from './useStudyJournal'
@@ -217,6 +219,7 @@ function LoadedTimeline({
   timezone,
   loadingMore,
   loadMoreFailure,
+  readOnly,
   onLoadMore,
 }: {
   items: readonly JournalEntry[]
@@ -228,6 +231,7 @@ function LoadedTimeline({
       ? F
       : never
     : never
+  readOnly: boolean
   onLoadMore: () => void
 }): ReactElement {
   const t = useT()
@@ -313,7 +317,7 @@ function LoadedTimeline({
         </div>
       )}
 
-      {nextCursor !== null && (
+      {nextCursor !== null && !readOnly && (
         <div className="flex justify-center">
           <Button
             variant="secondary"
@@ -331,10 +335,12 @@ function LoadedTimeline({
 
 function JournalContent({
   state,
+  readOnly,
   onReload,
   onLoadMore,
 }: {
   state: StudyJournalState
+  readOnly: boolean
   onReload: () => void
   onLoadMore: () => void
 }): ReactElement {
@@ -382,6 +388,7 @@ function JournalContent({
             timezone={state.timezone}
             loadingMore={state.loadingMore}
             loadMoreFailure={state.loadMoreFailure}
+            readOnly={readOnly}
             onLoadMore={onLoadMore}
           />
           {state.refreshFailed && <StaleBanner onReload={onReload} />}
@@ -393,9 +400,17 @@ function JournalContent({
 /**
  * Painel da linha do tempo unificada de estudos com filtros, janela e paginação por cursor.
  */
-export function StudyJournalPanel({ ref }: { ref?: Ref<StudyJournalPanelHandle> }): ReactElement {
+export function StudyJournalPanel({
+  ref,
+  scope,
+}: {
+  ref?: Ref<StudyJournalPanelHandle>
+  scope?: SessionScope
+} = {}): ReactElement {
   const t = useT()
-  const { kind, setKind, days, setDays, state, reload, refresh, loadMore } = useStudyJournal()
+  const { locale } = useLocale()
+  const { kind, setKind, days, setDays, state, snapshotSyncedAt, reload, refresh, loadMore } =
+    useStudyJournal('all', 30, scope)
   useImperativeHandle(ref, () => ({ refresh }), [refresh])
 
   return (
@@ -461,7 +476,22 @@ export function StudyJournalPanel({ ref }: { ref?: Ref<StudyJournalPanelHandle> 
         </div>
       </div>
 
-      <JournalContent state={state} onReload={reload} onLoadMore={loadMore} />
+      {snapshotSyncedAt !== null && (
+        <div className="mb-4">
+          <StatusLine tone="neutral" data-testid="offline-snapshot-badge">
+            {t('shell.offlineSnapshot.badge', {
+              time: formatSnapshotTime(snapshotSyncedAt, locale),
+            })}
+          </StatusLine>
+        </div>
+      )}
+
+      <JournalContent
+        state={state}
+        readOnly={snapshotSyncedAt !== null}
+        onReload={reload}
+        onLoadMore={loadMore}
+      />
     </Panel>
   )
 }

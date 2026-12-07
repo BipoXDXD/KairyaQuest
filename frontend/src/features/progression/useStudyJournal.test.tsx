@@ -1,5 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setSessionContext } from '../../shared/api/sessionContext'
+import { openLocalDatabase } from '../../shared/storage/localDatabase'
+import { saveSnapshot } from '../../shared/storage/snapshotCache'
+import type { SessionScope } from '../../shared/types/account'
 import { pendingUntilAborted, requestsTo, routeFetch } from '../../test/fetchRoutes'
 import type { JournalEntry, JournalPage } from './journalApi'
 import { useStudyJournal } from './useStudyJournal'
@@ -374,5 +379,163 @@ describe('useStudyJournal', () => {
     if (result.current.state.status === 'loaded') {
       expect(result.current.state.items.map((i) => i.id)).toEqual(['focus:1'])
     }
+  })
+
+  it('salva snapshot da primeira pagina sem filtros com scope e carrega offline em erro de rede', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const scope: SessionScope = {
+      accountId: 'acc-journal-1',
+      sessionId: 'sess-journal-1',
+      epoch: 1,
+      offlineUntil: '2035-01-01T00:00:00Z',
+    }
+    const db = await openLocalDatabase()
+    await db.activateSession(scope)
+    setSessionContext({ scope, csrfToken: 'csrf-journal' })
+
+    let fail = false
+    routeFetch({
+      'GET /api/progress/journal?kind=all&days=30&limit=20': () =>
+        fail
+          ? Promise.reject(new TypeError('offline'))
+          : Response.json(makePage([makeEntry('mission:offline-1')], 'cursor-next')),
+      'GET /api/progress/journal?kind=focus&days=30&limit=20': () =>
+        Promise.reject(new TypeError('offline')),
+    })
+
+    const online = renderHook(() => useStudyJournal('all', 30, scope))
+    await waitFor(() => expect(online.result.current.state.status).toBe('loaded'))
+    expect(online.result.current.snapshotSyncedAt).toBeNull()
+
+    // refresh() online tambem atualiza snapshot; refresh() offline cai no snapshot
+    act(() => {
+      online.result.current.refresh()
+    })
+    await waitFor(() => expect(online.result.current.state.status).toBe('loaded'))
+
+    fail = true
+    act(() => {
+      online.result.current.refresh()
+    })
+    await waitFor(() => expect(online.result.current.snapshotSyncedAt).not.toBeNull())
+
+    // Filtro nao usa snapshot sem filtros
+    act(() => {
+      online.result.current.setKind('focus')
+    })
+    await waitFor(() => expect(online.result.current.state.status).toBe('error'))
+    expect(online.result.current.snapshotSyncedAt).toBeNull()
+    online.unmount()
+
+    // Montagem inicial offline cai no snapshot salvo
+    const offline = renderHook(() => useStudyJournal('all', 30, scope))
+    await waitFor(() => expect(offline.result.current.snapshotSyncedAt).not.toBeNull())
+    expect(offline.result.current.state).toMatchObject({
+      status: 'loaded',
+      items: [makeEntry('mission:offline-1')],
+      nextCursor: 'cursor-next',
+    })
+
+    // refresh() offline superado por setKind durante loadSnapshot
+    let rejectRefreshOffline!: (err: Error) => void
+    routeFetch({
+      'GET /api/progress/journal?kind=all&days=30&limit=20': () =>
+        new Promise<Response>((_res, rej) => {
+          rejectRefreshOffline = rej
+        }),
+      'GET /api/progress/journal?kind=focus&days=30&limit=20': () =>
+        Promise.reject(new TypeError('offline')),
+    })
+    act(() => {
+      offline.result.current.refresh()
+    })
+    await act(async () => {
+      rejectRefreshOffline(new TypeError('offline'))
+      await Promise.resolve()
+    })
+    act(() => {
+      offline.result.current.setKind('focus')
+    })
+    await waitFor(() => expect(offline.result.current.state.status).toBe('error'))
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 15))
+    })
+    offline.unmount()
+
+    // Erro HTTP 500 nao usa snapshot; snapshot invalido e descartado
+    routeFetch({
+      'GET /api/progress/journal?kind=all&days=30&limit=20': () =>
+        Response.json({ detail: 'err' }, { status: 500 }),
+    })
+    const httpErr = renderHook(() => useStudyJournal('all', 30, scope))
+    await waitFor(() => expect(httpErr.result.current.state.status).toBe('error'))
+    expect(httpErr.result.current.snapshotSyncedAt).toBeNull()
+    httpErr.unmount()
+
+    for (const invalid of ['bad', { timezone: 123, days: 30, kind: 'all', items: [] }]) {
+      await saveSnapshot(scope, 'journal', invalid, '2026-12-07T12:00:00.000Z')
+      routeFetch({
+        'GET /api/progress/journal?kind=all&days=30&limit=20': () =>
+          Promise.reject(new TypeError('offline')),
+      })
+      const bad = renderHook(() => useStudyJournal('all', 30, scope))
+      await waitFor(() => expect(bad.result.current.state.status).toBe('error'))
+      expect(bad.result.current.snapshotSyncedAt).toBeNull()
+      act(() => {
+        bad.result.current.refresh()
+      })
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15))
+      })
+      expect(bad.result.current.snapshotSyncedAt).toBeNull()
+      bad.unmount()
+    }
+
+    // navigator.onLine=false com erro HTTP 500 + next_cursor=null no snapshot
+    await saveSnapshot(scope, 'journal', makePage([], null), '2026-12-07T12:00:00.000Z')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    routeFetch({
+      'GET /api/progress/journal?kind=all&days=30&limit=20': () =>
+        Response.json({ detail: 'err' }, { status: 500 }),
+    })
+    const navOffline = renderHook(() => useStudyJournal('all', 30, scope))
+    await waitFor(() => expect(navOffline.result.current.snapshotSyncedAt).not.toBeNull())
+    expect(navOffline.result.current.state.status).toBe('empty')
+    navOffline.unmount()
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+
+    // Desmontagem durante loadSnapshot no useEffect
+    routeFetch({
+      'GET /api/progress/journal?kind=all&days=30&limit=20': () =>
+        Promise.reject(new TypeError('offline')),
+    })
+    const unmountDuringIdb = renderHook(() => useStudyJournal('all', 30, scope))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    unmountDuringIdb.unmount()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10))
+    })
+
+    // Desmontagem/abort antes do fetch resolver e ignorada
+    let resolveDelayed!: (res: Response) => void
+    routeFetch({
+      'GET /api/progress/journal?kind=all&days=30&limit=20': () =>
+        new Promise<Response>((res) => {
+          resolveDelayed = res
+        }),
+    })
+    const lateAbort = renderHook(() => useStudyJournal('all', 30, scope))
+    await waitFor(() => expect(typeof resolveDelayed).toBe('function'))
+    lateAbort.unmount()
+    await act(async () => {
+      resolveDelayed(Response.json(makePage([])))
+      await Promise.resolve()
+    })
+
+    setSessionContext({ scope: null, csrfToken: null })
+    db.close()
   })
 })

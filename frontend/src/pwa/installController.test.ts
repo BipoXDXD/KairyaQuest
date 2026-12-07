@@ -285,4 +285,47 @@ describe('instalação por consentimento do navegador', () => {
     expect(controller.getSnapshot().available).toBe(true)
     controller.dispose()
   })
+
+  it('detecta iOS Safari não-standalone e exclui standalone ou outros navegadores iOS', () => {
+    const iosSafari = setup({
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    })
+    expect(iosSafari.controller.getSnapshot().iosSafari).toBe(true)
+    iosSafari.target.dispatchEvent(new Event('appinstalled'))
+    expect(iosSafari.controller.getSnapshot().iosSafari).toBe(false)
+    iosSafari.controller.dispose()
+
+    const ipadDesktopUa = setup({
+      userAgent:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+      platform: 'MacIntel',
+      maxTouchPoints: 5,
+    })
+    expect(ipadDesktopUa.controller.getSnapshot().iosSafari).toBe(true)
+    ipadDesktopUa.controller.dispose()
+
+    const macDesktop = setup({
+      userAgent:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+      platform: 'MacIntel',
+    })
+    expect(macDesktop.controller.getSnapshot().iosSafari).toBe(false)
+    macDesktop.controller.dispose()
+
+    const iosChrome = setup({
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/125.0.0.0 Mobile/15E148 Safari/604.1',
+    })
+    expect(iosChrome.controller.getSnapshot().iosSafari).toBe(false)
+    iosChrome.controller.dispose()
+
+    const iosStandalone = setup({
+      standalone: true,
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    })
+    expect(iosStandalone.controller.getSnapshot().iosSafari).toBe(false)
+    iosStandalone.controller.dispose()
+  })
 })

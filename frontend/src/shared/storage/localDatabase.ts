@@ -2,13 +2,17 @@ import type { PendingRevocation, SessionScope } from '../types/account'
 import { LocalStorageError, type LocalStorageErrorCode, type LocalStoreName } from './types'
 
 const DATABASE_NAME = 'kairyaquest-local'
-const DATABASE_VERSION = 1
+const DATABASE_VERSION = 2
 const ACTIVE_SESSION_KEY = 'active'
-const STORES: readonly LocalStoreName[] = [
+const OWNER_DATA_STORES: readonly LocalStoreName[] = [
   'drafts',
   'pending_operations',
   'downloaded_decks',
   'review_events',
+  'cached_snapshots',
+]
+const STORES: readonly LocalStoreName[] = [
+  ...OWNER_DATA_STORES,
   'local_session',
   'pending_revocations',
 ]
@@ -294,9 +298,7 @@ export class LocalDatabase {
       const range = IDBKeyRange.bound([scope.accountId], [scope.accountId, []])
       if (ownerEpoch === null && (active === null || active.accountId !== scope.accountId)) {
         const counts = await Promise.all(
-          ['drafts', 'pending_operations', 'downloaded_decks', 'review_events'].map((name) =>
-            requestResult(tx.objectStore(name).count(range)),
-          ),
+          OWNER_DATA_STORES.map((name) => requestResult(tx.objectStore(name).count(range))),
         )
         if (counts.some((count) => count > 0))
           throw new LocalStorageError(
@@ -314,8 +316,7 @@ export class LocalDatabase {
         await requestResult(local.put(true, 'signed_out'))
       }
       await requestResult(local.delete(range))
-      for (const name of ['drafts', 'pending_operations', 'downloaded_decks', 'review_events'])
-        await requestResult(tx.objectStore(name).delete(range))
+      for (const name of OWNER_DATA_STORES) await requestResult(tx.objectStore(name).delete(range))
       const store = tx.objectStore('pending_revocations')
       if (intent !== null) {
         if (Date.parse(intent.expires_at) <= Date.now())
@@ -487,7 +488,11 @@ export function openLocalDatabase(
         request.transaction!.abort()
         return
       }
-      for (const name of STORES) request.result.createObjectStore(name)
+      for (const name of STORES) {
+        if (!request.result.objectStoreNames.contains(name)) {
+          request.result.createObjectStore(name)
+        }
+      }
     })
     request.addEventListener('error', () => reject(storageError(request.error, 'open_failed')))
     request.addEventListener('success', () => {

@@ -18,7 +18,7 @@ function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   })
 }
 
-async function openRaw(factory: IDBFactory, version = 1, upgrade?: (db: IDBDatabase) => void) {
+async function openRaw(factory: IDBFactory, version = 2, upgrade?: (db: IDBDatabase) => void) {
   const request = factory.open('kairyaquest-local', version)
   if (upgrade) request.addEventListener('upgradeneeded', () => upgrade(request.result))
   return requestResult(request)
@@ -388,10 +388,11 @@ describe('abertura e schema sem perda de dados', () => {
     vi.restoreAllMocks()
   })
 
-  it('cria as seis stores sem chaves geradas e sem índices implícitos', async () => {
+  it('cria as sete stores sem chaves geradas e sem índices implícitos', async () => {
     const database = await openLocalDatabase(factory)
     const raw = await openRaw(factory)
     expect(Array.from(raw.objectStoreNames)).toEqual([
+      'cached_snapshots',
       'downloaded_decks',
       'drafts',
       'local_session',
@@ -412,15 +413,15 @@ describe('abertura e schema sem perda de dados', () => {
   })
 
   it('schema futuro rejeita sem apagar versão ou registros', async () => {
-    const raw = await openRaw(factory, 2, (db) => db.createObjectStore('drafts'))
+    const raw = await openRaw(factory, 3, (db) => db.createObjectStore('drafts'))
     const tx = raw.transaction('drafts', 'readwrite')
     tx.objectStore('drafts').put('futuro', ['account-a', 'chat'])
     await finished(tx)
     raw.close()
 
     await expect(openLocalDatabase(factory)).rejects.toMatchObject({ code: 'future_schema' })
-    const preserved = await openRaw(factory, 2)
-    expect(preserved.version).toBe(2)
+    const preserved = await openRaw(factory, 3)
+    expect(preserved.version).toBe(3)
     await expect(
       requestResult(
         preserved.transaction('drafts').objectStore('drafts').get(['account-a', 'chat']),
@@ -429,8 +430,36 @@ describe('abertura e schema sem perda de dados', () => {
     preserved.close()
   })
 
+  it('upgrade de v1 para v2 adiciona cached_snapshots preservando dados v1', async () => {
+    const raw = await openRaw(factory, 1, (db) => {
+      for (const name of [
+        'drafts',
+        'pending_operations',
+        'downloaded_decks',
+        'review_events',
+        'local_session',
+        'pending_revocations',
+      ]) {
+        db.createObjectStore(name)
+      }
+    })
+    const tx = raw.transaction('drafts', 'readwrite')
+    tx.objectStore('drafts').put({ text: 'preservado-v1' }, ['account-a', 'chat'])
+    await finished(tx)
+    raw.close()
+
+    const upgraded = await openLocalDatabase(factory)
+    await upgraded.activateSession(scopeA)
+    await expect(
+      upgraded.withOwnerTransaction(scopeA, ['drafts'], 'readonly', (readTx) =>
+        requestResult(readTx.objectStore('drafts').get(['account-a', 'chat'])),
+      ),
+    ).resolves.toEqual({ text: 'preservado-v1' })
+    upgraded.close()
+  })
+
   it('store ausente no schema atual rejeita sem recriar o banco', async () => {
-    const raw = await openRaw(factory, 1, (db) => db.createObjectStore('drafts'))
+    const raw = await openRaw(factory, 2, (db) => db.createObjectStore('drafts'))
     const tx = raw.transaction('drafts', 'readwrite')
     tx.objectStore('drafts').put('preservado', ['account-a', 'chat'])
     await finished(tx)
@@ -450,12 +479,13 @@ describe('abertura e schema sem perda de dados', () => {
   it.each(['keyPath', 'autoIncrement', 'index'])(
     'recusa store com %s incompatível sem apagar dados',
     async (change) => {
-      const raw = await openRaw(factory, 1, (db) => {
+      const raw = await openRaw(factory, 2, (db) => {
         for (const name of [
           'drafts',
           'pending_operations',
           'downloaded_decks',
           'review_events',
+          'cached_snapshots',
           'local_session',
           'pending_revocations',
         ]) {
@@ -474,8 +504,8 @@ describe('abertura e schema sem perda de dados', () => {
       raw.close()
       await expect(openLocalDatabase(factory)).rejects.toMatchObject({ code: 'invalid_schema' })
       const preserved = await openRaw(factory)
-      expect(preserved.version).toBe(1)
-      expect(preserved.objectStoreNames.length).toBe(6)
+      expect(preserved.version).toBe(2)
+      expect(preserved.objectStoreNames.length).toBe(7)
       preserved.close()
     },
   )
@@ -587,8 +617,8 @@ describe('abertura e schema sem perda de dados', () => {
   it('fecha em versionchange para permitir upgrade por outra aba', async () => {
     const database = await openLocalDatabase(factory)
     await database.activateSession(scopeA)
-    const upgraded = await openRaw(factory, 2)
-    expect(upgraded.version).toBe(2)
+    const upgraded = await openRaw(factory, 3)
+    expect(upgraded.version).toBe(3)
     await expect(database.readActiveSession()).rejects.toMatchObject({
       code: 'transaction_inactive',
     })
@@ -601,14 +631,14 @@ describe('abertura e schema sem perda de dados', () => {
     database.close()
     const blocker = await openRaw(factory)
     const nativeOpen = factory.open.bind(factory)
-    vi.spyOn(factory, 'open').mockImplementationOnce((name) => nativeOpen(name, 2))
+    vi.spyOn(factory, 'open').mockImplementationOnce((name) => nativeOpen(name, 3))
     await expect(openLocalDatabase(factory)).rejects.toMatchObject({ code: 'upgrade_blocked' })
     blocker.close()
     const preserved = await openLocalDatabase(factory)
     await expect(preserved.readActiveSession()).resolves.toEqual(scopeA)
     preserved.close()
     const raw = await openRaw(factory)
-    expect(raw.version).toBe(1)
+    expect(raw.version).toBe(2)
     raw.close()
   })
 

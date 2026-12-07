@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from kairyaquest.core.config import Settings
+from kairyaquest.core.config import ConfiguracaoDeEmail, Settings
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 
 # A raiz do repositorio, onde mora o `.env.example`.
@@ -457,6 +457,115 @@ def test_tetos_do_banco_recusam_zero_e_negativo(
     nomeia o campo e nao imprime o valor recebido."""
     with pytest.raises(ValidationError) as erro:
         _settings_do_arquivo(monkeypatch, tmp_path, f"{variavel}={valor}\n")
+    (falha,) = erro.value.errors()
+    assert falha["loc"] == (campo,)
+    assert "input_value" not in str(erro.value)
+
+
+def test_padroes_smtp_de_configuracao_de_email(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = _settings_do_arquivo(monkeypatch, tmp_path, "")
+    assert settings.email_provider == "resend"
+    assert settings.email_smtp_host is None
+    assert settings.email_smtp_port == 465
+    assert settings.email_smtp_username is None
+    assert settings.email_smtp_password is None
+    assert settings.email_smtp_security == "ssl"
+
+
+def test_configuracao_smtp_valida_faz_trim_e_oculta_senha(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = _settings_do_arquivo(
+        monkeypatch,
+        tmp_path,
+        "KAIRYAQUEST_EMAIL_PROVIDER=smtp\n"
+        "KAIRYAQUEST_EMAIL_SMTP_HOST=  smtp.zoho.com  \n"
+        "KAIRYAQUEST_EMAIL_SMTP_PORT=587\n"
+        "KAIRYAQUEST_EMAIL_SMTP_USERNAME=  noreply@kairyaquest.com  \n"
+        "KAIRYAQUEST_EMAIL_SMTP_PASSWORD=segredo_smtp_teste\n"
+        "KAIRYAQUEST_EMAIL_SMTP_SECURITY=starttls\n",
+    )
+    assert settings.email_provider == "smtp"
+    assert settings.email_smtp_host == "smtp.zoho.com"
+    assert settings.email_smtp_port == 587
+    assert settings.email_smtp_username == "noreply@kairyaquest.com"
+    assert settings.email_smtp_password is not None
+    assert settings.email_smtp_password.get_secret_value() == "segredo_smtp_teste"
+    assert settings.email_smtp_security == "starttls"
+    assert "segredo_smtp_teste" not in repr(settings)
+    assert "segredo_smtp_teste" not in str(settings)
+
+
+@pytest.mark.parametrize(
+    ("variavel", "campo", "valor"),
+    [
+        ("KAIRYAQUEST_EMAIL_PROVIDER", "email_provider", "mailgun"),
+        ("KAIRYAQUEST_EMAIL_SMTP_SECURITY", "email_smtp_security", "plain"),
+        ("KAIRYAQUEST_EMAIL_SMTP_PORT", "email_smtp_port", "0"),
+        ("KAIRYAQUEST_EMAIL_SMTP_PORT", "email_smtp_port", "65536"),
+        ("KAIRYAQUEST_EMAIL_SMTP_PORT", "email_smtp_port", "-1"),
+        ("KAIRYAQUEST_EMAIL_SMTP_PORT", "email_smtp_port", "abc"),
+        ("KAIRYAQUEST_EMAIL_SMTP_HOST", "email_smtp_host", '"   "'),
+        ("KAIRYAQUEST_EMAIL_SMTP_USERNAME", "email_smtp_username", '"   "'),
+        ("KAIRYAQUEST_EMAIL_SMTP_PASSWORD", "email_smtp_password", '"   "'),
+    ],
+)
+def test_configuracao_smtp_recusa_valores_invalidos_do_env(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    variavel: str,
+    campo: str,
+    valor: str,
+) -> None:
+    with pytest.raises(ValidationError) as erro:
+        _settings_do_arquivo(monkeypatch, tmp_path, f"{variavel}={valor}\n")
+    (falha,) = erro.value.errors()
+    assert falha["loc"] == (campo,)
+    assert "input_value" not in str(erro.value)
+
+
+def test_configuracao_smtp_vazia_no_env_conta_como_ausente(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = _settings_do_arquivo(
+        monkeypatch,
+        tmp_path,
+        "KAIRYAQUEST_EMAIL_SMTP_HOST=\n"
+        "KAIRYAQUEST_EMAIL_SMTP_USERNAME=\n"
+        "KAIRYAQUEST_EMAIL_SMTP_PASSWORD=\n",
+    )
+    assert settings.email_smtp_host is None
+    assert settings.email_smtp_username is None
+    assert settings.email_smtp_password is None
+
+
+@pytest.mark.parametrize(
+    ("campo", "valor"),
+    [
+        ("email_smtp_port", True),
+        ("email_smtp_port", False),
+        ("email_smtp_port", 0),
+        ("email_smtp_port", 65536),
+        ("email_smtp_host", ""),
+        ("email_smtp_host", "   "),
+        ("email_smtp_host", "smtp.zoho.com\r\nevil"),
+        ("email_smtp_host", "smtp.zoho.com\nevil"),
+        ("email_smtp_host", "smtp.zoho.com\x00evil"),
+        ("email_smtp_username", ""),
+        ("email_smtp_username", "   "),
+        ("email_smtp_username", "user\r\nevil"),
+        ("email_smtp_username", "user\nevil"),
+        ("email_smtp_username", "user\x00evil"),
+        ("email_smtp_password", SecretStr("   ")),
+    ],
+)
+def test_configuracao_smtp_recusa_booleano_branco_e_controle(
+    campo: str, valor: object
+) -> None:
+    with pytest.raises(ValidationError) as erro:
+        ConfiguracaoDeEmail.model_validate({campo: valor})
     (falha,) = erro.value.errors()
     assert falha["loc"] == (campo,)
     assert "input_value" not in str(erro.value)

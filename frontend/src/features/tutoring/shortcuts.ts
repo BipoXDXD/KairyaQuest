@@ -1,3 +1,7 @@
+/**
+ * Chaves dos 5 atalhos rapidos da conversa (incluindo "Divida esta missao"
+ * para orientar a Kairya a propor `split_mission`).
+ */
 export const SHORTCUT_KEYS = [
   'tutoring.shortcut.notUnderstood',
   'tutoring.shortcut.wantHint',

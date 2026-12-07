@@ -1,8 +1,10 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import axe from 'axe-core'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SubjectRead } from '../features/subjects'
 import { setSessionContext } from '../shared/api/sessionContext'
+import { openLocalDatabase } from '../shared/storage/localDatabase'
 import type { SessionScope } from '../shared/types/account'
 import { routeFetch } from '../test/fetchRoutes'
 import { renderWithI18n } from '../test/i18n'
@@ -160,5 +162,49 @@ describe('pages/Subjects', () => {
       window.dispatchEvent(new Event('offline'))
     })
     expect(screen.getByTestId('subjects-offline-banner')).toBeVisible()
+  })
+
+  it('exibe offline-snapshot-badge em modo leitura quando carregado de snapshot offline e passa axe', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const db = await openLocalDatabase()
+    await db.activateSession(scope)
+
+    const sample: SubjectRead = {
+      id: 9,
+      title: 'Grafos Offline',
+      description: 'Salva localmente',
+      mastery_state: 'studying',
+      prerequisites: [],
+      blocked_by: [],
+      is_unlocked: true,
+      depth: 0,
+      linked_missions_count: 0,
+      linked_decks_count: 0,
+      links: [],
+      created_at: '2026-12-07T10:00:00Z',
+      updated_at: '2026-12-07T10:00:00Z',
+    }
+    let fail = false
+    routeFetch({
+      'GET /api/subjects': () =>
+        fail ? Promise.reject(new TypeError('offline')) : Response.json([sample]),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+    })
+
+    const online = renderWithI18n(<Subjects scope={scope} />)
+    await screen.findByText('Grafos Offline')
+    online.unmount()
+
+    fail = true
+    const offline = renderWithI18n(<Subjects scope={scope} />)
+    const badge = await screen.findByTestId('offline-snapshot-badge')
+    expect(badge).toHaveAttribute('role', 'status')
+    expect(badge.textContent).toMatch(/Modo offline · salvo às \d{2}:\d{2}/)
+    expect(screen.getByTestId('subjects-new-button')).toBeDisabled()
+    expect((await axe.run(offline.container)).violations).toEqual([])
+    db.close()
   })
 })

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useAudio } from '../../shared/audio/useAudio'
+import { useWakeLock } from '../../shared/hooks/useWakeLock'
 import { useT } from '../../shared/i18n/useT'
 import { Badge, Button, EmptyState, Panel, ProgressBar, StatusLine } from '../../shared/ui'
 import { useKairya } from '../kairya'
@@ -65,6 +66,8 @@ export function ReviewSession({
   const [sessionDeckId, setSessionDeckId] = useState<number | null>(activeDeckId)
   const [reviewedCount, setReviewedCount] = useState(0)
   const celebratedRef = useRef(false)
+
+  useWakeLock(currentCard !== null && !frozen)
 
   if (sessionDeckId !== activeDeckId) {
     setSessionDeckId(activeDeckId)
@@ -230,7 +233,10 @@ export function ReviewSession({
               </div>
             </Panel>
 
-            <div className="flex flex-wrap items-center justify-center gap-3">
+            <div
+              data-testid="flashcards-action-bar"
+              className="flex flex-wrap items-center justify-center gap-3 rounded-ui border border-border-strong bg-bg-raised p-3 lg:sticky lg:bottom-2 lg:z-10"
+            >
               <Button
                 variant="secondary"
                 aria-expanded={revealed}

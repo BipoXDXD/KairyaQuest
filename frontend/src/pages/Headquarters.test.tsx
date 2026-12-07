@@ -1,7 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import axe from 'axe-core'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Progress } from '../features/progression'
+import { setSessionContext } from '../shared/api/sessionContext'
+import { openLocalDatabase } from '../shared/storage/localDatabase'
+import { saveSnapshot } from '../shared/storage/snapshotCache'
+import type { SessionScope } from '../shared/types/account'
 import type { Mission } from '../shared/types/mission'
 import type { MissionCompletion, Reward } from '../shared/types/reward'
 import { KairyaBubble } from '../features/kairya'
@@ -1044,4 +1050,359 @@ describe('Headquarters: saudação do dia', () => {
       expect(cardHeading).not.toHaveFocus()
     },
   )
+})
+
+describe('Headquarters: leitura offline por snapshot', () => {
+  const scopeHq: SessionScope = {
+    accountId: '33333333-3333-4333-8333-333333333333',
+    sessionId: '44444444-4444-4444-8444-444444444444',
+    epoch: 1,
+    offlineUntil: '2035-01-01T00:00:00Z',
+  }
+
+  afterEach(() => {
+    setSessionContext({ scope: null, csrfToken: null })
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('salva snapshot online com scope, exibe snapshot em modo leitura quando offline ou erro de rede e recupera ao reconectar', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const db = await openLocalDatabase()
+    await db.activateSession(scopeHq)
+    setSessionContext({ scope: scopeHq, csrfToken: 'csrf-hq-off' })
+
+    const avulsa: Mission = {
+      id: 77,
+      instructions: 'Revisar árvores AVL',
+      completion_criterion: 'Dois exercícios resolvidos',
+      difficulty: 3,
+      estimated_minutes: 40,
+      mission_type: 'avulsa',
+      day: null,
+      deadline: '2026-09-25T00:00:00-03:00',
+      state: 'concluida',
+      availability: 'concluida',
+      started_at: null,
+      completed_at: '2026-09-23T12:00:00Z',
+      xp: 90,
+      actual_duration_minutes: null,
+      verification: null,
+      evidence: null,
+      evaluation: null,
+      reschedules: [],
+    }
+    const diaria: Mission = {
+      ...avulsa,
+      id: 78,
+      instructions: 'Treino diário de grafos',
+      mission_type: 'diaria',
+      day: '2026-09-23',
+      state: 'pendente',
+      availability: 'disponivel',
+      completed_at: null,
+    }
+    const pendente: Mission = {
+      ...avulsa,
+      id: 79,
+      instructions: 'Ler capítulo de heap',
+      state: 'pendente',
+      availability: 'disponivel',
+      completed_at: null,
+    }
+
+    let failNetwork = false
+    routeFetch({
+      'GET /api/cycle': () =>
+        failNetwork
+          ? Promise.reject(new TypeError('offline'))
+          : Response.json({
+              today: '2026-09-23',
+              mission: diaria,
+              streak: 3,
+              days_to_milestone: 4,
+              special: null,
+              late_daily: null,
+            }),
+      'GET /api/missions': () =>
+        failNetwork ? Promise.reject(new TypeError('offline')) : Response.json([avulsa, pendente]),
+      'GET /api/progress': () =>
+        failNetwork ? Promise.reject(new TypeError('offline')) : Response.json(progressBody(60)),
+      'GET /api/progress/summary': () =>
+        failNetwork ? Promise.reject(new TypeError('offline')) : Response.json(EMPTY_SUMMARY),
+      'GET /api/progress/cosmetics': () =>
+        failNetwork ? Promise.reject(new TypeError('offline')) : Response.json(EMPTY_COSMETICS),
+      'GET /api/tutoring/check-in': () =>
+        failNetwork ? Promise.reject(new TypeError('offline')) : Response.json(CLEAR_CHECKIN),
+    })
+
+    const ref = createRef<HeadquartersHandle>()
+    const first = renderWithI18n(<Headquarters ref={ref} scope={scopeHq} />)
+    await screen.findByText('Revisar árvores AVL')
+    await screen.findByTestId('progress-level')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 15))
+    })
+    first.unmount()
+
+    // Erro de transporte cai no snapshot salvo
+    failNetwork = true
+    const offlineView = renderWithI18n(<Headquarters ref={ref} scope={scopeHq} />)
+    const badge = await screen.findByTestId('offline-snapshot-badge')
+    expect(badge).toHaveAttribute('role', 'status')
+    expect(badge.textContent).toMatch(/Modo offline · salvo às \d{2}:\d{2}/)
+    expect(screen.getByTestId('headquarters-offline-view')).toBeVisible()
+    expect(screen.getByText('Treino diário de grafos')).toBeVisible()
+    expect(screen.getByText('Revisar árvores AVL')).toBeVisible()
+    expect(screen.getByText('Ler capítulo de heap')).toBeVisible()
+    expect((await axe.run(offlineView.container)).violations).toEqual([])
+
+    // Enquanto ainda offline, refresh() preserva o snapshot sem desmontar
+    const onlineSpy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    act(() => {
+      ref.current?.refresh()
+    })
+    expect(screen.getByTestId('offline-snapshot-badge')).toBeVisible()
+    onlineSpy.mockRestore()
+
+    // Reconecta e recupera via refresh()
+    failNetwork = false
+    act(() => {
+      ref.current?.refresh()
+    })
+    await waitFor(() => expect(screen.queryByTestId('offline-snapshot-badge')).toBeNull())
+    offlineView.unmount()
+
+    // Snapshot com lista vazia e cycle.mission === null + navigator.onLine === false
+    await saveSnapshot(
+      scopeHq,
+      'headquarters',
+      {
+        missions: [],
+        cycle: {
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        },
+        progress: progressBody(0),
+        summary: EMPTY_SUMMARY,
+        cosmetics: EMPTY_COSMETICS,
+      },
+      '2026-12-07T12:00:00.000Z',
+    )
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const navOffline = renderWithI18n(<Headquarters scope={scopeHq} />)
+    expect(await screen.findByTestId('offline-snapshot-badge')).toBeVisible()
+    expect(screen.getByText('Nenhuma missão registrada neste estado salvo.')).toBeVisible()
+    expect(screen.getByText('Sem missão diária registrada para este dia.')).toBeVisible()
+    navOffline.unmount()
+
+    // navigator.onLine === false com erro HTTP (sem try/catch) e sem snapshot salvo
+    await db.clearOwnerAndQueueRevocation(scopeHq, null)
+    await db.activateSession({ ...scopeHq, epoch: 2 })
+    const scopeHq2 = { ...scopeHq, epoch: 2 }
+    setSessionContext({ scope: scopeHq2, csrfToken: 'csrf-hq-off' })
+    const noSnapOffline = renderWithI18n(<Headquarters scope={scopeHq2} />)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 15))
+    })
+    expect(screen.queryByTestId('offline-snapshot-badge')).toBeNull()
+    noSnapOffline.unmount()
+
+    // Erro HTTP 500 online nao usa snapshot; snapshot invalido e ignorado
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    routeFetch({
+      'GET /api/cycle': () => new Response(null, { status: 500 }),
+      'GET /api/missions': () => new Response(null, { status: 500 }),
+      'GET /api/progress': () => new Response(null, { status: 500 }),
+      'GET /api/progress/summary': () => new Response(null, { status: 500 }),
+      'GET /api/progress/cosmetics': () => new Response(null, { status: 500 }),
+      'GET /api/tutoring/check-in': () => new Response(null, { status: 500 }),
+    })
+    const httpErrView = renderWithI18n(<Headquarters scope={scopeHq2} />)
+    await screen.findByTestId('missions-error')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 15))
+    })
+    expect(screen.queryByTestId('offline-snapshot-badge')).toBeNull()
+    httpErrView.unmount()
+
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    for (const invalid of [
+      'invalido',
+      { missions: 'not-array' },
+      { missions: [null] },
+      { missions: [], cycle: 'bad' },
+      { missions: [], cycle: { today: '2026-09-23', mission: 'bad' } },
+      { missions: [], cycle: { today: '2026-09-23', mission: null }, progress: 'bad' },
+      {
+        missions: [],
+        cycle: { today: '2026-09-23', mission: null },
+        progress: progressBody(10),
+        summary: 'bad',
+      },
+      {
+        missions: [],
+        cycle: { today: '2026-09-23', mission: null },
+        progress: progressBody(10),
+        summary: EMPTY_SUMMARY,
+        cosmetics: 'bad',
+      },
+    ]) {
+      await saveSnapshot(scopeHq2, 'headquarters', invalid, '2026-12-07T12:00:00.000Z')
+      const badView = renderWithI18n(<Headquarters scope={scopeHq2} />)
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(screen.queryByTestId('offline-snapshot-badge')).toBeNull()
+      badView.unmount()
+    }
+
+    // Desmontagem antes de syncSnapshot concluir (offline antes/durante IDB e catch abortado)
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const abortOffline = renderWithI18n(<Headquarters scope={scopeHq2} />)
+    abortOffline.unmount()
+    const abortOfflineDuringIdb = renderWithI18n(<Headquarters scope={scopeHq2} />)
+    await Promise.resolve()
+    abortOfflineDuringIdb.unmount()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const rejectSlowCycles: Array<(err: Error) => void> = []
+    routeFetch({
+      'GET /api/cycle': () =>
+        new Promise<Response>((_res, rej) => {
+          rejectSlowCycles.push(rej)
+        }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () => Response.json(progressBody(10)),
+      'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+      'GET /api/progress/cosmetics': () => Response.json(EMPTY_COSMETICS),
+      'GET /api/tutoring/check-in': () => Response.json(CLEAR_CHECKIN),
+    })
+    const abortCatch = renderWithI18n(<Headquarters scope={scopeHq2} />)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    abortCatch.unmount()
+    for (const rej of rejectSlowCycles) {
+      rej(new DOMException('Aborted', 'AbortError'))
+    }
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    // Desmontagem apos erro de transporte enquanto loadSnapshot ainda le o IndexedDB
+    await saveSnapshot(
+      scopeHq2,
+      'headquarters',
+      {
+        missions: [],
+        cycle: {
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        },
+        progress: progressBody(0),
+        summary: EMPTY_SUMMARY,
+        cosmetics: EMPTY_COSMETICS,
+      },
+      '2026-12-07T12:00:00.000Z',
+    )
+    routeFetch({
+      'GET /api/cycle': () => Promise.reject(new TypeError('offline')),
+      'GET /api/missions': () => Promise.reject(new TypeError('offline')),
+      'GET /api/progress': () => Promise.reject(new TypeError('offline')),
+      'GET /api/progress/summary': () => Promise.reject(new TypeError('offline')),
+      'GET /api/progress/cosmetics': () => Promise.reject(new TypeError('offline')),
+      'GET /api/tutoring/check-in': () => Promise.reject(new TypeError('offline')),
+    })
+    const abortDuringFallbackIdb = renderWithI18n(<Headquarters scope={scopeHq2} />)
+    await screen.findByTestId('missions-error')
+    abortDuringFallbackIdb.unmount()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    // Erro 500 com navigator.onLine=false cai no snapshot (linha isTransportError !navigator.onLine)
+    await saveSnapshot(
+      scopeHq2,
+      'headquarters',
+      {
+        missions: [],
+        cycle: {
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        },
+        progress: progressBody(0),
+        summary: EMPTY_SUMMARY,
+        cosmetics: EMPTY_COSMETICS,
+      },
+      '2026-12-07T12:00:00.000Z',
+    )
+    let onLineCall = 0
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => {
+      onLineCall += 1
+      return onLineCall === 1
+    })
+    routeFetch({
+      'GET /api/cycle': () => new Response(null, { status: 500 }),
+      'GET /api/missions': () => new Response(null, { status: 500 }),
+      'GET /api/progress': () => new Response(null, { status: 500 }),
+      'GET /api/progress/summary': () => new Response(null, { status: 500 }),
+      'GET /api/progress/cosmetics': () => new Response(null, { status: 500 }),
+      'GET /api/tutoring/check-in': () => new Response(null, { status: 500 }),
+    })
+    const transitionOffline = renderWithI18n(<Headquarters scope={scopeHq2} />)
+    expect(await screen.findByTestId('offline-snapshot-badge')).toBeVisible()
+
+    // Ocultar e voltar ao QG já online limpa o snapshot offline e retoma os componentes ao vivo.
+    vi.restoreAllMocks()
+    routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () => Response.json(progressBody(0)),
+      'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+      'GET /api/progress/cosmetics': () => Response.json(EMPTY_COSMETICS),
+      'GET /api/tutoring/check-in': () => Response.json(CLEAR_CHECKIN),
+    })
+    transitionOffline.rerender(<Headquarters hidden={true} scope={scopeHq2} />)
+    transitionOffline.rerender(<Headquarters hidden={false} scope={scopeHq2} />)
+    await waitFor(() => expect(screen.queryByTestId('offline-snapshot-badge')).toBeNull())
+
+    // Quando oculto, erros de transporte em /missions vindos de outra área não ativam fallback do QG.
+    transitionOffline.rerender(<Headquarters hidden={true} scope={scopeHq2} />)
+    routeFetch({
+      'GET /api/missions': () => Promise.reject(new TypeError('offline')),
+    })
+    const { requestJson } = await import('../shared/api/client')
+    await expect(requestJson('/missions')).rejects.toBeDefined()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(screen.queryByTestId('offline-snapshot-badge')).toBeNull()
+    transitionOffline.unmount()
+    db.close()
+  })
 })

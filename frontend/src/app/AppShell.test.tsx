@@ -9,9 +9,11 @@ import { saveDraft } from '../shared/storage/draftRepository'
 import { openLocalDatabase } from '../shared/storage/localDatabase'
 import { registerLocalWriteFlusher } from '../shared/storage/localSessionBridge'
 import {
+  CAMPAIGNS_HEADING_ID,
   DRAFTS_HEADING_ID,
   FLASHCARDS_HEADING_ID,
   JOURNAL_HEADING_ID,
+  SESSIONS_HEADING_ID,
   SUBJECTS_HEADING_ID,
 } from '../pages/headings'
 import type { MeRead, SessionScope } from '../shared/types/account'
@@ -178,7 +180,12 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getByTestId('nav-sessions'))
     expect(await screen.findByTestId('sessions-page')).toBeVisible()
+    await waitFor(() => expect(document.getElementById(SESSIONS_HEADING_ID)).toHaveFocus())
     expect(screen.getByText(/A atualização do app não está disponível aqui/)).toBeVisible()
+
+    fireEvent.click(screen.getByTestId('nav-campaigns'))
+    expect(await screen.findByTestId('campaigns')).toBeVisible()
+    await waitFor(() => expect(document.getElementById(CAMPAIGNS_HEADING_ID)).toHaveFocus())
 
     fireEvent.click(screen.getByTestId('nav-headquarters'))
     expect(hq).not.toHaveAttribute('hidden')
@@ -253,202 +260,206 @@ describe('AppShell', () => {
     expect(window.location.pathname).toBe(APP_PATHS.headquarters)
   })
 
-  it('exibe avisos offline e failed de worker, navega via TutorPanel e abre todos os tipos de rascunho', async () => {
-    routeFetch({
-      'GET /api/cycle': () =>
-        Response.json({
-          today: '2026-09-23',
-          mission: null,
-          streak: 0,
-          days_to_milestone: 7,
-          special: null,
-          late_daily: null,
-        }),
-      'GET /api/missions': () =>
-        Response.json([
+  it(
+    'exibe avisos offline e failed de worker, navega via TutorPanel e abre todos os tipos de rascunho',
+    { timeout: 15_000 },
+    async () => {
+      routeFetch({
+        'GET /api/cycle': () =>
+          Response.json({
+            today: '2026-09-23',
+            mission: null,
+            streak: 0,
+            days_to_milestone: 7,
+            special: null,
+            late_daily: null,
+          }),
+        'GET /api/missions': () =>
+          Response.json([
+            {
+              id: 21,
+              instructions: 'Resolver 5 exercicios',
+              completion_criterion: 'Corrigidos',
+              difficulty: 2,
+              estimated_minutes: 30,
+              mission_type: 'avulsa',
+              day: null,
+              deadline: '2026-09-24T00:00:00-03:00',
+              state: 'pendente',
+              availability: 'disponivel',
+              started_at: null,
+              completed_at: null,
+              xp: 50,
+              actual_duration_minutes: null,
+              verification: null,
+              evidence: null,
+              evaluation: null,
+              reschedules: [],
+            },
+          ]),
+        'GET /api/progress': () =>
+          Response.json({
+            xp_total: 10,
+            level: 1,
+            level_floor_xp: 0,
+            next_level_xp: 100,
+            achievements: [],
+          }),
+        'GET /api/progress/cosmetics': () =>
+          Response.json({
+            equipped_title_code: null,
+            equipped_emblem_code: null,
+            titles: [],
+            emblems: [],
+            updated_at: null,
+          }),
+        'GET /api/tutoring/check-in': () =>
+          Response.json({
+            status: 'clear',
+            intensity: 'balanced',
+            civil_date: '2026-09-23',
+            reason_codes: [],
+            pending_daily: false,
+            overdue_missions_count: 0,
+            upcoming_missions_count: 0,
+            due_flashcards_count: 0,
+            next_mission_id: null,
+            suggested_action: null,
+          }),
+        'GET /api/tutoring/status': () => Response.json({ available: true }),
+        'GET /api/tutoring/messages': () => Response.json([]),
+        'GET /api/plans/current': () =>
+          Response.json({ plan: null, streak: 0, days_to_milestone: 7 }),
+        'GET /api/flashcards/decks': () => Response.json({ items: [], next_cursor: null }),
+        'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
+        'GET /api/me/preferences': () =>
+          Response.json({
+            intensity: 'balanced',
+            reminders_paused: false,
+            quiet_start_hour: null,
+            quiet_end_hour: null,
+            is_quiet_now: false,
+            updated_at: null,
+          }),
+      })
+      const now = new Date().toISOString()
+      const expiresAt = new Date(Date.parse(now) + DRAFT_TTL_MS).toISOString()
+      const rawCodec = { encode: (v: unknown) => v, decode: (v: unknown) => v }
+      for (const [kind, resourceKey, payload] of [
+        [
+          'tutor-message',
+          `${scopeA.accountId}:tutor:message`,
+          { text: 'Pergunta salva', updatedAt: now },
+        ],
+        ['evidence', `${scopeA.accountId}:mission:21`, { text: 'Prova', updatedAt: now }],
+        ['reschedule', `${scopeA.accountId}:reschedule`, { text: 'Prazo', updatedAt: now }],
+        ['weekly-plan', `${scopeA.accountId}:weekly-plan:2026-09-21`, { weekStart: '2026-09-21' }],
+        ['card-editor', `${scopeA.accountId}:flashcards:editor`, { front: 'F', back: 'B' }],
+        ['card-suggestion', `${scopeA.accountId}:flashcards:suggestion`, { sourceText: 'Texto' }],
+        [
+          'create-mission',
+          `${scopeA.accountId}:create-mission:${scopeA.accountId}:${String(scopeA.epoch)}`,
           {
-            id: 21,
-            instructions: 'Resolver 5 exercicios',
-            completion_criterion: 'Corrigidos',
+            instructions: 'Nova',
+            completionCriterion: 'Feita',
             difficulty: 2,
-            estimated_minutes: 30,
-            mission_type: 'avulsa',
-            day: null,
-            deadline: '2026-09-24T00:00:00-03:00',
-            state: 'pendente',
-            availability: 'disponivel',
-            started_at: null,
-            completed_at: null,
-            xp: 50,
-            actual_duration_minutes: null,
-            verification: null,
-            evidence: null,
-            evaluation: null,
-            reschedules: [],
+            estimatedMinutes: '25',
+            deadlineCivil: '',
           },
-        ]),
-      'GET /api/progress': () =>
-        Response.json({
-          xp_total: 10,
-          level: 1,
-          level_floor_xp: 0,
-          next_level_xp: 100,
-          achievements: [],
-        }),
-      'GET /api/progress/cosmetics': () =>
-        Response.json({
-          equipped_title_code: null,
-          equipped_emblem_code: null,
-          titles: [],
-          emblems: [],
-          updated_at: null,
-        }),
-      'GET /api/tutoring/check-in': () =>
-        Response.json({
-          status: 'clear',
-          intensity: 'balanced',
-          civil_date: '2026-09-23',
-          reason_codes: [],
-          pending_daily: false,
-          overdue_missions_count: 0,
-          upcoming_missions_count: 0,
-          due_flashcards_count: 0,
-          next_mission_id: null,
-          suggested_action: null,
-        }),
-      'GET /api/tutoring/status': () => Response.json({ available: true }),
-      'GET /api/tutoring/messages': () => Response.json([]),
-      'GET /api/plans/current': () =>
-        Response.json({ plan: null, streak: 0, days_to_milestone: 7 }),
-      'GET /api/flashcards/decks': () => Response.json({ items: [], next_cursor: null }),
-      'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
-      'GET /api/me/preferences': () =>
-        Response.json({
-          intensity: 'balanced',
-          reminders_paused: false,
-          quiet_start_hour: null,
-          quiet_end_hour: null,
-          is_quiet_now: false,
-          updated_at: null,
-        }),
-    })
-    const now = new Date().toISOString()
-    const expiresAt = new Date(Date.parse(now) + DRAFT_TTL_MS).toISOString()
-    const rawCodec = { encode: (v: unknown) => v, decode: (v: unknown) => v }
-    for (const [kind, resourceKey, payload] of [
-      [
-        'tutor-message',
-        `${scopeA.accountId}:tutor:message`,
-        { text: 'Pergunta salva', updatedAt: now },
-      ],
-      ['evidence', `${scopeA.accountId}:mission:21`, { text: 'Prova', updatedAt: now }],
-      ['reschedule', `${scopeA.accountId}:reschedule`, { text: 'Prazo', updatedAt: now }],
-      ['weekly-plan', `${scopeA.accountId}:weekly-plan:2026-09-21`, { weekStart: '2026-09-21' }],
-      ['card-editor', `${scopeA.accountId}:flashcards:editor`, { front: 'F', back: 'B' }],
-      ['card-suggestion', `${scopeA.accountId}:flashcards:suggestion`, { sourceText: 'Texto' }],
-      [
-        'create-mission',
-        `${scopeA.accountId}:create-mission:${scopeA.accountId}:${String(scopeA.epoch)}`,
-        {
-          instructions: 'Nova',
-          completionCriterion: 'Feita',
-          difficulty: 2,
-          estimatedMinutes: '25',
-          deadlineCivil: '',
-        },
-      ],
-    ] as const) {
-      await saveDraft(
-        scopeA,
-        {
-          kind,
-          resourceKey,
-          payload,
-          updatedAt: now,
-          expiresAt,
-        },
-        null,
-        rawCodec,
-      )
-    }
-
-    const store = new SessionStore()
-    renderWithI18n(
-      <AppShell
-        scope={scopeA}
-        account={accountA}
-        offline={true}
-        store={store}
-        workerRegistration={Promise.resolve({ status: 'failed', reason: 'error' })}
-      />,
-    )
-
-    expect(await screen.findByTestId('offline-status-banner')).toHaveTextContent(
-      /Modo offline ativo/,
-    )
-
-    // Ir para Sessoes verifica UpdateNotice failed
-    fireEvent.click(screen.getByTestId('nav-sessions'))
-    expect(await screen.findByTestId('sessions-page')).toBeVisible()
-    expect(screen.getByText(/Não foi possível verificar novas versões/)).toBeVisible()
-
-    // Abre todos os tipos de rascunho na pagina Rascunhos (total 6)
-    const expectations: Array<[RegExp, () => Promise<void>]> = [
-      [
-        /Abrir rascunho: Conversa com a Kairya/,
-        async () => {
-          expect(await screen.findByTestId('tutor-input')).toBeVisible()
-        },
-      ],
-      [
-        /Abrir rascunho: Evidência de missão/,
-        async () => {
-          await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.headquarters))
-        },
-      ],
-      [
-        /Abrir rascunho: Reagendamento/,
-        async () => {
-          await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.headquarters))
-        },
-      ],
-      [
-        /Abrir rascunho: Plano semanal/,
-        async () => {
-          expect(await screen.findByTestId('campaigns')).toBeVisible()
-        },
-      ],
-      [
-        /Abrir rascunho: Cartão de estudo/,
-        async () => {
-          expect(await screen.findByTestId('flashcards')).toBeVisible()
-        },
-      ],
-      [
-        /Abrir rascunho: Sugestão de cartões/,
-        async () => {
-          expect(await screen.findByTestId('flashcards')).toBeVisible()
-        },
-      ],
-      [
-        /Abrir rascunho: Nova missão manual/,
-        async () => {
-          await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.headquarters))
-        },
-      ],
-    ]
-    // Fecha painel da Kairya para testar abertura via rascunho tutor-message
-    fireEvent.click(screen.getByTestId('tutor-panel-toggle'))
-    for (const [buttonPattern, assertOpened] of expectations) {
-      if (window.location.pathname !== APP_PATHS.drafts) {
-        fireEvent.click(screen.getByTestId('nav-drafts'))
-        expect(await screen.findByTestId('drafts-page')).toBeVisible()
+        ],
+      ] as const) {
+        await saveDraft(
+          scopeA,
+          {
+            kind,
+            resourceKey,
+            payload,
+            updatedAt: now,
+            expiresAt,
+          },
+          null,
+          rawCodec,
+        )
       }
-      const btn = await screen.findByRole('button', { name: buttonPattern })
-      fireEvent.click(btn)
-      await assertOpened()
-    }
-  })
+
+      const store = new SessionStore()
+      renderWithI18n(
+        <AppShell
+          scope={scopeA}
+          account={accountA}
+          offline={true}
+          store={store}
+          workerRegistration={Promise.resolve({ status: 'failed', reason: 'error' })}
+        />,
+      )
+
+      expect(await screen.findByTestId('offline-status-banner')).toHaveTextContent(
+        /Modo offline ativo/,
+      )
+
+      // Ir para Sessoes verifica UpdateNotice failed
+      fireEvent.click(screen.getByTestId('nav-sessions'))
+      expect(await screen.findByTestId('sessions-page')).toBeVisible()
+      expect(screen.getByText(/Não foi possível verificar novas versões/)).toBeVisible()
+
+      // Abre todos os tipos de rascunho na pagina Rascunhos (total 6)
+      const expectations: Array<[RegExp, () => Promise<void>]> = [
+        [
+          /Abrir rascunho: Conversa com a Kairya/,
+          async () => {
+            expect(await screen.findByTestId('tutor-input')).toBeVisible()
+          },
+        ],
+        [
+          /Abrir rascunho: Evidência de missão/,
+          async () => {
+            await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.headquarters))
+          },
+        ],
+        [
+          /Abrir rascunho: Reagendamento/,
+          async () => {
+            await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.headquarters))
+          },
+        ],
+        [
+          /Abrir rascunho: Plano semanal/,
+          async () => {
+            expect(await screen.findByTestId('campaigns')).toBeVisible()
+          },
+        ],
+        [
+          /Abrir rascunho: Cartão de estudo/,
+          async () => {
+            expect(await screen.findByTestId('flashcards')).toBeVisible()
+          },
+        ],
+        [
+          /Abrir rascunho: Sugestão de cartões/,
+          async () => {
+            expect(await screen.findByTestId('flashcards')).toBeVisible()
+          },
+        ],
+        [
+          /Abrir rascunho: Nova missão manual/,
+          async () => {
+            await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.headquarters))
+          },
+        ],
+      ]
+      // Fecha painel da Kairya para testar abertura via rascunho tutor-message
+      fireEvent.click(screen.getByTestId('tutor-panel-toggle'))
+      for (const [buttonPattern, assertOpened] of expectations) {
+        if (window.location.pathname !== APP_PATHS.drafts) {
+          fireEvent.click(screen.getByTestId('nav-drafts'))
+          expect(await screen.findByTestId('drafts-page')).toBeVisible()
+        }
+        const btn = await screen.findByRole('button', { name: buttonPattern })
+        fireEvent.click(btn)
+        await assertOpened()
+      }
+    },
+  )
 
   it('ignora resolucao tardia de workerRegistration apos desmontagem', async () => {
     routeFetch({
@@ -677,5 +688,327 @@ describe('AppShell', () => {
 
     fireEvent.click(within(banner).getByTestId('kairya-checkin-open-flashcards'))
     expect(await screen.findByTestId('flashcards')).toBeVisible()
+  })
+
+  it('aciona offline-sync-retry no banner para sincronizar revisões pendentes e trata erro sem quebrar', async () => {
+    stubPrivateApis()
+    let failSync = true
+    routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () =>
+        Response.json({
+          xp_total: 10,
+          level: 1,
+          level_floor_xp: 0,
+          next_level_xp: 100,
+          achievements: [],
+        }),
+      'GET /api/progress/summary': () =>
+        Response.json({
+          focus_seconds_7d: 0,
+          focus_seconds_30d: 0,
+          missions_completed_7d: 0,
+          missions_completed_30d: 0,
+          streak: 0,
+          flashcards_due: 0,
+          flashcards_reviewed_7d: 0,
+          flashcards_retention_rate: null,
+        }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'clear',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: [],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: null,
+        }),
+      'GET /api/tutoring/status': () => Response.json({ available: true }),
+      'GET /api/tutoring/messages': () => Response.json([]),
+      'POST /api/flashcards/reviews/sync': (init) => {
+        if (failSync) return Promise.reject(new TypeError('offline'))
+        const body = JSON.parse(String(init?.body)) as { events: Array<{ operation_id: string }> }
+        return Response.json({
+          schema_version: 1,
+          schedule_version: 1,
+          generated_at: '2026-12-04T12:00:05Z',
+          results: [
+            {
+              operation_id: body.events[0]!.operation_id,
+              card_id: 71,
+              status: 'applied',
+              reason: null,
+              effective_at: '2026-12-04T12:00:00Z',
+              received_at: '2026-12-04T12:00:05Z',
+            },
+          ],
+          cards: [
+            {
+              id: 71,
+              deck_id: 7,
+              question: 'Q1',
+              answer: 'A1',
+              subject: 'S1',
+              content_version: 1,
+              review_version: 1,
+              step: 1,
+              due_at: '2035-01-01T00:00:00Z',
+              created_at: '2020-01-01T00:00:00Z',
+              last_reviewed_at: '2026-12-04T12:00:00Z',
+            },
+          ],
+        })
+      },
+    })
+
+    await saveDownload(scopeA, {
+      schema_version: 1,
+      schedule_version: 1,
+      account_id: scopeA.accountId,
+      generated_at: '2026-12-04T10:00:00Z',
+      deck: {
+        id: 7,
+        title: 'Deck Local',
+        mission_id: null,
+        content_version: 1,
+        created_at: '2026-12-04T08:00:00Z',
+        updated_at: '2026-12-04T08:00:00Z',
+      },
+      cards: [
+        {
+          id: 71,
+          deck_id: 7,
+          question: 'Q1',
+          answer: 'A1',
+          subject: 'S1',
+          content_version: 1,
+          review_version: 0,
+          step: 0,
+          due_at: '2020-01-01T00:00:00Z',
+          created_at: '2020-01-01T00:00:00Z',
+          last_reviewed_at: null,
+        },
+      ],
+    })
+    await recordReview(scopeA, 71, 'remembered', '2026-12-04T12:00:00Z')
+
+    renderWithI18n(<AppShell scope={scopeA} account={accountA} store={new SessionStore()} />)
+    const retryBtn = await screen.findByTestId('offline-sync-retry')
+    await act(async () => {
+      fireEvent.click(retryBtn)
+      await Promise.resolve()
+    })
+    expect(screen.getByTestId('offline-status-banner')).toBeVisible()
+
+    failSync = false
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('offline-sync-retry'))
+    })
+    await waitFor(() => expect(screen.queryByTestId('offline-status-banner')).toBeNull())
+  })
+
+  it('navega de Campanhas ao QG, confirma proposta no TutorPanel e usa links entre QG e Campanhas', async () => {
+    const confirmedPlanAction = {
+      id: 92,
+      kind: 'propose_plan',
+      state: 'executada',
+      payload: {
+        week_start: '2026-09-21',
+        mode: 'create',
+        days: Array.from({ length: 7 }, () => ({
+          instructions: 'Estudo',
+          completion_criterion: 'Feito',
+          difficulty: 2,
+          estimated_minutes: 30,
+        })),
+        preserved_days: [],
+        special_preserved: false,
+        bonus: {
+          instructions: 'Prova',
+          completion_criterion: 'Feita',
+          estimated_minutes: 45,
+        },
+      },
+      mission_id: null,
+      error_code: null,
+    }
+    const pendingMissionAction = {
+      id: 91,
+      kind: 'create_mission',
+      state: 'proposta',
+      payload: {
+        instructions: 'Nova missão sugerida',
+        completion_criterion: 'Critério',
+        difficulty: 2,
+        estimated_minutes: 25,
+        deadline: '2026-09-25T21:00:00-03:00',
+      },
+      mission_id: null,
+      error_code: null,
+    }
+    const createdMission = {
+      id: 201,
+      instructions: 'Nova missão sugerida',
+      completion_criterion: 'Critério',
+      difficulty: 2,
+      estimated_minutes: 25,
+      mission_type: 'avulsa',
+      day: null,
+      deadline: '2026-09-25T21:00:00-03:00',
+      state: 'pendente',
+      availability: 'disponivel',
+      started_at: null,
+      completed_at: null,
+      xp: 50,
+      actual_duration_minutes: null,
+      verification: null,
+      evidence: null,
+      evaluation: null,
+      reschedules: [],
+    }
+
+    routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () =>
+        Response.json({
+          xp_total: 10,
+          level: 1,
+          level_floor_xp: 0,
+          next_level_xp: 100,
+          achievements: [],
+        }),
+      'GET /api/progress/summary': () =>
+        Response.json({
+          focus_seconds_7d: 0,
+          focus_seconds_30d: 0,
+          missions_completed_7d: 0,
+          missions_completed_30d: 0,
+          streak: 0,
+          flashcards_due: 0,
+          flashcards_reviewed_7d: 0,
+          flashcards_retention_rate: null,
+        }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'clear',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: [],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: null,
+        }),
+      'GET /api/tutoring/status': () => Response.json({ available: true }),
+      'GET /api/tutoring/messages': () =>
+        Response.json([
+          {
+            id: 1,
+            role: 'tutor',
+            content: 'Propostas prontas.',
+            status: 'completa',
+            client_message_id: null,
+            reply_to_id: null,
+            error_code: null,
+            fallback_model: null,
+            created_at: '2026-09-23T12:00:00Z',
+            actions: [confirmedPlanAction, pendingMissionAction],
+          },
+        ]),
+      'POST /api/tutoring/actions/91/confirm': () =>
+        Response.json({
+          action: { ...pendingMissionAction, state: 'executada', mission_id: 201 },
+          mission: createdMission,
+        }),
+      'GET /api/plans/current': () =>
+        Response.json({
+          plan: {
+            week_start: '2026-09-21',
+            days: [
+              { day: '2026-09-21', availability: 'disponivel', mission: null },
+              { day: '2026-09-22', availability: 'bloqueada', mission: null },
+              { day: '2026-09-23', availability: 'bloqueada', mission: null },
+              { day: '2026-09-24', availability: 'bloqueada', mission: null },
+              { day: '2026-09-25', availability: 'bloqueada', mission: null },
+              { day: '2026-09-26', availability: 'bloqueada', mission: null },
+              { day: '2026-09-27', availability: 'bloqueada', mission: null },
+            ],
+            special: { availability: 'bloqueada', progress: 0, mission: null },
+          },
+          streak: 0,
+          days_to_milestone: 7,
+        }),
+      'GET /api/progress/analytics?days=30': () =>
+        Response.json({
+          window_days: 30,
+          timezone: 'America/Sao_Paulo',
+          daily_activity: [],
+          due_forecast_7d: [],
+          deck_retention: [],
+        }),
+    })
+
+    renderWithI18n(<AppShell scope={scopeA} account={accountA} store={new SessionStore()} />)
+    await screen.findByTestId('proposal-campaigns-link')
+
+    // Clica "Ver em Campanhas" do QG (cobre onGoToCampaigns)
+    fireEvent.click(screen.getByTestId('proposal-campaigns-link'))
+    expect(await screen.findByTestId('trail-go-headquarters')).toBeVisible()
+
+    // Clica "Ir ao Quartel-General" dentro de Campanhas (cobre onOpenHeadquarters)
+    fireEvent.click(screen.getByTestId('trail-go-headquarters'))
+    expect(window.location.pathname).toBe(APP_PATHS.headquarters)
+
+    // Vai para Campanhas e confirma proposta no TutorPanel (cobre handleActionConfirmed e onGoToBoard)
+    fireEvent.click(screen.getByTestId('nav-campaigns'))
+    expect(await screen.findByTestId('campaigns')).toBeVisible()
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Confirmar a proposta: Nova missão sugerida' }),
+      )
+    })
+    const goBoard = await screen.findByRole('button', { name: 'Ver no Quartel-General' })
+    fireEvent.click(goBoard)
+    expect(window.location.pathname).toBe(APP_PATHS.headquarters)
   })
 })

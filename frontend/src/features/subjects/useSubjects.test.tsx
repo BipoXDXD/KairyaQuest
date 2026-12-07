@@ -1,7 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
 import { setSessionContext } from '../../shared/api/sessionContext'
+import { openLocalDatabase } from '../../shared/storage/localDatabase'
+import { saveSnapshot } from '../../shared/storage/snapshotCache'
 import type { SessionScope } from '../../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../../shared/types/activity'
 import { pendingUntilAborted, routeFetch } from '../../test/fetchRoutes'
@@ -225,5 +228,110 @@ describe('features/subjects/useSubjects', () => {
     const immediate = renderHook(() => useSubjects({ scope }))
     immediate.unmount()
     await Promise.resolve()
+  })
+
+  it('salva snapshot online e exibe snapshot offline em erro de transporte bloqueando mutações', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const db = await openLocalDatabase()
+    await db.activateSession(scope)
+
+    let fail = false
+    routeFetch({
+      'GET /api/subjects': () =>
+        fail ? Promise.reject(new TypeError('offline')) : Response.json([sampleSubject]),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+    })
+
+    const online = renderHook(() => useSubjects({ scope }))
+    await waitFor(() => expect(online.result.current.state.status).toBe('loaded'))
+    expect(online.result.current.snapshotSyncedAt).toBeNull()
+    online.unmount()
+
+    fail = true
+    const offline = renderHook(() => useSubjects({ scope }))
+    await waitFor(() => expect(offline.result.current.snapshotSyncedAt).not.toBeNull())
+    expect(offline.result.current.state).toEqual({ status: 'loaded', subjects: [sampleSubject] })
+    expect(offline.result.current.mutationsDisabled).toBe(true)
+    await act(async () => {
+      expect(await offline.result.current.createSubject({ title: 'Bloqueada' })).toBe(false)
+    })
+    offline.unmount()
+
+    // Desmontar antes da leitura de snapshot resolver nao atualiza estado
+    let resolveDelayedErr!: (r: Response) => void
+    routeFetch({
+      'GET /api/subjects': () =>
+        new Promise<Response>((resolve) => {
+          resolveDelayedErr = resolve
+        }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+    })
+    const abortTest = renderHook(() => useSubjects({ scope }))
+    await waitFor(() => expect(typeof resolveDelayedErr).toBe('function'))
+    abortTest.unmount()
+    await act(async () => {
+      resolveDelayedErr(Response.json([]))
+      await Promise.resolve()
+    })
+
+    // Sem scope nao grava snapshot
+    routeFetch({
+      'GET /api/subjects': () => Response.json([sampleSubject]),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+    })
+    const withoutScope = renderHook(() => useSubjects({}))
+    await waitFor(() => expect(withoutScope.result.current.state.status).toBe('loaded'))
+    withoutScope.unmount()
+
+    // Snapshot invalido é descartado e erro 500 com navigator.onLine=false cai no snapshot
+    for (const invalid of ['bad', { subjects: 'x', missions: [], decks: [] }]) {
+      await saveSnapshot(scope, 'subjects', invalid, '2026-12-07T12:00:00.000Z')
+      routeFetch({
+        'GET /api/subjects': () => Promise.reject(new TypeError('offline')),
+        'GET /api/missions': () => Response.json([]),
+        'GET /api/flashcards/decks?limit=100': () =>
+          Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+      })
+      const bad = renderHook(() => useSubjects({ scope }))
+      await waitFor(() => expect(bad.result.current.state.status).toBe('error'))
+      expect(bad.result.current.snapshotSyncedAt).toBeNull()
+      bad.unmount()
+    }
+
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await saveSnapshot(scope, 'subjects', { subjects: [sampleSubject], missions: [], decks: [] })
+    routeFetch({
+      'GET /api/subjects': () => Response.json({ detail: 'err' }, { status: 500 }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+    })
+    const navOff = renderHook(() => useSubjects({ scope }))
+    await waitFor(() => expect(navOff.result.current.snapshotSyncedAt).not.toBeNull())
+    navOff.unmount()
+
+    // Aborto enquanto loadSnapshot esta em curso
+    routeFetch({
+      'GET /api/subjects': () => Promise.reject(new TypeError('offline')),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+    })
+    const abortDuringIdb = renderHook(() => useSubjects({ scope }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    abortDuringIdb.unmount()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    db.close()
   })
 })

@@ -90,6 +90,7 @@ def test_env_example_declara_defaults_fechados_auth_e_email() -> None:
     )
     assert declared == {
         "KAIRYAQUEST_EMAIL_ENABLED": "false",
+        "KAIRYAQUEST_EMAIL_PROVIDER": "resend",
         "KAIRYAQUEST_EMAIL_API_KEY": "",
         "KAIRYAQUEST_EMAIL_FROM": "",
         "KAIRYAQUEST_EMAIL_PUBLIC_BASE_URL": "",

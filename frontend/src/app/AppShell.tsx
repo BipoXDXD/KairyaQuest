@@ -13,13 +13,17 @@ import { flushSync } from 'react-dom'
 import type { SessionStore } from '../features/auth'
 import type { LanternTrailHandle } from '../features/campaigns'
 import type { DraftEditorTarget } from '../features/drafts'
-import { countLocalDueCards, listOutbox } from '../features/flashcards'
+import {
+  countLocalDueCards,
+  listOutbox,
+  syncPendingReviews,
+  syncReviewsApi,
+} from '../features/flashcards'
 import { KairyaBubble } from '../features/kairya'
 import { TutorPanel, type TutorPanelHandle } from '../features/tutoring'
 import { Campaigns } from '../pages/Campaigns'
 import type { FlashcardsSection } from '../pages/Flashcards'
 import { Headquarters, type HeadquartersHandle } from '../pages/Headquarters'
-import { NotFoundPage, SessionsPage } from '../pages/AccountPages'
 import {
   CAMPAIGNS_HEADING_ID,
   DRAFTS_HEADING_ID,
@@ -55,6 +59,12 @@ const LazyFlashcards = lazy(() =>
 const LazyDrafts = lazy(() => import('../pages/Drafts').then((m) => ({ default: m.Drafts })))
 const LazySubjects = lazy(() => import('../pages/Subjects').then((m) => ({ default: m.Subjects })))
 const LazyJournal = lazy(() => import('../pages/Journal').then((m) => ({ default: m.Journal })))
+const LazySessionsPage = lazy(() =>
+  import('../pages/AccountPages').then((m) => ({ default: m.SessionsPage })),
+)
+const LazyNotFoundPage = lazy(() =>
+  import('../pages/AccountPages').then((m) => ({ default: m.NotFoundPage })),
+)
 
 function LazyRouteFocus({
   targetId,
@@ -143,6 +153,7 @@ export function AppShell({
   const [planResourceKey, setPlanResourceKey] = useState<string | undefined>(undefined)
   const [dueFlashcardsCount, setDueFlashcardsCount] = useState(0)
   const [pendingSyncCount, setPendingSyncCount] = useState(0)
+  const [syncingOffline, setSyncingOffline] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -301,6 +312,25 @@ export function AppShell({
     campaigns.current?.refresh()
   }, [])
 
+  const handleRetrySync = useCallback(async () => {
+    setSyncingOffline(true)
+    try {
+      await syncPendingReviews(scope, activity, (events, capturedScope) =>
+        syncReviewsApi(capturedScope, { events }),
+      )
+      const [count, outbox] = await Promise.all([countLocalDueCards(scope), listOutbox(scope)])
+      setDueFlashcardsCount(count)
+      setPendingSyncCount(outbox.length)
+      headquarters.current?.refresh()
+      campaigns.current?.refresh()
+    } catch {
+      // Falha silenciosa: o banner permanece visível para nova tentativa.
+    } finally {
+      setBrowserOffline(!navigator.onLine)
+      setSyncingOffline(false)
+    }
+  }, [activity, scope])
+
   const isOffline = offline || browserOffline
 
   return (
@@ -328,7 +358,14 @@ export function AppShell({
 
           {(isOffline || pendingSyncCount > 0 || activitySnapshot.frozen) && (
             <div className="mb-4 flex flex-col gap-2">
-              <OfflineStatusBanner offline={isOffline} pendingSyncCount={pendingSyncCount} />
+              <OfflineStatusBanner
+                offline={isOffline}
+                pendingSyncCount={pendingSyncCount}
+                syncing={syncingOffline}
+                onRetrySync={() => {
+                  void handleRetrySync()
+                }}
+              />
               {activitySnapshot.frozen && (
                 <p
                   role="alert"
@@ -380,7 +417,7 @@ export function AppShell({
 
             {route.kind === 'journal' && (
               <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
-                <LazyJournal />
+                <LazyJournal scope={scope} />
                 <LazyRouteFocus
                   targetId={JOURNAL_HEADING_ID}
                   area="journal"
@@ -425,15 +462,22 @@ export function AppShell({
 
             {route.kind === 'sessions' && (
               <div className="flex flex-col gap-6">
-                <SessionsPage
-                  scope={scope}
-                  account={account}
-                  offlineReady={offlineReady}
-                  activity={activity}
-                  store={store}
-                  readOnly={activitySnapshot.frozen}
-                  onLoggedOut={onLoggedOut}
-                />
+                <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
+                  <LazySessionsPage
+                    scope={scope}
+                    account={account}
+                    offlineReady={offlineReady}
+                    activity={activity}
+                    store={store}
+                    readOnly={activitySnapshot.frozen}
+                    onLoggedOut={onLoggedOut}
+                  />
+                  <LazyRouteFocus
+                    targetId={SESSIONS_HEADING_ID}
+                    area="sessions"
+                    pendingRef={pendingLazyFocus}
+                  />
+                </Suspense>
                 {(updateSlot.status === 'unsupported' || updateSlot.status === 'failed') && (
                   <UpdateNotice registration={updateSlot.status} />
                 )}
@@ -441,10 +485,12 @@ export function AppShell({
             )}
 
             {route.kind === 'not-found' && (
-              <NotFoundPage
-                homeHref={APP_PATHS.headquarters}
-                onNavigateHome={() => navigateArea('headquarters')}
-              />
+              <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
+                <LazyNotFoundPage
+                  homeHref={APP_PATHS.headquarters}
+                  onNavigateHome={() => navigateArea('headquarters')}
+                />
+              </Suspense>
             )}
           </ErrorBoundary>
 

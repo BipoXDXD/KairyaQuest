@@ -17,11 +17,17 @@ from kairyaquest.core.validation import TextoPersistivel, rejeitar_nul
 from kairyaquest.modules.missions.cycle_schemas import PlanRead
 from kairyaquest.modules.missions.domain import MotivoDoReagendamento
 from kairyaquest.modules.missions.schemas import (
+    DIFICULDADE_MAXIMA,
+    DIFICULDADE_MINIMA,
     MAIOR_INTEIRO_DA_COLUNA,
+    MINUTOS_MINIMOS,
     TAMANHO_MAXIMO_DO_IDENTIFICADOR,
+    EvaluationSummaryRead,
     MissionRead,
     PrazoComFuso,
+    TextoDaEvidencia,
 )
+from kairyaquest.modules.progression.schemas import RewardRead
 from kairyaquest.modules.tutoring.domain import (
     EstadoDaAcao,
     Papel,
@@ -43,6 +49,13 @@ CAMPOS_DO_RETRATO = ("instructions", "previous_deadline")
 # no `payload` de `propose_plan` para o cartao distinguir criacao x replanejamento
 # e mostrar quais dias/especial serao preservados.
 CAMPOS_DO_RETRATO_DO_PLANO = ("mode", "preserved_days", "special_preserved")
+
+# O retrato de instrucoes da missao gravado pelo backend nas ferramentas da Fase 5.
+CAMPOS_DO_RETRATO_DA_MISSAO = ("mission_instructions",)
+CAMPOS_INTERNOS_DA_DIVISAO = ("mission_instructions", "created_mission_ids")
+
+MINIMO_PARTES_DA_DIVISAO = 2
+MAXIMO_PARTES_DA_DIVISAO = 5
 
 
 def _prazo_em_texto(valor: object) -> object:
@@ -90,6 +103,46 @@ class RetratoDoReagendamento(BaseModel):
 
     instructions: str
     previous_deadline: datetime
+
+
+class SplitMissionPart(BaseModel):
+    """Uma das partes propostas por `split_mission` (compativel com `MissionCreate`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    instructions: TextoPersistivel = Field(min_length=1)
+    completion_criterion: TextoPersistivel = Field(min_length=1)
+    difficulty: StrictInt = Field(ge=DIFICULDADE_MINIMA, le=DIFICULDADE_MAXIMA)
+    estimated_minutes: StrictInt = Field(ge=MINUTOS_MINIMOS, le=MAIOR_INTEIRO_DA_COLUNA)
+    deadline: Annotated[PrazoComFuso, BeforeValidator(_prazo_em_texto)]
+
+
+class SplitMissionProposal(BaseModel):
+    """A entrada de `split_mission`: divide uma avulsa aberta em 2..5 partes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mission_id: StrictInt = Field(ge=1, le=MAIOR_INTEIRO_DA_COLUNA)
+    parts: list[SplitMissionPart] = Field(
+        min_length=MINIMO_PARTES_DA_DIVISAO, max_length=MAXIMO_PARTES_DA_DIVISAO
+    )
+
+
+class SubmitActivityProposal(BaseModel):
+    """A entrada de `submit_activity`: registra evidencia de conclusao."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mission_id: StrictInt = Field(ge=1, le=MAIOR_INTEIRO_DA_COLUNA)
+    evidence_text: TextoDaEvidencia
+
+
+class RequestEvaluationProposal(BaseModel):
+    """A entrada de `request_reward_evaluation`: solicita avaliacao da Kairya."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mission_id: StrictInt = Field(ge=1, le=MAIOR_INTEIRO_DA_COLUNA)
 
 
 class MessageCreate(BaseModel):
@@ -150,7 +203,10 @@ class ActionConfirm(BaseModel):
 class ConfirmRead(BaseModel):
     action: ActionRead
     mission: MissionRead | None = None
+    created_missions: list[MissionRead] = Field(default_factory=list)
     plan: PlanRead | None = None
+    evaluation: EvaluationSummaryRead | None = None
+    reward: RewardRead | None = None
 
 
 class RejectRead(BaseModel):

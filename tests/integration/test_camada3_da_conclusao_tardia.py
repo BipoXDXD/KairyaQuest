@@ -62,6 +62,9 @@ def test_o_contexto_traz_a_diaria_de_ontem_tardia_e_a_avulsa_pelo_id(
         TipoDeAcao.CRIAR_MISSAO.value,
         TipoDeAcao.REAGENDAR_MISSAO.value,
         TipoDeAcao.PROPOR_PLANO.value,
+        TipoDeAcao.DIVIDIR_MISSAO.value,
+        TipoDeAcao.ENVIAR_ATIVIDADE.value,
+        TipoDeAcao.PEDIR_AVALIACAO.value,
     ]
     assert len(falso.recebidas) == 1
 

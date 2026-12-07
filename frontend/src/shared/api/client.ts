@@ -360,17 +360,58 @@ export const READ_TIMEOUT_MS = 20_000
  * chama continua abortando o pedido, e esse aborto NAO vira prazo: quem
  * cancelou sabe por que cancelou.
  */
+type JsonReadSuccessListener = (path: string, data: unknown) => void
+type JsonReadErrorListener = (path: string, error: unknown) => void
+
+const jsonReadSuccessListeners = new Set<JsonReadSuccessListener>()
+const jsonReadErrorListeners = new Set<JsonReadErrorListener>()
+
+/** Observa respostas GET bem-sucedidas sem disparar novas requisições HTTP. */
+export function subscribeJsonReadSuccess(listener: JsonReadSuccessListener): () => void {
+  jsonReadSuccessListeners.add(listener)
+  return () => {
+    jsonReadSuccessListeners.delete(listener)
+  }
+}
+
+/** Observa falhas de leitura GET para fallback de snapshot offline. */
+export function subscribeJsonReadError(listener: JsonReadErrorListener): () => void {
+  jsonReadErrorListeners.add(listener)
+  return () => {
+    jsonReadErrorListeners.delete(listener)
+  }
+}
+
 export async function requestJson<T>(
   path: string,
   signal?: AbortSignal,
   options: HttpOptions = {},
 ): Promise<T> {
-  return sendWithin<T>(
-    path,
-    { ...options, headers: { Accept: 'application/json' } },
-    READ_TIMEOUT_MS,
-    signal,
-  )
+  try {
+    const data = await sendWithin<T>(
+      path,
+      { ...options, headers: { Accept: 'application/json' } },
+      READ_TIMEOUT_MS,
+      signal,
+    )
+    for (const listener of jsonReadSuccessListeners) {
+      try {
+        listener(path, data)
+      } catch {
+        // Observadores passivos não podem interromper a leitura HTTP.
+      }
+    }
+    return data
+  } catch (error) {
+    for (const listener of jsonReadErrorListeners) {
+      try {
+        listener(path, error)
+      } catch {
+        // Observadores passivos não podem mascarar a falha original.
+      }
+    }
+    throw error
+  }
 }
 
 /** Opcoes do `requestText`. */

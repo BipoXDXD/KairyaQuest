@@ -226,3 +226,23 @@ class CursorInvalidoError(DomainError):
 
 class LimiteDeMateriasError(DomainError):
     """Atingido o limite de materias ativas ou de vinculos permitidos por materia."""
+
+
+class DivisaoInvalidaError(DomainError):
+    """A missao nao pode ser dividida (foi concluida ou pertence ao ciclo)."""
+
+
+class EnvioInvalidoError(DomainError):
+    """A missao ja possui evidencia registrada e nao aceita novo envio."""
+
+
+class AvaliacaoJaConcluidaError(DomainError):
+    """A missao ja possui avaliacao concluida."""
+
+
+class AvaliacaoDaTutoriaFalhouError(DomainError):
+    """A avaliacao disparada via acao da tutoria falhou no provedor."""
+
+    def __init__(self, codigo: str) -> None:
+        super().__init__(f"a avaliacao falhou ({codigo})")
+        self.codigo = codigo

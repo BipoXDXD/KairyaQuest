@@ -314,7 +314,14 @@ test('(3) a Kairya propoe reagendar, a pessoa confirma e o quadro mostra o prazo
   const nomes = ((recebidas[0]?.body as PedidoAoFalso).tools ?? [])
     .map((f) => f.function.name)
     .sort()
-  expect(nomes).toEqual(['create_mission', 'propose_plan', 'reschedule_mission'])
+  expect(nomes).toEqual([
+    'create_mission',
+    'propose_plan',
+    'request_reward_evaluation',
+    'reschedule_mission',
+    'split_mission',
+    'submit_activity',
+  ])
 
   // Antes da confirmacao, nada mudou no servidor: proposta nao e acao.
   expect((await lerMissao(request, criada.id)).reschedules).toHaveLength(0)

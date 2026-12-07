@@ -20,7 +20,15 @@ export type { ActionRead, MessageRead } from './types'
 // alvos de 44px em cada estado; como o resto de `src`, ela só enxerga o index.
 export { RescheduleProposalCard } from './RescheduleProposalCard'
 export { useActionKeys } from './useActionKeys'
-export type { ActionState, RescheduleMissionAction } from './types'
+export type {
+  ActionKind,
+  ActionState,
+  ConfirmRead,
+  RequestEvaluationAction,
+  RescheduleMissionAction,
+  SplitMissionAction,
+  SubmitActivityAction,
+} from './types'
 // Tabelas e descritores de falha: o teste de comprimento dos textos de erro
 // (`shared/i18n`) audita as mensagens de todas as features de uma vez.
 export { ACTION_FAILURE_BY_CODE, describeActionFailure, failedActionText } from './actionFailure'

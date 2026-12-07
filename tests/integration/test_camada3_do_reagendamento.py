@@ -55,6 +55,9 @@ def test_o_contexto_mostra_a_missao_avulsa_pendente_pelo_id(
         TipoDeAcao.CRIAR_MISSAO.value,
         TipoDeAcao.REAGENDAR_MISSAO.value,
         TipoDeAcao.PROPOR_PLANO.value,
+        TipoDeAcao.DIVIDIR_MISSAO.value,
+        TipoDeAcao.ENVIAR_ATIVIDADE.value,
+        TipoDeAcao.PEDIR_AVALIACAO.value,
     ]
     assert len(falso.recebidas) == 1
 
