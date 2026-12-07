@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import {
   CycleSection,
   type CycleSectionHandle,
@@ -6,11 +6,14 @@ import {
   type MissionListHandle,
 } from '../features/missions'
 import {
+  EquippedCosmeticBadge,
   ProgressPanel,
+  type EquippedCosmeticBadgeHandle,
   type ProgressPanelHandle,
   StudySummaryPanel,
   type StudySummaryPanelHandle,
 } from '../features/progression'
+import { KairyaCheckInBanner } from '../features/tutoring'
 import { useT } from '../shared/i18n/useT'
 import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort } from '../shared/types/activity'
@@ -42,27 +45,41 @@ export function Headquarters({
   hidden = false,
   scope,
   activity,
+  onOpenFlashcards,
+  onTalkToKairya,
 }: {
   ref?: Ref<HeadquartersHandle>
   hidden?: boolean
   scope?: SessionScope
   activity?: ActivityPort
+  onOpenFlashcards?: () => void
+  onTalkToKairya?: () => void
 } = {}) {
   const t = useT()
   const board = useRef<MissionListHandle>(null)
   const progress = useRef<ProgressPanelHandle>(null)
   const studySummary = useRef<StudySummaryPanelHandle>(null)
+  const cosmeticBadge = useRef<EquippedCosmeticBadgeHandle>(null)
   const cycle = useRef<CycleSectionHandle>(null)
+  const [checkInRefresh, setCheckInRefresh] = useState(0)
   const wasHidden = useRef(hidden)
   const refreshProgress = useCallback(() => {
     progress.current!.refresh()
     studySummary.current!.refresh()
+    cosmeticBadge.current!.refresh()
+    setCheckInRefresh((n) => n + 1)
   }, [])
   const refresh = useCallback(() => {
     board.current!.reload()
     cycle.current!.refresh()
-    progress.current!.refresh()
-    studySummary.current!.refresh()
+    refreshProgress()
+  }, [refreshProgress])
+  const focusMission = useCallback((missionId: number) => {
+    if (!Number.isSafeInteger(missionId) || missionId < 1) return
+    const heading = document.querySelector<HTMLElement>(
+      `[data-mission-id="${missionId}"] h3, [data-mission-id="${missionId}"] h4`,
+    )
+    heading?.focus()
   }, [])
   useImperativeHandle(ref, () => ({ refresh }), [refresh])
   useEffect(() => {
@@ -90,6 +107,12 @@ export function Headquarters({
         activity={activity}
         onMissionCompleted={refreshProgress}
       />
+      <KairyaCheckInBanner
+        refreshSignal={checkInRefresh}
+        onOpenMission={focusMission}
+        onOpenFlashcards={onOpenFlashcards}
+        onTalkToKairya={onTalkToKairya}
+      />
       <div className="flex flex-col gap-2">
         <div data-testid="hq-dojo-banner">
           <Panel elevation="surface">
@@ -112,6 +135,9 @@ export function Headquarters({
                   {t('headquarters.dojo.title')}
                 </h2>
                 <p className="mt-1 text-sm text-text-muted">{t('headquarters.dojo.subtitle')}</p>
+                <div className="mt-2">
+                  <EquippedCosmeticBadge ref={cosmeticBadge} />
+                </div>
               </div>
             </div>
           </Panel>

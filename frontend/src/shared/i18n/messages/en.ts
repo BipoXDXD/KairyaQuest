@@ -1,6 +1,11 @@
 import type { Messages } from '../catalog'
 import { phase3AnalyticsFlashcardsEn } from './phase3AnalyticsFlashcards.en'
 import { phase3PrefsShellEn } from './phase3PrefsShell.en'
+import { phase4CheckinEn } from './phase4Checkin.en'
+import { phase4CosmeticsEn } from './phase4Cosmetics.en'
+import { phase4JournalEn } from './phase4Journal.en'
+import { phase4ShellEn } from './phase4Shell.en'
+import { phase4SubjectsEn } from './phase4Subjects.en'
 
 /**
  * As mesmas chaves de `ptBR`; o `satisfies` reprova chave faltando ou sobrando.
@@ -1321,4 +1326,9 @@ export const en = {
     'The new password was rejected. Pick a different one between 15 and 128 characters.',
   ...phase3AnalyticsFlashcardsEn,
   ...phase3PrefsShellEn,
+  ...phase4ShellEn,
+  ...phase4SubjectsEn,
+  ...phase4JournalEn,
+  ...phase4CheckinEn,
+  ...phase4CosmeticsEn,
 } as const satisfies Messages

@@ -198,3 +198,31 @@ class CampoDesconhecidoError(DomainError):
     tirar o campo, e nao mudar o valor. Hoje so `/api/me` o levanta, pela
     `RotaQueRecusaCampoExtra` de `users/router.py`.
     """
+
+
+class MateriaNaoEncontradaError(DomainError):
+    """Nao existe materia ativa com o identificador pedido -- ou e de outro usuario."""
+
+
+class CicloDePrerequisitosError(DomainError):
+    """A definicao de pre-requisitos formaria um ciclo no grafo de materias."""
+
+
+class PrerequisitoPendenteError(DomainError):
+    """A materia ainda possui pre-requisitos ativos nao dominados."""
+
+
+class VinculoDeMateriaDuplicadoError(DomainError):
+    """A materia ja esta vinculada a esta missao ou a este baralho."""
+
+
+class CosmeticoBloqueadoError(DomainError):
+    """O titulo ou emblema pedido ainda nao foi desbloqueado pelo progresso."""
+
+
+class CursorInvalidoError(DomainError):
+    """O cursor de paginacao e malformado, invalido ou nao decodificavel."""
+
+
+class LimiteDeMateriasError(DomainError):
+    """Atingido o limite de materias ativas ou de vinculos permitidos por materia."""

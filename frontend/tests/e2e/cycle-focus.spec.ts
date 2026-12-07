@@ -89,9 +89,28 @@ async function setup(page: Page) {
       due_forecast_7d: [],
       deck_retention: [],
     },
+    '/api/progress/cosmetics': {
+      equipped_title_code: null,
+      equipped_emblem_code: null,
+      titles: [],
+      emblems: [],
+      updated_at: null,
+    },
     '/api/plans/current': { plan: null, streak: 0, days_to_milestone: 7 },
     '/api/tutoring/status': { available: true },
     '/api/tutoring/messages': [],
+    '/api/tutoring/check-in': {
+      status: 'clear',
+      intensity: 'balanced',
+      civil_date: DIA_ATUAL,
+      reason_codes: [],
+      pending_daily: false,
+      overdue_missions_count: 0,
+      upcoming_missions_count: 0,
+      due_flashcards_count: 0,
+      next_mission_id: null,
+      suggested_action: null,
+    },
   }
   await page.route('**/api/**', async (route) => {
     const request = route.request()

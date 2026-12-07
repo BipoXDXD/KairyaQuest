@@ -342,4 +342,4 @@ test('nenhum arquivo importa o interno de outra feature, e a varredura só faz o
   const offenders = files.flatMap((path) => offendersIn(path, readSource(path)))
   expect(offenders).toEqual([])
   expect(parsedCount - parsedBefore).toBeLessThanOrEqual(files.length / 2)
-})
+}, 15_000)

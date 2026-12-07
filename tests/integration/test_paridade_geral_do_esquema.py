@@ -27,6 +27,7 @@ from sqlalchemy import CheckConstraint, Engine, inspect
 # aparece no diff como `remove_table` -- a omissao nao passa calada.
 import kairyaquest.modules.missions.models  # noqa: F401
 import kairyaquest.modules.progression.models  # noqa: F401
+import kairyaquest.modules.subjects.models  # noqa: F401
 import kairyaquest.modules.tutoring.models  # noqa: F401
 from kairyaquest.core.base import Base
 

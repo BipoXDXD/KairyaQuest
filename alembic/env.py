@@ -11,6 +11,7 @@ import kairyaquest.modules.ai_usage.models  # noqa: F401
 import kairyaquest.modules.flashcards.models  # noqa: F401
 import kairyaquest.modules.missions.models  # noqa: F401
 import kairyaquest.modules.progression.models  # noqa: F401
+import kairyaquest.modules.subjects.models  # noqa: F401
 import kairyaquest.modules.tutoring.models  # noqa: F401
 import kairyaquest.modules.users.auth_models  # noqa: F401
 import kairyaquest.modules.users.models  # noqa: F401

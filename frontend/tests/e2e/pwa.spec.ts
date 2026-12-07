@@ -330,13 +330,14 @@ test('cache HTTP private no-store A/B, zero /api/* no Cache Storage e spoof de X
     await expect(loginForm).toBeVisible()
     await loginThroughUI(page, accountB)
 
-    const authenticatedReads = apiCacheControls.filter((item) =>
-      ['/api/me', '/api/missions', '/api/progress', '/api/cycle', '/api/auth/sessions'].includes(
-        item.path,
-      ),
-    )
-    expect(authenticatedReads.length).toBeGreaterThanOrEqual(8)
-    for (const entry of authenticatedReads) {
+    const readAuthenticated = () =>
+      apiCacheControls.filter((item) =>
+        ['/api/me', '/api/missions', '/api/progress', '/api/cycle', '/api/auth/sessions'].includes(
+          item.path,
+        ),
+      )
+    await expect.poll(() => readAuthenticated().length).toBeGreaterThanOrEqual(8)
+    for (const entry of readAuthenticated()) {
       expect(entry.header, entry.path).toContain('private')
       expect(entry.header, entry.path).toContain('no-store')
     }

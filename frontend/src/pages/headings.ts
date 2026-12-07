@@ -8,7 +8,9 @@
  */
 export const HEADQUARTERS_HEADING_ID = 'headquarters-title'
 export const CAMPAIGNS_HEADING_ID = 'campaigns-title'
+export const SUBJECTS_HEADING_ID = 'subjects-title'
 export const FLASHCARDS_HEADING_ID = 'flashcards-title'
+export const JOURNAL_HEADING_ID = 'journal-title'
 export const DRAFTS_HEADING_ID = 'drafts-title'
 export const SESSIONS_HEADING_ID = 'sessions-title'
 export const ACCOUNT_HEADING_ID = 'account-title'

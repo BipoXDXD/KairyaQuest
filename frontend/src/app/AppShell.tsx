@@ -25,7 +25,9 @@ import {
   DRAFTS_HEADING_ID,
   FLASHCARDS_HEADING_ID,
   HEADQUARTERS_HEADING_ID,
+  JOURNAL_HEADING_ID,
   SESSIONS_HEADING_ID,
+  SUBJECTS_HEADING_ID,
 } from '../pages/headings'
 import { InstallNotice } from '../pwa/InstallNotice'
 import { UpdateNotice } from '../pwa/UpdateNotice'
@@ -51,6 +53,8 @@ const LazyFlashcards = lazy(() =>
   import('../pages/Flashcards').then((m) => ({ default: m.Flashcards })),
 )
 const LazyDrafts = lazy(() => import('../pages/Drafts').then((m) => ({ default: m.Drafts })))
+const LazySubjects = lazy(() => import('../pages/Subjects').then((m) => ({ default: m.Subjects })))
+const LazyJournal = lazy(() => import('../pages/Journal').then((m) => ({ default: m.Journal })))
 
 function LazyRouteFocus({
   targetId,
@@ -82,7 +86,9 @@ export interface AppShellProps {
 const HEADING_OF: Record<Area, string> = {
   headquarters: HEADQUARTERS_HEADING_ID,
   campaigns: CAMPAIGNS_HEADING_ID,
+  subjects: SUBJECTS_HEADING_ID,
   flashcards: FLASHCARDS_HEADING_ID,
+  journal: JOURNAL_HEADING_ID,
   drafts: DRAFTS_HEADING_ID,
   sessions: SESSIONS_HEADING_ID,
 }
@@ -91,7 +97,9 @@ function areaForRoute(route: AppRoute): Area | null {
   switch (route.kind) {
     case 'headquarters':
     case 'campaigns':
+    case 'subjects':
     case 'flashcards':
+    case 'journal':
     case 'drafts':
     case 'sessions':
       return route.kind
@@ -341,6 +349,8 @@ export function AppShell({
               hidden={route.kind !== 'headquarters'}
               scope={scope}
               activity={activity}
+              onOpenFlashcards={() => navigateArea('flashcards')}
+              onTalkToKairya={() => tutorPanel.current?.open()}
             />
 
             {route.kind === 'campaigns' && (
@@ -351,6 +361,32 @@ export function AppShell({
                 initialResourceKey={planResourceKey}
                 onOpenHeadquarters={() => navigateArea('headquarters')}
               />
+            )}
+
+            {route.kind === 'subjects' && (
+              <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
+                <LazySubjects
+                  scope={scope}
+                  activity={activity}
+                  readOnly={activitySnapshot.frozen}
+                />
+                <LazyRouteFocus
+                  targetId={SUBJECTS_HEADING_ID}
+                  area="subjects"
+                  pendingRef={pendingLazyFocus}
+                />
+              </Suspense>
+            )}
+
+            {route.kind === 'journal' && (
+              <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
+                <LazyJournal />
+                <LazyRouteFocus
+                  targetId={JOURNAL_HEADING_ID}
+                  area="journal"
+                  pendingRef={pendingLazyFocus}
+                />
+              </Suspense>
             )}
 
             {route.kind === 'flashcards' && (

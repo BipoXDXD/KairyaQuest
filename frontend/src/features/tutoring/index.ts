@@ -1,5 +1,20 @@
 // Superfície pública da feature: as outras áreas importam só daqui.
 export { TutorPanel, type TutorPanelHandle } from './TutorPanel'
+export { KairyaCheckInBanner, type KairyaCheckInBannerProps } from './KairyaCheckInBanner'
+export {
+  useKairyaCheckIn,
+  type KairyaCheckInController,
+  type KairyaCheckInState,
+} from './useKairyaCheckIn'
+export {
+  dismissKairyaCheckIn,
+  fetchKairyaCheckIn,
+  type CheckInIntensity,
+  type CheckInRead,
+  type CheckInReasonCode,
+  type CheckInStatus,
+  type CheckInSuggestedAction,
+} from './checkInApi'
 export type { ActionRead, MessageRead } from './types'
 // A galeria de estados (`src/test/gallery`) passa o cartão por axe e pelos
 // alvos de 44px em cada estado; como o resto de `src`, ela só enxerga o index.

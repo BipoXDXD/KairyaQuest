@@ -2,7 +2,9 @@
 export const APP_PATHS = {
   headquarters: '/headquarters',
   campaigns: '/campaigns',
+  subjects: '/subjects',
   flashcards: '/flashcards',
+  journal: '/journal',
   drafts: '/drafts',
   login: '/account/login',
   register: '/account/register',
@@ -15,7 +17,9 @@ export const APP_PATHS = {
 export type AppRoute =
   | Readonly<{ kind: 'headquarters' }>
   | Readonly<{ kind: 'campaigns' }>
+  | Readonly<{ kind: 'subjects' }>
   | Readonly<{ kind: 'flashcards'; deckId: number | null }>
+  | Readonly<{ kind: 'journal' }>
   | Readonly<{ kind: 'drafts' }>
   | Readonly<{ kind: 'login' }>
   | Readonly<{ kind: 'register' }>
@@ -37,8 +41,12 @@ export function parseAppRoute(input: string): AppRoute {
       return { kind: 'headquarters' }
     case APP_PATHS.campaigns:
       return { kind: 'campaigns' }
+    case APP_PATHS.subjects:
+      return { kind: 'subjects' }
     case APP_PATHS.flashcards:
       return { kind: 'flashcards', deckId: null }
+    case APP_PATHS.journal:
+      return { kind: 'journal' }
     case APP_PATHS.drafts:
       return { kind: 'drafts' }
     case APP_PATHS.login:
@@ -74,7 +82,9 @@ export function safeReturnPath(input: string | null | undefined): string {
     case 'headquarters':
       return APP_PATHS.headquarters
     case 'campaigns':
+    case 'subjects':
     case 'flashcards':
+    case 'journal':
     case 'drafts':
       return input
     default:

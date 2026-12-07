@@ -13,6 +13,7 @@ from sqlalchemy import (
     Text,
     TypeDecorator,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import Mapped, mapped_column
@@ -96,4 +97,50 @@ class UserAchievement(Base):
         PrimaryKeyConstraint("user_id", "code", name="pk_user_achievements"),
         CheckConstraint(f"code IN ({_CODIGOS_SQL})", name="ck_user_achievements_code"),
         Index("ix_user_achievements_xp_entry_id", "xp_entry_id"),
+    )
+
+
+_COSMETIC_TITLE_CODES = (
+    "title_initiate",
+    "title_keeper",
+    "title_week_guard",
+    "title_veteran",
+    "title_partner",
+    "title_scholar",
+)
+_COSMETIC_EMBLEM_CODES = (
+    "emblem_lantern_seed",
+    "emblem_first_flame",
+    "emblem_seven_moons",
+    "emblem_steel_quill",
+    "emblem_kairya_crest",
+    "emblem_star_seal",
+)
+_TITLES_SQL = ", ".join(f"'{code}'" for code in _COSMETIC_TITLE_CODES)
+_EMBLEMS_SQL = ", ".join(f"'{code}'" for code in _COSMETIC_EMBLEM_CODES)
+
+
+class UserCosmeticLoadout(Base):
+    """Cosmeticos equipados pelo estudante no dojo (0019)."""
+
+    __tablename__ = "user_cosmetic_loadouts"
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    equipped_title_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    equipped_emblem_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            f"equipped_title_code IS NULL OR equipped_title_code IN ({_TITLES_SQL})",
+            name="ck_user_cosmetic_loadouts_title_code",
+        ),
+        CheckConstraint(
+            f"equipped_emblem_code IS NULL OR equipped_emblem_code IN ({_EMBLEMS_SQL})",
+            name="ck_user_cosmetic_loadouts_emblem_code",
+        ),
     )

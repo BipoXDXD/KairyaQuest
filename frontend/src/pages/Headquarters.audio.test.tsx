@@ -123,6 +123,27 @@ describe('Headquarters -- a jornada com o som desligado', () => {
           flashcards_reviewed_7d: 0,
           flashcards_retention_rate: null,
         }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'clear',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: [],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: null,
+        }),
       'POST /api/missions/21/complete': () => Response.json(completion),
       'POST /api/tutoring/messages': (init) => {
         const body =

@@ -513,9 +513,20 @@ export async function patchJson<T>(
   return sendWithBody<T>('PATCH', path, body, options)
 }
 
-/** O corpo comum de `postJson` e `patchJson`: JSON, cabecalhos e prazo. */
+/**
+ * Faz um PUT em `path` com `body` serializado em JSON, e devolve a resposta.
+ */
+export async function putJson<T>(
+  path: string,
+  body: unknown,
+  options: PostOptions = {},
+): Promise<T> {
+  return sendWithBody<T>('PUT', path, body, options)
+}
+
+/** O corpo comum de `postJson`, `putJson` e `patchJson`: JSON, cabecalhos e prazo. */
 async function sendWithBody<T>(
-  method: 'POST' | 'PATCH' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body: unknown,
   options: PostOptions,

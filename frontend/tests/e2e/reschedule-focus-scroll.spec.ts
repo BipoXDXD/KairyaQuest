@@ -86,6 +86,13 @@ async function setup(page: Page) {
       flashcards_reviewed_7d: 0,
       flashcards_retention_rate: null,
     },
+    '/api/progress/cosmetics': {
+      equipped_title_code: null,
+      equipped_emblem_code: null,
+      titles: [],
+      emblems: [],
+      updated_at: null,
+    },
     '/api/plans/current': { plan: null, streak: 0, days_to_milestone: 7 },
     '/api/cycle': {
       today: diaRelativo(0),
@@ -97,6 +104,18 @@ async function setup(page: Page) {
     },
     '/api/tutoring/status': { available: true },
     '/api/tutoring/messages': [],
+    '/api/tutoring/check-in': {
+      status: 'clear',
+      intensity: 'balanced',
+      civil_date: diaRelativo(0),
+      reason_codes: [],
+      pending_daily: false,
+      overdue_missions_count: 0,
+      upcoming_missions_count: 0,
+      due_flashcards_count: 0,
+      next_mission_id: null,
+      suggested_action: null,
+    },
   }
   // Respostas HTTP de apresentação: nenhum pedido alcança escrita no banco.
   // React, cliente HTTP, foco e rolagem são os do app/navegador reais.

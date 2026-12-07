@@ -29,6 +29,27 @@ const EMPTY_SUMMARY = {
   flashcards_retention_rate: null,
 }
 
+const EMPTY_COSMETICS = {
+  equipped_title_code: null,
+  equipped_emblem_code: null,
+  titles: [],
+  emblems: [],
+  updated_at: null,
+}
+
+const CLEAR_CHECKIN = {
+  status: 'clear',
+  intensity: 'balanced',
+  civil_date: '2026-09-23',
+  reason_codes: [],
+  pending_daily: false,
+  overdue_missions_count: 0,
+  upcoming_missions_count: 0,
+  due_flashcards_count: 0,
+  next_mission_id: null,
+  suggested_action: null,
+}
+
 /**
  * A pagina busca quatro recursos na montagem: ciclo, missoes, progresso e resumo de estudo.
  */
@@ -47,6 +68,8 @@ function stubPage() {
     'GET /api/missions': () => Response.json([]),
     'GET /api/progress': () => Response.json(progressBody(20)),
     'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+    'GET /api/progress/cosmetics': () => Response.json(EMPTY_COSMETICS),
+    'GET /api/tutoring/check-in': () => Response.json(CLEAR_CHECKIN),
   })
 }
 
@@ -97,11 +120,13 @@ describe('Headquarters', () => {
     await screen.findByTestId('cycle-no-plan')
     await screen.findByTestId('progress-level')
     // Uma ida a rede por recurso: a pagina nao chama a API.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6))
     expect(requestsTo(fetchMock, 'GET /api/cycle')).toHaveLength(1)
     expect(requestsTo(fetchMock, 'GET /api/missions')).toHaveLength(1)
     expect(requestsTo(fetchMock, 'GET /api/progress')).toHaveLength(1)
     expect(requestsTo(fetchMock, 'GET /api/progress/summary')).toHaveLength(1)
-    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(requestsTo(fetchMock, 'GET /api/progress/cosmetics')).toHaveLength(1)
+    expect(requestsTo(fetchMock, 'GET /api/tutoring/check-in')).toHaveLength(1)
   })
 
   it('compoe a missao de hoje acima do quadro de avulsas', async () => {
@@ -216,6 +241,8 @@ describe('Headquarters', () => {
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressBody(xp)),
       'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+      'GET /api/progress/cosmetics': () => Response.json(EMPTY_COSMETICS),
+      'GET /api/tutoring/check-in': () => Response.json(CLEAR_CHECKIN),
     })
     const ref = createRef<HeadquartersHandle>()
     renderWithI18n(<Headquarters ref={ref} />)
@@ -325,6 +352,8 @@ describe('Headquarters', () => {
       'GET /api/progress': (_init, call) =>
         call === 1 ? Response.json(progressBody(20)) : segundoProgresso,
       'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+      'GET /api/progress/cosmetics': () => Response.json(EMPTY_COSMETICS),
+      'GET /api/tutoring/check-in': () => Response.json(CLEAR_CHECKIN),
       'POST /api/missions/21/complete': () => Response.json(completion),
     })
 
@@ -417,6 +446,8 @@ describe('Headquarters', () => {
       'GET /api/progress': (_init, call) =>
         Response.json(call === 1 ? progressBody(20) : progressBody(60)),
       'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+      'GET /api/progress/cosmetics': () => Response.json(EMPTY_COSMETICS),
+      'GET /api/tutoring/check-in': () => Response.json(CLEAR_CHECKIN),
       'POST /api/missions/22/complete': () => Response.json(completion),
     })
 
@@ -482,6 +513,8 @@ describe('Headquarters: a celebracao da Kairya', () => {
       'GET /api/missions': () => Response.json(missions),
       'GET /api/progress': () => Response.json(progressBody(20)),
       'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+      'GET /api/progress/cosmetics': () => Response.json(EMPTY_COSMETICS),
+      'GET /api/tutoring/check-in': () => Response.json(CLEAR_CHECKIN),
       ...extra,
     })
   }
@@ -613,6 +646,8 @@ describe('Headquarters: saudação do dia', () => {
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressBody(20)),
       'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+      'GET /api/progress/cosmetics': () => Response.json(EMPTY_COSMETICS),
+      'GET /api/tutoring/check-in': () => Response.json(CLEAR_CHECKIN),
     })
   }
 
@@ -760,6 +795,8 @@ describe('Headquarters: saudação do dia', () => {
       'GET /api/missions': () => Response.json([]),
       'GET /api/progress': () => Response.json(progressBody(20)),
       'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+      'GET /api/progress/cosmetics': () => Response.json(EMPTY_COSMETICS),
+      'GET /api/tutoring/check-in': () => Response.json(CLEAR_CHECKIN),
       'POST /api/missions/22/complete': () => Response.json({ ...concluida, reward }),
     })
     const storage = memoryStorage()
@@ -871,4 +908,140 @@ describe('Headquarters: saudação do dia', () => {
       'motion-safe:shadow-glow-lantern',
     )
   })
+
+  it('foca a missao prioritaria quando acionada pelo banner de check-in e exibe selo equipado', async () => {
+    const missao: Mission = {
+      id: 41,
+      instructions: 'Revisar grafos direcionados',
+      completion_criterion: 'Resumo escrito',
+      difficulty: 2,
+      estimated_minutes: 30,
+      mission_type: 'avulsa',
+      day: null,
+      deadline: '2026-09-24T00:00:00-03:00',
+      state: 'pendente',
+      availability: 'disponivel',
+      started_at: null,
+      completed_at: null,
+      xp: 50,
+      actual_duration_minutes: null,
+      verification: null,
+      evidence: null,
+      evaluation: null,
+      reschedules: [],
+    }
+    routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () => Response.json([missao]),
+      'GET /api/progress': () => Response.json(progressBody(20)),
+      'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: 'title_initiate',
+          equipped_emblem_code: 'emblem_lantern_seed',
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'active',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: ['upcoming_missions'],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 1,
+          due_flashcards_count: 0,
+          next_mission_id: 41,
+          suggested_action: 'resume_mission',
+        }),
+    })
+
+    renderWithI18n(<Headquarters />)
+    expect(await screen.findByTestId('equipped-cosmetic-badge')).toBeVisible()
+    const banner = await screen.findByTestId('kairya-checkin-banner')
+    const cardHeading = await screen.findByRole('heading', { name: 'Revisar grafos direcionados' })
+    cardHeading.tabIndex = -1
+    fireEvent.click(within(banner).getByTestId('kairya-checkin-open-mission'))
+    expect(cardHeading).toHaveFocus()
+  })
+
+  it.each([0, 1.5])(
+    'ignora missionId fora da faixa inteira positiva (%s) sem focar cartao',
+    async (badMissionId) => {
+      const missao: Mission = {
+        id: 41,
+        instructions: 'Revisar grafos direcionados',
+        completion_criterion: 'Resumo escrito',
+        difficulty: 2,
+        estimated_minutes: 30,
+        mission_type: 'avulsa',
+        day: null,
+        deadline: '2026-09-24T00:00:00-03:00',
+        state: 'pendente',
+        availability: 'disponivel',
+        started_at: null,
+        completed_at: null,
+        xp: 50,
+        actual_duration_minutes: null,
+        verification: null,
+        evidence: null,
+        evaluation: null,
+        reschedules: [],
+      }
+      routeFetch({
+        'GET /api/cycle': () =>
+          Response.json({
+            today: '2026-09-23',
+            mission: null,
+            streak: 0,
+            days_to_milestone: 7,
+            special: null,
+            late_daily: null,
+          }),
+        'GET /api/missions': () => Response.json([missao]),
+        'GET /api/progress': () => Response.json(progressBody(20)),
+        'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
+        'GET /api/progress/cosmetics': () =>
+          Response.json({
+            equipped_title_code: null,
+            equipped_emblem_code: null,
+            titles: [],
+            emblems: [],
+            updated_at: null,
+          }),
+        'GET /api/tutoring/check-in': () =>
+          Response.json({
+            status: 'active',
+            intensity: 'balanced',
+            civil_date: '2026-09-23',
+            reason_codes: ['upcoming_missions'],
+            pending_daily: false,
+            overdue_missions_count: 0,
+            upcoming_missions_count: 1,
+            due_flashcards_count: 0,
+            next_mission_id: badMissionId,
+            suggested_action: 'resume_mission',
+          }),
+      })
+
+      renderWithI18n(<Headquarters />)
+      const banner = await screen.findByTestId('kairya-checkin-banner')
+      const cardHeading = await screen.findByRole('heading', {
+        name: 'Revisar grafos direcionados',
+      })
+      cardHeading.tabIndex = -1
+      fireEvent.click(within(banner).getByTestId('kairya-checkin-open-mission'))
+      expect(cardHeading).not.toHaveFocus()
+    },
+  )
 })
