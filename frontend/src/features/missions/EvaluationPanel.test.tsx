@@ -707,6 +707,12 @@ describe('EvaluationPanel -- o efeito da avaliacao', () => {
 
   /** Pede a avaliacao com o som ligado e devolve os efeitos tocados. */
   async function evaluateWith(result: EvaluationResult): Promise<(string | undefined)[]> {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      media: query,
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
     routeFetch({ [KEY]: () => Response.json(result) })
     const elements: FakeAudio[] = []
     renderWithI18n(<EvaluationPanel mission={comEvidencia} />, {
@@ -745,8 +751,9 @@ describe('EvaluationPanel -- o efeito da avaliacao', () => {
 
     const status = screen.getByTestId('evaluation-status')
     expect(within(status).getByTestId('reward-level-up')).toBeInTheDocument()
-    const turntable = screen.getByTestId('kairya-turntable-placeholder')
+    const turntable = screen.getByTestId('kairya-turntable')
     expect(status).not.toContainElement(turntable)
+    expect(status).not.toContainElement(screen.getByTestId('kairya-turntable-toggle'))
   })
 
   it.each(['parcial', 'nao_atende'] as const)('%s nao cria elemento de efeito', async (verdict) => {

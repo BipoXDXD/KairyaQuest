@@ -82,6 +82,13 @@ async function setup(page: Page) {
       flashcards_reviewed_7d: 0,
       flashcards_retention_rate: null,
     },
+    '/api/progress/analytics': {
+      window_days: 30,
+      timezone: 'America/Sao_Paulo',
+      daily_activity: [],
+      due_forecast_7d: [],
+      deck_retention: [],
+    },
     '/api/plans/current': { plan: null, streak: 0, days_to_milestone: 7 },
     '/api/tutoring/status': { available: true },
     '/api/tutoring/messages': [],

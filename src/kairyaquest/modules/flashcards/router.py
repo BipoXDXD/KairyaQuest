@@ -3,7 +3,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, Path, Query, Request, status
+from fastapi import APIRouter, Depends, FastAPI, Path, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
@@ -27,27 +27,39 @@ from kairyaquest.modules.flashcards.errors import (
     FlashcardOperacaoReutilizadaError,
     FlashcardSugestaoIndisponivelError,
 )
+from kairyaquest.modules.flashcards.portable import PortableImportError
 from kairyaquest.modules.flashcards.schemas import (
+    CardArchiveRead,
     CardPatch,
     CardRead,
     CardsCreate,
     CardsCreated,
+    DeckArchiveRead,
     DeckCreate,
+    DeckImportRead,
+    DeckImportRequest,
     DeckListQuery,
     DeckListRead,
+    DeckPatch,
     DeckRead,
     DeckSnapshot,
+    ImportFormat,
     ReviewSync,
     SuggestionCreate,
     SuggestionRead,
     SyncRead,
 )
 from kairyaquest.modules.flashcards.service import (
+    archive_card,
+    archive_deck,
     create_cards,
     create_deck,
     download_deck,
+    export_deck,
+    import_deck,
     list_decks,
     update_card,
+    update_deck,
 )
 from kairyaquest.modules.flashcards.suggestions import suggest_flashcards
 from kairyaquest.modules.flashcards.sync import sync_reviews
@@ -105,6 +117,13 @@ def register_flashcards_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"detail": str(exc), "code": "flashcard_sugestao_indisponivel"},
+        )
+
+    @app.exception_handler(PortableImportError)
+    def _invalid_import(_request: Request, exc: PortableImportError) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={"detail": str(exc), "code": "flashcard_importacao_invalida"},
         )
 
     @app.exception_handler(AIUnavailableError)
@@ -174,6 +193,61 @@ def criar_baralho(
 
 
 @router.post(
+    "/decks/import",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_auth_csrf)],
+)
+def importar_baralho(
+    account: Authenticated,
+    dados: DeckImportRequest,
+    session: SessaoDaRequisicao,
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> DeckImportRead:
+    imported = import_deck(session, user_id=account.user_id, data=dados, clock=clock)
+    session.commit()
+    return imported
+
+
+@router.patch(
+    "/decks/{deck_id}",
+    dependencies=[Depends(require_auth_csrf)],
+)
+def editar_baralho(
+    account: Authenticated,
+    deck_id: ResourceIdPath,
+    dados: DeckPatch,
+    session: SessaoDaRequisicao,
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> DeckRead:
+    updated = update_deck(
+        session,
+        user_id=account.user_id,
+        deck_id=deck_id,
+        data=dados,
+        clock=clock,
+    )
+    session.commit()
+    return updated
+
+
+@router.delete(
+    "/decks/{deck_id}",
+    dependencies=[Depends(require_auth_csrf)],
+)
+def arquivar_baralho(
+    account: Authenticated,
+    deck_id: ResourceIdPath,
+    session: SessaoDaRequisicao,
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> DeckArchiveRead:
+    archived = archive_deck(
+        session, user_id=account.user_id, deck_id=deck_id, clock=clock
+    )
+    session.commit()
+    return archived
+
+
+@router.post(
     "/decks/{deck_id}/cards",
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_auth_csrf)],
@@ -218,6 +292,23 @@ def editar_cartao(
     return updated
 
 
+@router.delete(
+    "/cards/{card_id}",
+    dependencies=[Depends(require_auth_csrf)],
+)
+def arquivar_cartao(
+    account: Authenticated,
+    card_id: ResourceIdPath,
+    session: SessaoDaRequisicao,
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> CardArchiveRead:
+    archived = archive_card(
+        session, user_id=account.user_id, card_id=card_id, clock=clock
+    )
+    session.commit()
+    return archived
+
+
 @router.get("/decks/{deck_id}/download")
 def baixar_baralho(
     account: Authenticated,
@@ -226,6 +317,32 @@ def baixar_baralho(
     clock: Annotated[Clock, Depends(get_clock)],
 ) -> DeckSnapshot:
     return download_deck(session, account=account, deck_id=deck_id, clock=clock)
+
+
+@router.get("/decks/{deck_id}/export")
+def exportar_baralho(
+    account: Authenticated,
+    deck_id: ResourceIdPath,
+    session: SessaoDaRequisicao,
+    clock: Annotated[Clock, Depends(get_clock)],
+    format: Annotated[ImportFormat, Query()] = "json",
+) -> Response:
+    exported = export_deck(
+        session,
+        user_id=account.user_id,
+        deck_id=deck_id,
+        export_format=format,
+        clock=clock,
+    )
+    return Response(
+        content=exported.content.encode("utf-8"),
+        media_type=exported.media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'attachment; filename="{exported.filename}"',
+        },
+    )
 
 
 @router.post(

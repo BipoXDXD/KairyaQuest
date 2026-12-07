@@ -5,7 +5,7 @@ import { usePrefersReducedMotion } from '../../shared/ui/usePrefersReducedMotion
 import { faceFor } from './faceArt'
 import { TURNTABLE, type TurntableAsset } from './turntable'
 
-const SIZE_CLASS = 'h-40 w-32 rounded-ui object-cover'
+const SIZE_CLASS = 'h-40 w-32 rounded-ui border border-border-subtle object-cover'
 
 function Placeholder(): ReactElement {
   const t = useT()
@@ -78,7 +78,6 @@ function Player({ asset }: { asset: TurntableAsset }): ReactElement {
         playsInline
         poster={asset.poster}
         src={asset.video}
-        role="img"
         aria-label={t('kairya.turntable.alt')}
         width={asset.width}
         height={asset.height}

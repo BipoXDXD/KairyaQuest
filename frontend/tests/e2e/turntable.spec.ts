@@ -8,9 +8,10 @@ import { createApiWithClockContext, fetchViaApi, seedLegacyAccount } from './aut
 import { test } from './saudacaoJaVista'
 
 /**
- * O turntable na recompensa de nivel novo (Fase 9). Sem asset publicado
- * (`TURNTABLE` e `null`), a recompensa mostra o placeholder, tambem sob
- * movimento reduzido, e nenhum `video` e montado.
+ * O turntable na recompensa de nivel novo (Fase 3 / #208 / #174). Com o asset
+ * publicado (`TURNTABLE !== null`), movimento padrao exibe o `<video>` com
+ * botao de pausar/retomar (WCAG 2.2.2); sob movimento reduzido, apenas o
+ * poster parado e montado (zero `<video>`).
  *
  * Usa uma missao AVULSA: a diaria concluida quebraria o `cycle.spec`, que
  * compartilha a API e o relogio. A resposta de `complete` e interceptada para
@@ -72,7 +73,7 @@ async function concluir(page: Page, instrucao: string): Promise<void> {
   )
 }
 
-test('nivel novo: o placeholder da Kairya aparece na recompensa, com o alt em pt-BR, e passa no axe', async ({
+test('nivel novo: o video do turntable e o botao de pausa aparecem fora da regiao viva e passam no axe', async ({
   page,
 }) => {
   const instrucao = await semearAvulsa('Avulsa do turntable')
@@ -82,29 +83,40 @@ test('nivel novo: o placeholder da Kairya aparece na recompensa, com o alt em pt
 
   // O turntable fica fora da regiao viva da recompensa (role=status), para o
   // leitor de tela nao reler o anuncio quando o botao de pausa troca o rotulo.
-  const placeholder = page.getByTestId('kairya-turntable-placeholder')
-  await expect(placeholder).toBeVisible()
-  await expect(page.getByTestId('reward').getByTestId('kairya-turntable-placeholder')).toHaveCount(
-    0,
-  )
-  await expect(placeholder).toHaveAttribute(
-    'alt',
-    CATALOGS['pt-BR']['kairya.turntable.placeholderAlt'],
-  )
-  await expect(page.getByTestId('kairya-turntable')).toHaveCount(0)
+  const video = page.getByTestId('kairya-turntable')
+  await expect(video).toBeVisible()
+  await expect(video).toHaveAttribute('src', '/art/kairya/turntable.webm')
+  await expect(video).toHaveAttribute('poster', '/art/kairya/turntable.webp')
+  await expect(video).toHaveAttribute('aria-label', CATALOGS['pt-BR']['kairya.turntable.alt'])
+  await expect(page.getByTestId('reward').getByTestId('kairya-turntable')).toHaveCount(0)
+  await expect(page.getByTestId('kairya-turntable-placeholder')).toHaveCount(0)
+
+  const toggle = page.getByTestId('kairya-turntable-toggle')
+  await expect(toggle).toBeVisible()
+  await expect(page.getByTestId('reward').getByTestId('kairya-turntable-toggle')).toHaveCount(0)
+  await expect(toggle).toHaveText(CATALOGS['pt-BR']['kairya.turntable.pause'])
+  await toggle.click()
+  await expect(toggle).toHaveText(CATALOGS['pt-BR']['kairya.turntable.resume'])
+  await toggle.click()
+  await expect(toggle).toHaveText(CATALOGS['pt-BR']['kairya.turntable.pause'])
+
   await esperarAnimacoesFinitas(page)
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 })
 
-test('movimento reduzido: nenhum video e montado e o placeholder aparece', async ({ page }) => {
+test('movimento reduzido: nenhum video e montado e o poster aparece', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const instrucao = await semearAvulsa('Avulsa do turntable reduzido')
   await forcarNivelNovo(page)
   await page.goto('/')
   await concluir(page, instrucao)
 
-  await expect(page.getByTestId('kairya-turntable-placeholder')).toBeVisible()
+  const poster = page.getByTestId('kairya-turntable-poster')
+  await expect(poster).toBeVisible()
+  await expect(poster).toHaveAttribute('src', '/art/kairya/turntable.webp')
+  await expect(poster).toHaveAttribute('alt', CATALOGS['pt-BR']['kairya.turntable.alt'])
   await expect(page.locator('video')).toHaveCount(0)
+  await expect(page.getByTestId('kairya-turntable-toggle')).toHaveCount(0)
   await esperarAnimacoesFinitas(page)
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 })

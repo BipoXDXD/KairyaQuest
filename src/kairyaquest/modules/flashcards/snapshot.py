@@ -24,11 +24,13 @@ def build_deck_snapshot(
         .outerjoin(
             Flashcard,
             (Flashcard.deck_id == FlashcardDeck.id)
-            & (Flashcard.user_id == FlashcardDeck.user_id),
+            & (Flashcard.user_id == FlashcardDeck.user_id)
+            & Flashcard.archived_at.is_(None),
         )
         .where(
             FlashcardDeck.id == deck_id,
             FlashcardDeck.user_id == account.user_id,
+            FlashcardDeck.archived_at.is_(None),
         )
         .order_by(Flashcard.due_at.asc(), Flashcard.id.asc())
     ).all()

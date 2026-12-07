@@ -34,10 +34,14 @@ describe('KairyaTurntable', () => {
     expect(screen.queryByTestId('kairya-turntable')).not.toBeInTheDocument()
   })
 
-  it('sem a prop, usa o TURNTABLE (hoje nulo) e mostra o placeholder', () => {
+  it('sem a prop, usa o TURNTABLE publicado e mostra o video com botao de pausa', () => {
+    stubReducedMotion(false)
     renderWithI18n(<KairyaTurntable />)
 
-    expect(screen.getByTestId('kairya-turntable-placeholder')).toBeInTheDocument()
+    const video = screen.getByTestId('kairya-turntable')
+    expect(video).toHaveAttribute('src', '/art/kairya/turntable.webm')
+    expect(video).toHaveAttribute('poster', '/art/kairya/turntable.webp')
+    expect(screen.getByTestId('kairya-turntable-toggle')).toBeInTheDocument()
   })
 
   it('com asset, toca o video mudo em loop com poster', () => {
@@ -51,7 +55,6 @@ describe('KairyaTurntable', () => {
     expect(video.loop).toBe(true)
     expect(video).toHaveAttribute('src', '/art/kairya/turntable.webm')
     expect(video).toHaveAttribute('poster', '/art/kairya/turntable.webp')
-    expect(video).toHaveAttribute('role', 'img')
     expect(video).toHaveAttribute('aria-label', 'A Kairya gira e comemora o seu novo nível')
   })
 

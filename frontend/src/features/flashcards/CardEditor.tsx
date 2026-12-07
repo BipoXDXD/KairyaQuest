@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
-import { Button, Field, Panel, StatusLine } from '../../shared/ui'
+import { Button, ConfirmDialog, Field, Panel, StatusLine } from '../../shared/ui'
 import {
   MAX_ANSWER_LENGTH,
   MAX_QUESTION_LENGTH,
@@ -22,11 +22,13 @@ export interface CardEditorProps {
   submitting: boolean
   error: unknown
   successMessage: string | null
+  isOffline?: boolean
   frozen: boolean
   onChange: (patch: Partial<CardEditorDraft>) => void
   onModeCreateDeck: () => void
   onModeCreateCard: (deckId: number) => void
   onSubmit: () => Promise<boolean> | boolean
+  onArchiveCard?: (cardId: number, deckId: number) => Promise<boolean>
 }
 
 const TEXT_ERROR_KEY: Record<TextValidationError, MessageKey> = {
@@ -35,12 +37,15 @@ const TEXT_ERROR_KEY: Record<TextValidationError, MessageKey> = {
   invalidChars: 'flashcards.editor.error.invalidChars',
 }
 
-function submitErrorKey(error: unknown): MessageKey {
-  if (error instanceof FlashcardValidationError) {
-    return 'flashcards.editor.error.noDeck'
-  }
+function submitErrorKey(error: unknown, failedAction: 'submit' | 'archive'): MessageKey {
   if (error instanceof SyncBlockedByUpdateError) {
     return 'flashcards.page.frozen'
+  }
+  if (failedAction === 'archive') {
+    return 'flashcards.editor.error.archiveFailed'
+  }
+  if (error instanceof FlashcardValidationError) {
+    return 'flashcards.editor.error.noDeck'
   }
   if (error instanceof ApiError && error.code === 'flashcard_conteudo_alterado') {
     return 'flashcards.editor.error.contentConflict'
@@ -51,6 +56,7 @@ function submitErrorKey(error: unknown): MessageKey {
 function successKey(code: string): MessageKey {
   if (code === 'deck_created') return 'flashcards.editor.success.deckCreated'
   if (code === 'card_updated') return 'flashcards.editor.success.cardUpdated'
+  if (code === 'card_archived') return 'flashcards.editor.success.cardArchived'
   return 'flashcards.editor.success.cardCreated'
 }
 
@@ -61,15 +67,20 @@ export function CardEditor({
   submitting,
   error,
   successMessage,
+  isOffline = false,
   frozen,
   onChange,
   onModeCreateDeck,
   onModeCreateCard,
   onSubmit,
+  onArchiveCard,
 }: CardEditorProps) {
   const t = useT()
   const titleId = useId()
   const [attempted, setAttempted] = useState(false)
+  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false)
+  const [archiving, setArchiving] = useState(false)
+  const [failedAction, setFailedAction] = useState<'submit' | 'archive'>('submit')
 
   const headingKey: MessageKey =
     draft.mode === 'create-deck'
@@ -109,6 +120,7 @@ export function CardEditor({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setAttempted(true)
+    setFailedAction('submit')
     const ok = await onSubmit()
     if (ok) {
       setAttempted(false)
@@ -116,6 +128,22 @@ export function CardEditor({
   }
 
   const defaultDeckId = draft.deckId ?? decks[0]?.id ?? null
+  const canArchiveCard =
+    draft.mode === 'edit-card' &&
+    draft.cardId !== null &&
+    draft.deckId !== null &&
+    onArchiveCard !== undefined
+
+  async function handleConfirmArchive() {
+    setFailedAction('archive')
+    setArchiving(true)
+    try {
+      await onArchiveCard!(draft.cardId!, draft.deckId!)
+      setConfirmArchiveOpen(false)
+    } finally {
+      setArchiving(false)
+    }
+  }
 
   return (
     <Panel as="section" aria-labelledby={titleId} data-testid="flashcards-card-editor">
@@ -248,7 +276,7 @@ export function CardEditor({
 
           {error !== null && (
             <p role="alert" className="text-sm text-feedback-danger">
-              {t(submitErrorKey(error))}
+              {t(submitErrorKey(error, failedAction))}
             </p>
           )}
 
@@ -256,12 +284,37 @@ export function CardEditor({
             {successMessage !== null ? t(successKey(successMessage)) : ''}
           </StatusLine>
 
-          <div>
-            <Button type="submit" variant="primary" loading={submitting} disabled={frozen}>
+          <div className="flex flex-wrap gap-3">
+            <Button
+              type="submit"
+              variant="primary"
+              loading={submitting}
+              disabled={frozen || archiving}
+            >
               {t(submitLabelKey)}
             </Button>
+            {canArchiveCard && (
+              <Button
+                variant="tertiary"
+                data-testid="card-archive-button"
+                loading={archiving}
+                disabled={isOffline || frozen || submitting}
+                onClick={() => setConfirmArchiveOpen(true)}
+              >
+                {t('flashcards.editor.archiveCard')}
+              </Button>
+            )}
           </div>
         </form>
+
+        <ConfirmDialog
+          open={confirmArchiveOpen}
+          title={t('flashcards.editor.archiveCardTitle')}
+          body={t('flashcards.editor.archiveCardBody')}
+          confirmLabel={t('flashcards.editor.archiveCardConfirm')}
+          onConfirm={handleConfirmArchive}
+          onCancel={() => setConfirmArchiveOpen(false)}
+        />
       </div>
     </Panel>
   )

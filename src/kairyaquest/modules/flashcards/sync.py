@@ -18,7 +18,11 @@ from kairyaquest.modules.flashcards.errors import (
     FlashcardNaoEncontradoError,
     FlashcardOperacaoReutilizadaError,
 )
-from kairyaquest.modules.flashcards.models import Flashcard, FlashcardReview
+from kairyaquest.modules.flashcards.models import (
+    Flashcard,
+    FlashcardDeck,
+    FlashcardReview,
+)
 from kairyaquest.modules.flashcards.operations import operation_fingerprint
 from kairyaquest.modules.flashcards.schemas import (
     CardRead,
@@ -62,6 +66,7 @@ def _event_fingerprint(event: ReviewEvent) -> str:
 def _apply_event(
     *,
     card: Flashcard,
+    deck_archived: bool,
     event: ReviewEvent,
     fingerprint: str,
     now: datetime,
@@ -70,7 +75,11 @@ def _apply_event(
     reason: ReviewConflictReason | None
     effective_at: datetime | None
 
-    if event.expected_content_version != card.content_version:
+    if (
+        card.archived_at is not None
+        or deck_archived
+        or event.expected_content_version != card.content_version
+    ):
         receipt_status = "conflict"
         reason = "content_changed"
         effective_at = None
@@ -137,15 +146,21 @@ def sync_reviews(
         raise ValueError("operation_id repetido no lote")
 
     card_ids = sorted({event.card_id for event in events})
-    cards_list = list(
-        session.scalars(
-            select(Flashcard)
-            .where(Flashcard.user_id == user_id, Flashcard.id.in_(card_ids))
-            .order_by(Flashcard.id.asc())
-            .with_for_update()
+    rows = session.execute(
+        select(Flashcard, FlashcardDeck.archived_at)
+        .join(
+            FlashcardDeck,
+            (FlashcardDeck.id == Flashcard.deck_id)
+            & (FlashcardDeck.user_id == Flashcard.user_id),
         )
-    )
-    cards_by_id = {card.id: card for card in cards_list}
+        .where(Flashcard.user_id == user_id, Flashcard.id.in_(card_ids))
+        .order_by(Flashcard.id.asc())
+        .with_for_update(of=Flashcard)
+    ).all()
+    cards_by_id = {card.id: card for card, _ in rows}
+    deck_archived_by_card_id = {
+        card.id: deck_archived_at is not None for card, deck_archived_at in rows
+    }
     if len(cards_by_id) != len(card_ids):
         raise FlashcardNaoEncontradoError(
             f"cartao nao encontrado no lote de sync para usuario {user_id}"
@@ -182,7 +197,11 @@ def sync_reviews(
                 continue
             card = cards_by_id[event.card_id]
             receipt, values = _apply_event(
-                card=card, event=event, fingerprint=fp, now=now
+                card=card,
+                deck_archived=deck_archived_by_card_id[event.card_id],
+                event=event,
+                fingerprint=fp,
+                now=now,
             )
             inserted_id = session.execute(
                 insert(FlashcardReview)
@@ -205,7 +224,17 @@ def sync_reviews(
     current_cards = list(
         session.scalars(
             select(Flashcard)
-            .where(Flashcard.user_id == user_id, Flashcard.id.in_(card_ids))
+            .join(
+                FlashcardDeck,
+                (FlashcardDeck.id == Flashcard.deck_id)
+                & (FlashcardDeck.user_id == Flashcard.user_id),
+            )
+            .where(
+                Flashcard.user_id == user_id,
+                Flashcard.id.in_(card_ids),
+                Flashcard.archived_at.is_(None),
+                FlashcardDeck.archived_at.is_(None),
+            )
             .order_by(Flashcard.id.asc())
         )
     )

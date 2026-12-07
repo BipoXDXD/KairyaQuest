@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useState, type Ref } from 'react'
 import {
   CardEditor,
+  DeckImportExportPanel,
   DeckList,
   ReviewSession,
   SuggestionEditor,
@@ -157,39 +158,52 @@ export function Flashcards({
       </nav>
 
       {section === 'library' && (
-        <DeckList
-          decks={state.decks}
-          downloadedDecks={state.downloadedDecks}
-          nextCursor={state.nextCursor}
-          loading={state.loadingDecks}
-          loadingMore={state.loadingMoreDecks}
-          downloadingDeckId={state.downloadingDeckId}
-          lastDownloadedDeckId={state.lastDownloadedDeckId}
-          error={state.decksError}
-          downloadError={state.downloadError}
-          isOffline={state.isOffline}
-          frozen={state.frozen}
-          onRefresh={() => void state.refreshDecks()}
-          onLoadMore={() => void state.loadMoreDecks()}
-          onStudy={(deckId) => {
-            state.selectDeck(deckId)
-            setSection('study')
-          }}
-          onDownload={(deckId) => void state.downloadDeck(deckId)}
-          onRemoveDownload={(deckId) => void state.removeDownload(deckId)}
-          onCreateDeck={() => {
-            state.startCreateDeck()
-            setSection('editor')
-          }}
-          onCreateCard={(deckId) => {
-            state.startCreateCard(deckId)
-            setSection('editor')
-          }}
-          onEditCard={(card) => {
-            state.startEditCard(card)
-            setSection('editor')
-          }}
-        />
+        <div className="flex flex-col gap-6">
+          <DeckList
+            decks={state.decks}
+            downloadedDecks={state.downloadedDecks}
+            nextCursor={state.nextCursor}
+            loading={state.loadingDecks}
+            loadingMore={state.loadingMoreDecks}
+            downloadingDeckId={state.downloadingDeckId}
+            lastDownloadedDeckId={state.lastDownloadedDeckId}
+            error={state.decksError}
+            downloadError={state.downloadError}
+            manageError={state.manageError}
+            isOffline={state.isOffline}
+            frozen={state.frozen}
+            onRefresh={() => void state.refreshDecks()}
+            onLoadMore={() => void state.loadMoreDecks()}
+            onStudy={(deckId) => {
+              state.selectDeck(deckId)
+              setSection('study')
+            }}
+            onDownload={(deckId) => void state.downloadDeck(deckId)}
+            onRemoveDownload={(deckId) => void state.removeDownload(deckId)}
+            onCreateDeck={() => {
+              state.startCreateDeck()
+              setSection('editor')
+            }}
+            onCreateCard={(deckId) => {
+              state.startCreateCard(deckId)
+              setSection('editor')
+            }}
+            onEditCard={(card) => {
+              state.startEditCard(card)
+              setSection('editor')
+            }}
+            onRenameDeck={(deckId, title, version) => state.renameDeck(deckId, title, version)}
+            onArchiveDeck={(deckId) => state.archiveDeck(deckId)}
+          />
+          <DeckImportExportPanel
+            decks={deckOptions}
+            isOffline={state.isOffline}
+            frozen={state.frozen}
+            importError={state.importError}
+            onExport={(deckId, format) => state.exportDeck(deckId, format)}
+            onImport={(request) => state.importDeck(request)}
+          />
+        </div>
       )}
 
       {section === 'study' && (
@@ -217,11 +231,13 @@ export function Flashcards({
           submitting={state.editorSubmitting}
           error={state.editorError}
           successMessage={state.editorSuccessMessage}
+          isOffline={state.isOffline}
           frozen={state.frozen}
           onChange={(patch) => state.updateEditorDraft(patch)}
           onModeCreateDeck={() => state.startCreateDeck()}
           onModeCreateCard={(deckId) => state.startCreateCard(deckId)}
           onSubmit={state.submitEditor}
+          onArchiveCard={(cardId, deckId) => state.archiveCard(cardId, deckId)}
         />
       )}
 

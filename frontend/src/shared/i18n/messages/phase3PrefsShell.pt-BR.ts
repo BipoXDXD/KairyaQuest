@@ -1,0 +1,41 @@
+export const phase3PrefsShellPtBR = {
+  'auth.prefs.title': 'Preferências da Kairya',
+  'auth.prefs.subtitle': 'Ajuste o ritmo das cobranças, pausas e horários silenciosos.',
+  'auth.prefs.loading': 'Carregando preferências…',
+  'auth.prefs.loadFailed': 'Não foi possível carregar suas preferências agora.',
+  'auth.prefs.retry': 'Tentar novamente',
+  'auth.prefs.quiet.activeNow': 'Horário silencioso ativo',
+  'auth.prefs.intensity.legend': 'Intensidade das cobranças',
+  'auth.prefs.intensity.gentle': 'Suave',
+  'auth.prefs.intensity.gentleDesc': 'Convites leves e espaçados nos dias corridos.',
+  'auth.prefs.intensity.balanced': 'Equilibrada',
+  'auth.prefs.intensity.balancedDesc': 'Acompanhamento regular para manter o ritmo semanal.',
+  'auth.prefs.intensity.firm': 'Firme',
+  'auth.prefs.intensity.firmDesc': 'Cobranças mais frequentes e diretas quando há atraso.',
+  'auth.prefs.intensity.item': '{label}: {description}',
+  'auth.prefs.intensity.help': 'Define o tom dos lembretes e sugestões da Kairya durante a semana.',
+  'auth.prefs.pause.label': 'Pausar lembretes da Kairya',
+  'auth.prefs.pause.reassurance':
+    'Pausar as cobranças nunca remove seu XP, conquistas, sequência ou progresso.',
+  'auth.prefs.quiet.legend': 'Janela silenciosa (horário de Brasília)',
+  'auth.prefs.quiet.toggle': 'Ativar horário silencioso',
+  'auth.prefs.quiet.help':
+    'Durante esse intervalo em America/Sao_Paulo, a Kairya evita cobranças ativas.',
+  'auth.prefs.quiet.startLabel': 'Início',
+  'auth.prefs.quiet.endLabel': 'Fim',
+  'auth.prefs.quiet.equalError': 'Escolha um horário de fim diferente do horário de início.',
+  'auth.prefs.save': 'Salvar preferências',
+  'auth.prefs.saving': 'Salvando preferências…',
+  'auth.prefs.saved': 'Preferências da Kairya atualizadas.',
+  'auth.prefs.saveError': 'Não foi possível salvar suas preferências. Tente novamente.',
+  'ui.errorBoundary.title': 'Algo deu errado nesta área',
+  'ui.errorBoundary.body':
+    'O restante do KairyaQuest continua funcionando. Recarregue esta área para tentar novamente.',
+  'ui.errorBoundary.retry': 'Recarregar área',
+  'shell.offlineBanner.pending.one': '1 revisão local aguardando sincronização.',
+  'shell.offlineBanner.pending.other': '{count} revisões locais aguardando sincronização.',
+  'shell.offlineBanner.offlineWithPending.one':
+    'Modo offline ativo. 1 revisão local aguardando sincronização.',
+  'shell.offlineBanner.offlineWithPending.other':
+    'Modo offline ativo. {count} revisões locais aguardando sincronização.',
+} as const

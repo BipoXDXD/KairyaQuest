@@ -133,6 +133,7 @@ from kairyaquest.modules.tutoring.schemas import (
     RetratoDoReagendamento,
 )
 from kairyaquest.modules.users.models import User
+from kairyaquest.modules.users.preferences_service import ler_preferencias
 from kairyaquest.modules.users.service import ler_idioma
 
 _LOG = logging.getLogger(__name__)
@@ -341,6 +342,7 @@ def preparar_turno(
 
         ciclo = ler_ciclo(session, user_id, clock=lambda: agora)
         planos = ler_planos_para_contexto(session, user_id, clock=lambda: agora)
+        preferencias = ler_preferencias(session, user_id)
         turno = montar_turno(
             persona=persona_do_idioma(idioma),
             agora=agora,
@@ -357,6 +359,7 @@ def preparar_turno(
             tardias=tardias_do_ciclo(ciclo, agora),
             ciclo=ciclo,
             planos=planos,
+            preferencias=preferencias,
         )
         reserva = reserve_ai_request(
             session,

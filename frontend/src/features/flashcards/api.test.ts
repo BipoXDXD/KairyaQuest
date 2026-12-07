@@ -1,13 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SessionChangedError, setSessionContext } from '../../shared/api/sessionContext'
+import {
+  SessionChangedError,
+  setSessionContext,
+  subscribeSessionInvalidation,
+} from '../../shared/api/sessionContext'
 import type { SessionScope } from '../../shared/types/account'
 import { requestsTo, routeFetch } from '../../test/fetchRoutes'
 import {
+  archiveCard,
+  archiveDeck,
   createCards,
   createDeck,
   createSuggestions,
   downloadDeckSnapshot,
+  exportDeck,
+  importDeck,
   listDecks,
+  renameDeck,
   syncReviewsApi,
   updateCard,
 } from './api'
@@ -223,5 +232,165 @@ describe('flashcards/api', () => {
 
     await listDecks(scopeA)
     expect(requestsTo(fetchMock, 'GET /api/flashcards/decks')).toHaveLength(1)
+  })
+
+  it('cobre renameDeck, archiveDeck, archiveCard, exportDeck e importDeck', async () => {
+    setSessionContext({ scope: scopeA, csrfToken: 'csrf-a' })
+    const fetchMock = routeFetch({
+      'PATCH /api/flashcards/decks/2': () =>
+        Response.json({
+          id: 2,
+          title: 'Renomeado',
+          mission_id: null,
+          content_version: 2,
+          created_at: '2026-12-04T10:00:00Z',
+          updated_at: '2026-12-04T12:00:00Z',
+        }),
+      'DELETE /api/flashcards/decks/2': () =>
+        Response.json({ id: 2, archived_at: '2026-12-04T12:05:00Z' }),
+      'DELETE /api/flashcards/cards/10': () =>
+        Response.json({ id: 10, deck_id: 2, archived_at: '2026-12-04T12:06:00Z' }),
+      'GET /api/flashcards/decks/2/export?format=csv': () =>
+        new Response('question,answer,subject\nP1,R1,S1\n', {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="deck-2.csv"',
+          },
+        }),
+      'GET /api/flashcards/decks/2/export?format=tsv': () =>
+        new Response('question\tanswer\tsubject\nP1\tR1\tS1\n', {
+          status: 200,
+          headers: {
+            'Content-Disposition': 'attachment',
+          },
+        }),
+      'POST /api/flashcards/decks/import': () =>
+        Response.json(
+          {
+            operation_id: '66666666-6666-4666-8666-666666666666',
+            deck: {
+              id: 3,
+              title: 'Importado',
+              mission_id: null,
+              content_version: 1,
+              created_at: '2026-12-04T12:10:00Z',
+              updated_at: '2026-12-04T12:10:00Z',
+            },
+            imported_count: 1,
+            card_ids: [20],
+          },
+          { status: 201 },
+        ),
+    })
+
+    const renamed = await renameDeck(scopeA, 2, {
+      title: 'Renomeado',
+      expected_content_version: 1,
+    })
+    expect(renamed.title).toBe('Renomeado')
+
+    const archivedDeck = await archiveDeck(scopeA, 2)
+    expect(archivedDeck.id).toBe(2)
+
+    const archivedCard = await archiveCard(scopeA, 10)
+    expect(archivedCard.id).toBe(10)
+
+    const csvExport = await exportDeck(scopeA, 2, 'csv')
+    expect(csvExport).toEqual({
+      content: 'question,answer,subject\nP1,R1,S1\n',
+      mediaType: 'text/csv; charset=utf-8',
+      filename: 'deck-2.csv',
+    })
+
+    const tsvExport = await exportDeck(scopeA, 2, 'tsv')
+    expect(tsvExport.filename).toBe('deck-2.tsv')
+    expect(tsvExport.mediaType).toContain('text/plain')
+
+    const imported = await importDeck(scopeA, {
+      operation_id: '66666666-6666-4666-8666-666666666666',
+      format: 'tsv',
+      title: 'Importado',
+      default_subject: null,
+      payload: 'P1\tR1\tS1',
+    })
+    expect(imported.imported_count).toBe(1)
+    expect(requestsTo(fetchMock, 'PATCH /api/flashcards/decks/2')).toHaveLength(1)
+    expect(requestsTo(fetchMock, 'DELETE /api/flashcards/decks/2')).toHaveLength(1)
+    expect(requestsTo(fetchMock, 'DELETE /api/flashcards/cards/10')).toHaveLength(1)
+    expect(requestsTo(fetchMock, 'POST /api/flashcards/decks/import')).toHaveLength(1)
+  })
+
+  it('exportDeck trata erros de rede, HTTP (401/403/session_changed/404), formato invalido e fallback de Content-Type', async () => {
+    setSessionContext({ scope: scopeA, csrfToken: 'csrf-a' })
+    const reasons: string[] = []
+    subscribeSessionInvalidation((ev) => {
+      reasons.push(ev.reason)
+    })
+
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('offline'))
+        .mockResolvedValueOnce(Response.json({ code: 'session_changed' }, { status: 409 }))
+        .mockResolvedValueOnce(new Response('unauth', { status: 401 }))
+        .mockResolvedValueOnce(Response.json({ code: 123 }, { status: 403 }))
+        .mockResolvedValueOnce(Response.json({ code: 'flashcard_nao_encontrado' }, { status: 404 }))
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          text: async () => '{"cards":[]}',
+        } as unknown as Response),
+    )
+
+    await expect(exportDeck(scopeA, 2, 'json')).rejects.toMatchObject({ kind: 'network' })
+    await expect(exportDeck(scopeA, 2, 'json')).rejects.toMatchObject({
+      kind: 'http',
+      status: 409,
+      code: 'session_changed',
+    })
+    await expect(exportDeck(scopeA, 2, 'json')).rejects.toMatchObject({
+      kind: 'http',
+      status: 401,
+      code: null,
+    })
+    await expect(exportDeck(scopeA, 2, 'json')).rejects.toMatchObject({
+      kind: 'http',
+      status: 403,
+      code: null,
+    })
+    await expect(exportDeck(scopeA, 2, 'json')).rejects.toMatchObject({
+      kind: 'http',
+      status: 404,
+      code: 'flashcard_nao_encontrado',
+    })
+    const fallbackRes = await exportDeck(scopeA, 2, 'json')
+    expect(fallbackRes).toEqual({
+      content: '{"cards":[]}',
+      mediaType: 'application/json; charset=utf-8',
+      filename: 'deck-2.json',
+    })
+    expect(reasons).toEqual(['session_changed', 'unauthorized', 'forbidden'])
+
+    await expect(exportDeck(scopeA, 2, 'xml' as unknown as 'json')).rejects.toMatchObject({
+      code: 'invalid_schema',
+    })
+
+    // Interrupcao no stream de texto vira ApiError interrupted
+    const brokenResponse = {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () => {
+        throw new TypeError('stream dropped')
+      },
+    } as unknown as Response
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(brokenResponse))
+    await expect(exportDeck(scopeA, 2, 'csv')).rejects.toMatchObject({
+      kind: 'interrupted',
+      status: 200,
+    })
   })
 })

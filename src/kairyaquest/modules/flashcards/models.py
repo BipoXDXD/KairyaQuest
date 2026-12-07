@@ -14,6 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -41,6 +42,9 @@ class FlashcardDeck(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("user_id", "id", name="uq_flashcard_decks_user_id_id"),
@@ -56,6 +60,12 @@ class FlashcardDeck(Base):
             "content_version >= 1", name="ck_flashcard_decks_content_version"
         ),
         Index("ix_flashcard_decks_user_id_id", "user_id", "id"),
+        Index(
+            "ix_flashcard_decks_user_active_id",
+            "user_id",
+            "id",
+            postgresql_where=text("archived_at IS NULL"),
+        ),
     )
 
 
@@ -76,6 +86,9 @@ class Flashcard(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("user_id", "id", name="uq_flashcards_user_id_id"),
@@ -101,6 +114,12 @@ class Flashcard(Base):
             name="ck_flashcards_last_reviewed_at",
         ),
         Index("ix_flashcards_owner_deck_due", "user_id", "deck_id", "due_at", "id"),
+        Index(
+            "ix_flashcards_user_active_due_at",
+            "user_id",
+            "due_at",
+            postgresql_where=text("archived_at IS NULL"),
+        ),
     )
 
 
@@ -164,6 +183,12 @@ class FlashcardReview(Base):
             name="ck_flashcard_reviews_effective_at",
         ),
         Index("ix_flashcard_reviews_owner_card", "user_id", "card_id"),
+        Index(
+            "ix_flashcard_reviews_user_applied_effective_at",
+            "user_id",
+            "effective_at",
+            postgresql_where=text("status = 'applied' AND effective_at IS NOT NULL"),
+        ),
     )
 
 
@@ -184,7 +209,7 @@ class FlashcardOperation(Base):
             "user_id", "operation_id", name="uq_flashcard_operations_owner_operation"
         ),
         CheckConstraint(
-            "kind IN ('create_deck', 'create_cards')",
+            "kind IN ('create_deck', 'create_cards', 'import_deck')",
             name="ck_flashcard_operations_kind",
         ),
         CheckConstraint(

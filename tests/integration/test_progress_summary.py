@@ -324,3 +324,87 @@ def test_retencao_zero_quando_todas_revisoes_foram_again(
     assert resp.status_code == 200
     assert resp.json()["flashcards_retention_rate"] == 0.0
     assert resp.json()["flashcards_reviewed_7d"] == 1
+
+
+def test_arquivados_excluidos_de_flashcards_due_preservando_retencao(
+    client: TestClient, session: Session
+) -> None:
+    """Cartoes/baralhos arquivados nao contam em `flashcards_due`, mas revisoes
+    historicas continuam compondo a retencao."""
+    baralho_ativo = FlashcardDeck(user_id=USUARIO_UNICO, title="Ativo")
+    baralho_arquivado = FlashcardDeck(
+        user_id=USUARIO_UNICO,
+        title="Arquivado",
+        archived_at=AGORA - timedelta(days=1),
+    )
+    session.add_all([baralho_ativo, baralho_arquivado])
+    session.flush()
+
+    cartao_ativo_vencido = Flashcard(
+        user_id=USUARIO_UNICO,
+        deck_id=baralho_ativo.id,
+        question="Q ativo",
+        answer="A ativo",
+        subject="S",
+        due_at=AGORA - timedelta(hours=2),
+        created_at=AGORA - timedelta(days=5),
+    )
+    cartao_arquivado_vencido = Flashcard(
+        user_id=USUARIO_UNICO,
+        deck_id=baralho_ativo.id,
+        question="Q arq",
+        answer="A arq",
+        subject="S",
+        due_at=AGORA - timedelta(hours=3),
+        created_at=AGORA - timedelta(days=5),
+        archived_at=AGORA - timedelta(hours=1),
+    )
+    cartao_de_baralho_arquivado = Flashcard(
+        user_id=USUARIO_UNICO,
+        deck_id=baralho_arquivado.id,
+        question="Q baralho arq",
+        answer="A baralho arq",
+        subject="S",
+        due_at=AGORA - timedelta(hours=4),
+        created_at=AGORA - timedelta(days=5),
+    )
+    session.add_all(
+        [
+            cartao_ativo_vencido,
+            cartao_arquivado_vencido,
+            cartao_de_baralho_arquivado,
+        ]
+    )
+    session.flush()
+
+    for idx, (card, res) in enumerate(
+        [
+            (cartao_ativo_vencido, ReviewResult.REMEMBERED),
+            (cartao_arquivado_vencido, ReviewResult.AGAIN),
+            (cartao_de_baralho_arquivado, ReviewResult.REMEMBERED),
+        ]
+    ):
+        session.add(
+            FlashcardReview(
+                user_id=USUARIO_UNICO,
+                operation_id=uuid4(),
+                card_id=card.id,
+                fingerprint="c" * 64,
+                expected_content_version=1,
+                expected_review_version=idx,
+                result=res,
+                reviewed_at=AGORA - timedelta(days=2),
+                effective_at=AGORA - timedelta(days=2),
+                received_at=AGORA - timedelta(days=2),
+                status="applied",
+                reason=None,
+            )
+        )
+    session.flush()
+
+    resp = client.get("/api/progress/summary")
+    assert resp.status_code == 200, resp.text
+    corpo = resp.json()
+    assert corpo["flashcards_due"] == 1
+    assert corpo["flashcards_reviewed_7d"] == 3
+    assert corpo["flashcards_retention_rate"] == pytest.approx(2 / 3)

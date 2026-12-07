@@ -40,3 +40,37 @@ export interface ProgressSummary {
   flashcards_reviewed_7d: number
   flashcards_retention_rate: number | null
 }
+
+export type AnalyticsWindowDays = 30 | 90
+export type IntensityLevel = 0 | 1 | 2 | 3 | 4
+
+export interface DailyActivity {
+  date: string
+  focus_seconds: number
+  missions_completed: number
+  flashcards_reviewed: number
+  intensity_level: IntensityLevel
+}
+
+export interface DueForecastDay {
+  date: string
+  due_count: number
+}
+
+export interface DeckRetention {
+  deck_id: number
+  deck_title: string
+  card_count: number
+  due_count: number
+  reviewed_30d: number
+  retention_rate_30d: number | null
+}
+
+/** Snapshot de analytics longitudinais publicado por `GET /api/progress/analytics`. */
+export interface ProgressAnalytics {
+  window_days: AnalyticsWindowDays
+  timezone: string
+  daily_activity: DailyActivity[]
+  due_forecast_7d: DueForecastDay[]
+  deck_retention: DeckRetention[]
+}

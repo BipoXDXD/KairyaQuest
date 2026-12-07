@@ -14,7 +14,11 @@ from sqlalchemy.orm import Session
 
 from kairyaquest.core.clock import Clock
 from kairyaquest.modules.flashcards.domain import ReviewResult
-from kairyaquest.modules.flashcards.models import Flashcard, FlashcardReview
+from kairyaquest.modules.flashcards.models import (
+    Flashcard,
+    FlashcardDeck,
+    FlashcardReview,
+)
 from kairyaquest.modules.missions.cycle_domain import dia_de, sequencia
 from kairyaquest.modules.missions.cycle_service import carregar_historico
 from kairyaquest.modules.missions.domain import (
@@ -104,8 +108,16 @@ def ler_resumo_de_estudo(
     streak = sequencia(carregar_historico(session, user_id), dia_de(agora))
 
     flashcards_due = session.execute(
-        select(func.count(Flashcard.id)).where(
+        select(func.count(Flashcard.id))
+        .join(
+            FlashcardDeck,
+            (FlashcardDeck.user_id == Flashcard.user_id)
+            & (FlashcardDeck.id == Flashcard.deck_id),
+        )
+        .where(
             Flashcard.user_id == user_id,
+            Flashcard.archived_at.is_(None),
+            FlashcardDeck.archived_at.is_(None),
             Flashcard.due_at <= agora,
         )
     ).scalar_one()

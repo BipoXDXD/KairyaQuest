@@ -47,9 +47,11 @@ Datas em UTC, no envio da tarefa. Bytes medidos com `ls -l` no repositório.
 | `scenes/flashcards.webp` | 1600×900 | 193.548 | Hero da área de Flashcards (M1.1) | Higgsfield `95b71238-c485-4ef3-98b1-1fba20ec353e` (ref `scenes/hq.webp`) | 2026-12-06T05:07:22Z | nano_banana_pro (2k), text+image | 2 |
 | `empty/flashcards.webp` | 1600×1600 | 28.448 | Estado vazio da fila de Flashcards (M1.1) | Higgsfield `e10e4a97-0c9a-464d-93e8-3f787f1e04e0` (ref `empty/plan.webp`) | 2026-12-06T05:08:01Z | nano_banana_pro (2k), text+image | 2 |
 | `focus/lantern-still.webp` | 960×960 | 17.886 | Lanterna de Foco 3D estática / fallback `prefers-reduced-motion` (M1.3) | Hi3D OAuth `9527a0b41ccd410483373dd57a8e889e` (ref Higgsfield `4f92c638-1e07-42df-95b2-18bbe00b2e6b`) | 2026-12-06T05:10:02Z | hi3d v3.0 quality PBR + Blender 5.3 Cycles Metal | 45 pts Hi3D + 2 cr Higgsfield |
+| `kairya/turntable.webm` | 480×600 | 135.366 | Turntable 3D da Kairya na recompensa de nível novo (`KairyaTurntable`, F3 / #208) | Hi3D OAuth `af1e528c57eb4048b35f8b436c7fad21` (ref `kairya/portrait.webp`) | 2026-12-07T00:38:02Z | hi3d v3.0 high_quality PBR + Blender 5.3.0 Eevee (72 quadros, VP9 crf=36) | 45 pts Hi3D |
+| `kairya/turntable.webp` | 480×600 | 7.860 | Poster do turntable / fallback `prefers-reduced-motion` (`KairyaTurntable`, F3 / #208) | Hi3D OAuth `af1e528c57eb4048b35f8b436c7fad21` (quadro 0 de `turntable.webm`) | 2026-12-07T00:38:02Z | hi3d v3.0 high_quality PBR + Blender 5.3.0 Eevee + `magick -quality 82 -strip` | 0 adicional |
 
-Total: 16 arquivos, 1.200.102 bytes. O maior é `scenes/hq.webp` (q=80); os
-demais saíram em q=85.
+Total: 18 arquivos, 1.343.328 bytes. O maior é `scenes/hq.webp` (q=80); os
+demais saíram em q=85 (ou `turntable.webp` em q=82 sem metadados e `turntable.webm` em VP9 `crf=36`).
 
 As expressões (`neutral`, `listening`, `thinking`, `celebrating`,
 `concerned`) e a prova da semana são edições image-to-image que têm o
@@ -219,6 +221,10 @@ Referência 2D (Higgsfield `nano_banana_pro` 1k, job `4f92c638-1e07-42df-95b2-18
 ```text
 Clean 3D asset reference render, front three-quarter view, single isolated traditional Japanese study dojo desk lantern centered on a plain uniform neutral light-grey studio background, no table, no floor, no environment. Dark walnut wood frame with four vertical pillars, sturdy stepped dark wood base, warm cream rice-paper shade glowing softly with warm amber light from within, subtle matte brass top cap and suspension ring, a tiny jade bead accent on the latch. Crisp clear silhouette, symmetric craftsmanship, realistic PBR wood and paper textures, soft even studio lighting. Original design, not based on any existing character or franchise.
 ```
+
+### `kairya/turntable.webm` e `kairya/turntable.webp`
+
+Referência 2D aprovada (`frontend/public/art/kairya/portrait.webp`) convertida em malha 3D PBR via `hi3d-studio` OAuth (`quote_generation` `quote_MucFsO7MXFaiLfQzs4u1qxVyYNtrHTjkX7X99QY3N9M` / `create_generation`, `v3.0`, `model_type: "high_quality"`, `generation_type: "model_with_texture"`, `pbr: true`, `license: "private"`, task `af1e528c57eb4048b35f8b436c7fad21`, 45 pontos da assinatura principal; GLB bruto `47.239.280` bytes mantido fora do git em `/tmp/kairya-3d/kairya.glb` conforme política de `assets-src/3d/`). Renderização local em Blender 5.3.0 headless via `scripts/kairya_turntable.py` (`BLENDER_EEVEE`, 72 quadros em órbita completa 360°, luz de três pontos, fundo `#142030`, altura-alvo `1,7 m`, decimação com teto de `80.000` faces, `480×600`, custo zero de nuvem) e codificação via `scripts/encode-turntable.sh` (`libvpx-vp9`, `crf=36`, `yuv420p`, `24 fps`, sem áudio → `135.366` bytes; quadro 0 em WebP `quality=82` com `magick -strip` → `7.860` bytes, sem metadados).
 
 ## Arte aposentada
 

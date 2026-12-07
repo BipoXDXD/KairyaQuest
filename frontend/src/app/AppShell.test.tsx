@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionStore } from '../features/auth'
-import { saveDownload } from '../features/flashcards'
+import { recordReview, saveDownload } from '../features/flashcards'
 import { setSessionContext } from '../shared/api/sessionContext'
 import { DRAFT_TTL_MS } from '../shared/storage/codecs'
 import { saveDraft } from '../shared/storage/draftRepository'
@@ -69,6 +69,15 @@ function stubPrivateApis() {
     'GET /api/plans/current': () => Response.json({ plan: null, streak: 0, days_to_milestone: 7 }),
     'GET /api/flashcards/decks': () => Response.json({ items: [], next_cursor: null }),
     'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
+    'GET /api/me/preferences': () =>
+      Response.json({
+        intensity: 'balanced',
+        reminders_paused: false,
+        quiet_start_hour: null,
+        quiet_end_hour: null,
+        is_quiet_now: false,
+        updated_at: null,
+      }),
   })
 }
 
@@ -103,6 +112,7 @@ describe('AppShell', () => {
 
     const hq = await screen.findByTestId('headquarters')
     expect(hq).toBeVisible()
+    expect(screen.queryByTestId('offline-status-banner')).toBeNull()
     const input = await screen.findByTestId('tutor-input')
     await waitFor(() => expect(input).not.toHaveAttribute('readonly'))
     fireEvent.change(input, { target: { value: 'rascunho continuo' } })
@@ -248,6 +258,15 @@ describe('AppShell', () => {
         Response.json({ plan: null, streak: 0, days_to_milestone: 7 }),
       'GET /api/flashcards/decks': () => Response.json({ items: [], next_cursor: null }),
       'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
+      'GET /api/me/preferences': () =>
+        Response.json({
+          intensity: 'balanced',
+          reminders_paused: false,
+          quiet_start_hour: null,
+          quiet_end_hour: null,
+          is_quiet_now: false,
+          updated_at: null,
+        }),
     })
     const now = new Date().toISOString()
     const expiresAt = new Date(Date.parse(now) + DRAFT_TTL_MS).toISOString()
@@ -300,7 +319,9 @@ describe('AppShell', () => {
       />,
     )
 
-    expect(await screen.findByText(/Modo offline ativo/)).toBeVisible()
+    expect(await screen.findByTestId('offline-status-banner')).toHaveTextContent(
+      /Modo offline ativo/,
+    )
 
     // Ir para Sessoes verifica UpdateNotice failed
     fireEvent.click(screen.getByTestId('nav-sessions'))
@@ -464,6 +485,17 @@ describe('AppShell', () => {
     expect(await screen.findByTestId('flashcards')).toBeVisible()
     expect(screen.getByTestId('nav-flashcards-due')).toHaveTextContent('1')
     view.unmount()
+
+    // Revisão pendente na outbox mostra banner de sincronização pendente mesmo online
+    await recordReview(scopeA, 71, 'remembered', '2026-12-04T12:00:00Z')
+    window.history.replaceState(null, '', APP_PATHS.headquarters)
+    const pendingView = renderWithI18n(
+      <AppShell scope={scopeA} account={accountA} store={store} workerRegistration={null} />,
+    )
+    expect(await screen.findByTestId('offline-status-banner')).toHaveTextContent(
+      '1 revisão local aguardando sincronização.',
+    )
+    pendingView.unmount()
 
     // Falha ao ler IndexedDB na contagem local não quebra o shell
     const brokenIdb = {

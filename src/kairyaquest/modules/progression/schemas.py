@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
+from kairyaquest.modules.progression.analytics import (
+    AnalyticsDeEstudo,
+    JanelaDeAnalytics,
+    NivelDeIntensidade,
+)
 from kairyaquest.modules.progression.domain import ConquistaDoPainel, Rank
 from kairyaquest.modules.progression.service import Progresso, Recompensa
 from kairyaquest.modules.progression.summary import ResumoDeEstudo
@@ -104,4 +109,68 @@ class ProgressSummaryRead(BaseModel):
             flashcards_due=resumo.flashcards_due,
             flashcards_reviewed_7d=resumo.flashcards_reviewed_7d,
             flashcards_retention_rate=resumo.flashcards_retention_rate,
+        )
+
+
+class DailyActivityRead(BaseModel):
+    date: date
+    focus_seconds: int
+    missions_completed: int
+    flashcards_reviewed: int
+    intensity_level: NivelDeIntensidade
+
+
+class DueForecastDayRead(BaseModel):
+    date: date
+    due_count: int
+
+
+class DeckRetentionRead(BaseModel):
+    deck_id: int
+    deck_title: str
+    card_count: int
+    due_count: int
+    reviewed_30d: int
+    retention_rate_30d: float | None
+
+
+class ProgressAnalyticsRead(BaseModel):
+    """Analytics de estudo: atividade diaria, previsao 7d e retencao por baralho."""
+
+    window_days: JanelaDeAnalytics
+    timezone: str
+    daily_activity: list[DailyActivityRead]
+    due_forecast_7d: list[DueForecastDayRead]
+    deck_retention: list[DeckRetentionRead]
+
+    @classmethod
+    def dos_analytics(cls, analytics: AnalyticsDeEstudo) -> ProgressAnalyticsRead:
+        return cls(
+            window_days=analytics.window_days,
+            timezone=analytics.timezone,
+            daily_activity=[
+                DailyActivityRead(
+                    date=d.date,
+                    focus_seconds=d.focus_seconds,
+                    missions_completed=d.missions_completed,
+                    flashcards_reviewed=d.flashcards_reviewed,
+                    intensity_level=d.intensity_level,
+                )
+                for d in analytics.daily_activity
+            ],
+            due_forecast_7d=[
+                DueForecastDayRead(date=p.date, due_count=p.due_count)
+                for p in analytics.due_forecast_7d
+            ],
+            deck_retention=[
+                DeckRetentionRead(
+                    deck_id=r.deck_id,
+                    deck_title=r.deck_title,
+                    card_count=r.card_count,
+                    due_count=r.due_count,
+                    reviewed_30d=r.reviewed_30d,
+                    retention_rate_30d=r.retention_rate_30d,
+                )
+                for r in analytics.deck_retention
+            ],
         )

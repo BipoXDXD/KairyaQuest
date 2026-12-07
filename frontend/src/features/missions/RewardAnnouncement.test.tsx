@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/i18n'
 import type { Reward } from '../../shared/types/reward'
 import { en } from '../../shared/i18n/messages/en'
@@ -14,7 +14,19 @@ const reward = (ajustes: Partial<Reward> = {}): Reward => ({
   ...ajustes,
 })
 
+function stubReducedMotion(reduced: boolean) {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    media: query,
+    matches: reduced,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }))
+}
+
 describe('RewardAnnouncement', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
   it('mostra o XP ganho', () => {
     renderWithI18n(<RewardAnnouncement reward={reward({ xp_awarded: 220 })} />)
 
@@ -46,15 +58,29 @@ describe('RewardAnnouncement', () => {
   })
 
   it('o anuncio nunca contem o turntable, nem com subida de nivel', () => {
+    stubReducedMotion(false)
     renderWithI18n(<RewardAnnouncement reward={reward({ level_before: 4, level_after: 5 })} />)
 
+    expect(screen.queryByTestId('kairya-turntable')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('kairya-turntable-poster')).not.toBeInTheDocument()
     expect(screen.queryByTestId('kairya-turntable-placeholder')).not.toBeInTheDocument()
   })
 
-  it('o RewardTurntable com subida de nivel mostra o turntable (placeholder ate o asset existir)', () => {
+  it('o RewardTurntable com subida de nivel mostra o turntable em video e respeita movimento reduzido', () => {
+    stubReducedMotion(false)
+    const { unmount } = renderWithI18n(
+      <RewardTurntable reward={reward({ level_before: 4, level_after: 5 })} />,
+    )
+
+    expect(screen.getAllByTestId('kairya-turntable')).toHaveLength(1)
+    expect(screen.getByTestId('kairya-turntable-toggle')).toBeInTheDocument()
+    unmount()
+
+    stubReducedMotion(true)
     renderWithI18n(<RewardTurntable reward={reward({ level_before: 4, level_after: 5 })} />)
 
-    expect(screen.getAllByTestId('kairya-turntable-placeholder')).toHaveLength(1)
+    expect(screen.getByTestId('kairya-turntable-poster')).toBeInTheDocument()
+    expect(screen.queryByTestId('kairya-turntable')).not.toBeInTheDocument()
   })
 
   it('o RewardTurntable sem subida de nivel nao renderiza nada', () => {

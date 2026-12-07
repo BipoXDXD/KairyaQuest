@@ -16,6 +16,13 @@ Identidade mantida: **Dojo-biblioteca ao anoitecer** (`Alegreya` display + `Aleg
    - [Tiimo — Add Task (iOS)](https://mobbin.com/screens/1620305c-a020-4cf4-8c42-4b9040d4ec8a?utm_source=antigravity&utm_medium=ai-assistant&utm_source_platform=mcp): linhas claras com chips/pills rápidos de duração (ex.: `15m`, `30m`, `45m`, `60m`) + input preciso de minutos (1–1440), dificuldade e prazo com fuso, preservando rascunho em IndexedDB.
 5. **Segurança & Perfil da Conta (`ProfileSecuritySection`):**
    - [Sentry — Account Security (Web)](https://mobbin.com/screens/43c4dad2-6e0a-48f4-9f57-fb98446947ae?utm_source=antigravity&utm_medium=ai-assistant&utm_source_platform=mcp) e [Mercury — Security Settings (Web)](https://mobbin.com/screens/71d18aa0-e5f2-475d-ae99-5df81ba18bc9?utm_source=antigravity&utm_medium=ai-assistant&utm_source_platform=mcp): separação nítida entre Identidade (`display_name` / idioma), Troca de Senha com banner informativo de revogação de sessões e Lista de Sessões Ativas.
+6. **Analytics de Estudo & Heatmap (`StudyAnalyticsPanel` — Fase 3):**
+   - [CapWords — Progress & Calendar (iOS)](https://mobbin.com/screens/698e946d-2671-4af6-a2f2-4c50d8a76aec?utm_source=antigravity&utm_medium=ai-assistant&utm_source_platform=mcp): resumo de retenção com calendário/heatmap destacando dias ativos sem excesso visual.
+   - [timespent — Weekly Activity Strip (iOS)](https://mobbin.com/screens/0d699d5a-6d2a-4401-acd7-004d6d5d3984?utm_source=antigravity&utm_medium=ai-assistant&utm_source_platform=mcp): faixa de atividade/previsão de 7 dias combinando preenchimento semântico e indicadores não dependentes só de cor.
+7. **Importação e Exportação de Baralhos (`DeckImportExportPanel` — Fase 3):**
+   - [Tally — Import Format Picker (Web)](https://mobbin.com/screens/7adce420-c4d2-4b56-8f40-271d6097d36d?utm_source=antigravity&utm_medium=ai-assistant&utm_source_platform=mcp): seleção clara entre formatos (`JSON`, `TSV`, `CSV`) com passos enxutos e feedback objetivo de validação.
+8. **Preferências de Cobrança e Horário Silencioso (`CoachingPreferencesSection` — Fase 3):**
+   - [Slack — Notification Schedule (Web)](https://mobbin.com/screens/45df3d90-3518-44e7-9b17-e57cdbc84476?utm_source=antigravity&utm_medium=ai-assistant&utm_source_platform=mcp) e [ClassDojo — Quiet Hours (Web)](https://mobbin.com/screens/eed66a3a-7b3e-4990-becc-b4abb7cda8cd?utm_source=antigravity&utm_medium=ai-assistant&utm_source_platform=mcp): seleção clara de intensidade de lembretes, pausa sem penalidade e configuração de início/fim do horário silencioso sem sobrecarga visual.
 
 ## 2. Regras Invioláveis de `designLint.test.ts` & WCAG 2.2 AA
 

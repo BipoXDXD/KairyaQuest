@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react'
 import {
+  CoachingPreferencesSection,
   LoginForm,
   PasswordReset,
   ProfileSecuritySection,
@@ -171,6 +172,7 @@ export function SessionsPage({
         readOnly={readOnly}
         onPasswordChanged={() => sessionListRef.current?.reload()}
       />
+      <CoachingPreferencesSection scope={scope} activity={activity} readOnly={readOnly} />
       <SessionList
         ref={sessionListRef}
         scope={scope}

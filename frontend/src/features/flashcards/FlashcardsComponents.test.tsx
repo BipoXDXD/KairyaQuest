@@ -944,4 +944,126 @@ describe('flashcards componentes', () => {
     )
     expect(screen.queryByTestId('flashcards-session-complete')).toBeNull()
   })
+
+  it('DeckList e CardEditor integram controles de renomear e arquivar baralho/cartao', async () => {
+    const onRenameDeck = vi.fn().mockResolvedValue(false)
+    const onArchiveDeck = vi.fn().mockResolvedValue(true)
+    const onArchiveCard = vi.fn().mockResolvedValue(true)
+
+    const view = renderWithI18n(
+      <DeckList
+        decks={[makeDeckSummary({ id: 1, title: 'Algoritmos' })]}
+        downloadedDecks={[]}
+        nextCursor={null}
+        loading={false}
+        loadingMore={false}
+        downloadingDeckId={null}
+        lastDownloadedDeckId={null}
+        error={null}
+        downloadError={null}
+        manageError={new ApiError('conflito', 409, 'flashcard_conteudo_alterado')}
+        isOffline={false}
+        frozen={false}
+        onRefresh={vi.fn()}
+        onLoadMore={vi.fn()}
+        onStudy={vi.fn()}
+        onDownload={vi.fn()}
+        onRemoveDownload={vi.fn()}
+        onCreateDeck={vi.fn()}
+        onCreateCard={vi.fn()}
+        onEditCard={vi.fn()}
+        onRenameDeck={onRenameDeck}
+        onArchiveDeck={onArchiveDeck}
+      />,
+    )
+
+    fireEvent.click(screen.getByTestId('deck-rename-toggle'))
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('deck-rename-form'))
+    })
+    expect(onRenameDeck).toHaveBeenCalledWith(1, 'Algoritmos', 1)
+    expect(screen.getByText(/alterado em outro lugar/i)).toBeVisible()
+
+    fireEvent.click(screen.getByTestId('deck-archive-button'))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar arquivamento' }))
+    })
+    expect(onArchiveDeck).toHaveBeenCalledWith(1)
+
+    view.rerender(
+      <CardEditor
+        draft={{
+          ...emptyCardEditorDraft(1),
+          mode: 'edit-card',
+          cardId: 10,
+          expectedContentVersion: 2,
+          question: 'P',
+          answer: 'R',
+          subject: 'S',
+        }}
+        decks={[{ id: 1, title: 'Algoritmos' }]}
+        writeStatus="idle"
+        submitting={false}
+        error={null}
+        successMessage="card_archived"
+        isOffline={false}
+        frozen={false}
+        onChange={vi.fn()}
+        onModeCreateDeck={vi.fn()}
+        onModeCreateCard={vi.fn()}
+        onSubmit={vi.fn()}
+        onArchiveCard={onArchiveCard}
+      />,
+    )
+    expect(screen.getByText('Cartão arquivado.')).toBeVisible()
+
+    // Abre e cancela arquivamento do cartao
+    fireEvent.click(screen.getByTestId('card-archive-button'))
+    expect(screen.getByRole('heading', { name: 'Arquivar cartão?' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('heading', { name: 'Arquivar cartão?' })).not.toBeInTheDocument()
+
+    // Confirma arquivamento do cartao com erro exibe archiveFailed (e nao saveFailed)
+    onArchiveCard.mockResolvedValueOnce(false)
+    view.rerender(
+      <CardEditor
+        draft={{
+          ...emptyCardEditorDraft(1),
+          mode: 'edit-card',
+          cardId: 10,
+          expectedContentVersion: 2,
+          question: 'P',
+          answer: 'R',
+          subject: 'S',
+        }}
+        decks={[{ id: 1, title: 'Algoritmos' }]}
+        writeStatus="idle"
+        submitting={false}
+        error={new ApiError('erro', 500, null, { kind: 'http' })}
+        successMessage={null}
+        isOffline={false}
+        frozen={false}
+        onChange={vi.fn()}
+        onModeCreateDeck={vi.fn()}
+        onModeCreateCard={vi.fn()}
+        onSubmit={vi.fn()}
+        onArchiveCard={onArchiveCard}
+      />,
+    )
+    fireEvent.click(screen.getByTestId('card-archive-button'))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar arquivamento' }))
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível arquivar o cartão.')
+
+    // Confirma arquivamento do cartao com sucesso
+    fireEvent.click(screen.getByTestId('card-archive-button'))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar arquivamento' }))
+    })
+    expect(onArchiveCard).toHaveBeenCalledWith(10, 1)
+
+    const audit = await axe.run(view.container)
+    expect(audit.violations).toEqual([])
+  })
 })

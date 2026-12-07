@@ -68,6 +68,15 @@ describe('Pages: Drafts e AccountPages', () => {
   it('AccountPages renderizam paginas publicas de conta, SessionsPage e NotFoundPage com acessibilidade', async () => {
     setSessionContext({ scope: scopeA, csrfToken: 'csrf-pages' })
     const fetchMock = routeFetch({
+      'GET /api/me/preferences': () =>
+        Response.json({
+          intensity: 'balanced',
+          reminders_paused: false,
+          quiet_start_hour: null,
+          quiet_end_hour: null,
+          is_quiet_now: false,
+          updated_at: null,
+        }),
       'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
       'POST /api/auth/password/change': () =>
         Response.json({ status: 'ok', revoked_sessions: 1, csrf_token: 'csrf-pages-2' }),
@@ -119,6 +128,9 @@ describe('Pages: Drafts e AccountPages', () => {
     const sessions = renderWithI18n(<SessionsPage scope={scopeA} />)
     expect(screen.getByTestId('sessions-page')).toBeVisible()
     expect(await screen.findByText('Nenhuma sessão encontrada.')).toBeVisible()
+    expect(await screen.findByTestId('coaching-preferences-section')).toBeVisible()
+    expect(await screen.findByTestId('coaching-prefs-form')).toBeVisible()
+    expect((await axe.run(sessions.container)).violations).toEqual([])
     fireEvent.change(screen.getByTestId('security-current-password'), {
       target: { value: 'current-password-15' },
     })

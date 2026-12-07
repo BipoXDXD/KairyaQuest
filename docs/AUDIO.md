@@ -36,7 +36,8 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 | Medição   | `eleven_v4` | Kairya EN | 10/11/2026 | `greet_morning_1`, `mission_done_1`                                   | 2 por fala (A e B) | 170       |
 | Restante  | `eleven_v4` | Kairya EN | 10/11/2026 | as outras 34                                                          | 1 por fala         | 1.844     |
 | M1.2      | `eleven_v4` | Kairya EN | 06/12/2026 | `focus_paused_1`, `focus_resumed_1`, `flashcards_done_1`, `flashcards_done_2` | 1 por fala | 251       |
-| **Total** |             |           |            | **40**                                                                |                    | **2.265** |
+| F3        | `eleven_v4` | Kairya EN | 06/12/2026 | `deck_imported_1`, `prefs_saved_1`                                            | 1 por fala | 149       |
+| **Total** |             |           |            | **42**                                                                        |            | **2.414** |
 
 - **Texto:** o de `kairya.lines.<id>` no catálogo EN, com a tag de direção
   `[warmly]` no início, que combina com a §6 de `docs/kairya/voz.md`. A tag
@@ -50,6 +51,7 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 - **Pós-processo:** `scripts/encode-audio.sh` (loudnorm em -18 LUFS, mono,
   44,1 kHz, mp3 CBR de 64 kbps, aparo das bordas).
 - **Arquivos:** `frontend/public/audio/en/<id>.mp3`, um por `LineId`.
+- **Lote F3 (06/12/2026, `eleven_v4`, `[warmly]`):** `deck_imported_1` (gen `IOnIti1mdvgmA6ZcKzsZ`, flow `SzpzTOZ07SWS3EOJT4wH`, 75 cr, 4,18 s / 33.436 bytes após `encode-audio.sh` com `trim`); `prefs_saved_1` (gen `dDqyLi8srdRzBHbPZEbo`, flow `I0gUsDNbDByA2mQXMAEh`, 74 cr, 4,55 s / 36.362 bytes após `encode-audio.sh` com `trim`).
 - **Escuta do dono:** pendente, uma amostra por categoria.
 
 ### 2.2 Falas PT
@@ -59,7 +61,8 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 | Medição   | `eleven_v4` | Kairya PT | 10/11/2026 | `greet_morning_1`, `mission_done_1`                                   | 1 por fala | 92        |
 | Restante  | `eleven_v4` | Kairya PT | 10/11/2026 | as outras 34                                                          | 1 por fala | 1.820     |
 | M1.2      | `eleven_v4` | Kairya PT | 06/12/2026 | `focus_paused_1`, `focus_resumed_1`, `flashcards_done_1`, `flashcards_done_2` | 1 por fala | 232       |
-| **Total** |             |           |            | **40**                                                                |            | **2.144** |
+| F3        | `eleven_v4` | Kairya PT | 06/12/2026 | `deck_imported_1`, `prefs_saved_1`                                            | 1 por fala | 170       |
+| **Total** |             |           |            | **42**                                                                        |            | **2.314** |
 
 - **Texto:** o de `kairya.lines.<id>` no catálogo PT, com uma tag de direção no
   início. `[excited]` nas comemorações (`mission_done_*`,
@@ -79,6 +82,7 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
   como fala, e o dono confirmou essa leitura.
 - **Pós-processo:** `scripts/encode-audio.sh`, como no EN.
 - **Arquivos:** `frontend/public/audio/pt-BR/<id>.mp3`, um por `LineId`.
+- **Lote F3 (06/12/2026, `eleven_v4`, `[warmly]`):** `deck_imported_1` (gen `DLXjpgso1bMqHP6p3bLi`, flow `fYp8Izud6raC1JhxTTAs`, 87 cr, 4,83 s / 38.661 bytes após `encode-audio.sh` com `trim`); `prefs_saved_1` (gen `Z1yGMbym2glELGDz0KXn`, flow `tWnPrAHUWmT8GibKHmK2`, 83 cr, 5,22 s / 41.795 bytes após `encode-audio.sh` com `trim`).
 - **Escuta do dono:** feita em 10/11/2026, uma amostra por categoria. As 36
   falas PT foram aprovadas.
 
@@ -150,6 +154,6 @@ conquista, depois o efeito do tipo da missão (`lantern_lit` na diária,
 
 | Item     | Créditos |
 | -------- | -------- |
-| Falas EN | 2.265    |
-| Falas PT | 2.144    |
+| Falas EN | 2.414    |
+| Falas PT | 2.314    |
 | Efeitos  | 476      |
