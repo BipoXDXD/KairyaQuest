@@ -44,6 +44,9 @@ def test_persona_cita_as_ferramentas(idioma: Idioma) -> None:
         "create_mission" in texto
         and "reschedule_mission" in texto
         and "propose_plan" in texto
+        and "split_mission" in texto
+        and "submit_activity" in texto
+        and "request_reward_evaluation" in texto
     )
 
 
@@ -108,6 +111,9 @@ def test_ferramentas_ficam_nas_secoes_4_e_5(idioma: Idioma) -> None:
     s = secoes(persona_do_idioma(idioma))
     assert "create_mission" in s["4"]
     assert "propose_plan" in s["4"]
+    assert "split_mission" in s["4"]
+    assert "submit_activity" in s["4"]
+    assert "request_reward_evaluation" in s["4"]
     assert "reschedule_mission" in s["5"]
 
 
@@ -128,13 +134,32 @@ FRASE_COM_A_PROPOSTA: dict[str, dict[Idioma, str]] = {
         Idioma.PT_BR: "escreva sempre, na mesma resposta, uma frase curta com o porquê",
         Idioma.EN: "always write, in the same reply, one short sentence saying why",
     },
+    "split_mission": {
+        Idioma.PT_BR: "escreva sempre, na mesma resposta, uma frase curta com o porquê",
+        Idioma.EN: "always write, in the same reply, one short sentence saying why",
+    },
+    "submit_activity": {
+        Idioma.PT_BR: "escreva sempre, na mesma resposta, uma frase curta com o porquê",
+        Idioma.EN: "always write, in the same reply, one short sentence saying why",
+    },
+    "request_reward_evaluation": {
+        Idioma.PT_BR: "escreva sempre, na mesma resposta, uma frase curta com o porquê",
+        Idioma.EN: "always write, in the same reply, one short sentence saying why",
+    },
 }
 
 
 @pytest.mark.parametrize("idioma", list(Idioma))
 @pytest.mark.parametrize(
     ("ferramenta", "secao"),
-    [("create_mission", "4"), ("propose_plan", "4"), ("reschedule_mission", "5")],
+    [
+        ("create_mission", "4"),
+        ("propose_plan", "4"),
+        ("split_mission", "4"),
+        ("submit_activity", "4"),
+        ("request_reward_evaluation", "4"),
+        ("reschedule_mission", "5"),
+    ],
 )
 def test_a_proposta_sempre_vem_com_uma_frase(
     ferramenta: str, secao: str, idioma: Idioma
@@ -161,6 +186,7 @@ def test_listas_do_contexto_sao_nomeadas_pela_chave_json(idioma: Idioma) -> None
         '"weekly_plans"',
         '"streak"',
         '"days_to_milestone"',
+        '"subjects"',
     ):
         assert chave in missoes
     assert '"pending_missions"' in reagendar

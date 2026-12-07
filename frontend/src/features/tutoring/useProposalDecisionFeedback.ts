@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useActivity, useFlightActivity } from '../../shared/activity/useActivity'
-import type { ActionRead } from './types'
+import type { ActionRead, ConfirmRead } from './types'
 import type { ActionKeys } from './useActionKeys'
 import { useDecideAction, type DecisionState } from './useDecideAction'
 
@@ -47,6 +47,7 @@ export function useProposalDecisionFeedback(
   cardRef: RefObject<HTMLDivElement | null>
   outcomeRef: RefObject<HTMLParagraphElement | null>
   announcement: string
+  confirmResult: ConfirmRead | null
 } {
   const cardRef = useRef<HTMLDivElement>(null)
   const outcomeRef = useRef<HTMLParagraphElement>(null)
@@ -73,7 +74,7 @@ export function useProposalDecisionFeedback(
     },
     [changed],
   )
-  const { state, confirm, reject } = useDecideAction(action, keys, {
+  const { state, confirm, reject, confirmResult } = useDecideAction(action, keys, {
     changed: localChanged,
     missionCreated,
   })
@@ -228,5 +229,6 @@ export function useProposalDecisionFeedback(
     cardRef,
     outcomeRef,
     announcement,
+    confirmResult,
   }
 }

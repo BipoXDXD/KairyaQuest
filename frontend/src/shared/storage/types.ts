@@ -3,6 +3,7 @@ export type LocalStoreName =
   | 'pending_operations'
   | 'downloaded_decks'
   | 'review_events'
+  | 'cached_snapshots'
   | 'local_session'
   | 'pending_revocations'
 

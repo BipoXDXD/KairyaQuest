@@ -81,12 +81,20 @@ class ConfiguracaoDeIA(ConfiguracaoDeLog):
 
 
 class ConfiguracaoDeEmail(ConfiguracaoDeLog):
-    """Entrega opt-in; ler os defaults não exige banco nem inicia consumidor."""
+    """Entrega opt-in (Resend HTTP ou SMTP TLS/STARTTLS); defaults não exigem banco."""
 
     email_enabled: bool = False
+    email_provider: Literal["resend", "smtp"] = "resend"
     email_api_key: SecretStr | None = None
     email_from: EmailStr | None = None
     email_public_base_url: HttpUrl | None = None
+    email_smtp_host: str | None = None
+    email_smtp_port: Annotated[
+        int, BeforeValidator(_recusar_booleano), Field(ge=1, le=65535)
+    ] = 465
+    email_smtp_username: str | None = None
+    email_smtp_password: SecretStr | None = None
+    email_smtp_security: Literal["ssl", "starttls"] = "ssl"
     email_daily_limit: InteiroNaoNegativo = 0
     email_monthly_limit: InteiroNaoNegativo = 0
     email_max_attempts: Annotated[
@@ -97,12 +105,22 @@ class ConfiguracaoDeEmail(ConfiguracaoDeLog):
         int, BeforeValidator(_recusar_booleano), Field(ge=60)
     ] = 60
 
-    @field_validator("email_api_key")
+    @field_validator("email_api_key", "email_smtp_password")
     @classmethod
     def _chave_nao_branca(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and not value.get_secret_value().strip():
             raise ValueError("chave de e-mail vazia")
         return value
+
+    @field_validator("email_smtp_host", "email_smtp_username")
+    @classmethod
+    def _smtp_texto_valido(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        limpo = value.strip()
+        if not limpo or any(ch in limpo for ch in ("\r", "\n", "\x00")):
+            raise ValueError("configuracao SMTP invalida")
+        return limpo
 
     @field_validator("email_public_base_url")
     @classmethod

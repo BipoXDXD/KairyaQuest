@@ -213,6 +213,9 @@ def test_cada_ferramenta_fica_na_sua_secao_pelo_valor_do_dominio(
     secao = secoes(persona_do_idioma(idioma))
     assert TipoDeAcao.CRIAR_MISSAO.value in secao["4"]
     assert TipoDeAcao.PROPOR_PLANO.value in secao["4"]
+    assert TipoDeAcao.DIVIDIR_MISSAO.value in secao["4"]
+    assert TipoDeAcao.ENVIAR_ATIVIDADE.value in secao["4"]
+    assert TipoDeAcao.PEDIR_AVALIACAO.value in secao["4"]
     assert TipoDeAcao.REAGENDAR_MISSAO.value in secao["5"]
 
 

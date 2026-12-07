@@ -7,6 +7,7 @@ banco atribuir identificadores e aplicar restricoes, e deixa a decisao de
 tornar tudo permanente para o dono da transacao.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -32,6 +33,7 @@ from kairyaquest.modules.missions.domain import (
     OrigemDoReagendamento,
     ProblemaDoNovoPrazo,
     TipoDeOperacao,
+    TransicaoIlegalError,
     prazo_em_utc,
     problema_do_novo_prazo,
     validar_reagendamento,
@@ -492,3 +494,104 @@ def missao_reagendavel(
     ):
         return None
     return missao
+
+
+@dataclass(frozen=True)
+class ParteDaDivisao:
+    """Uma das partes resultantes da divisao de uma missao avulsa."""
+
+    instructions: str
+    completion_criterion: str
+    difficulty: int
+    estimated_minutes: int
+    deadline: datetime
+
+
+@dataclass(frozen=True)
+class ResultadoDaDivisao:
+    """Missao original atualizada (Parte 1) e novas missoes (Partes 2..N)."""
+
+    missao_original: Mission
+    missoes_criadas: tuple[Mission, ...]
+
+
+def dividir_missao(
+    session: Session,
+    user_id: int,
+    mission_id: int,
+    *,
+    partes: Sequence[ParteDaDivisao],
+    clock: Clock,
+) -> ResultadoDaDivisao:
+    """Atualiza a missao avulsa original com a Parte 1 e cria Partes 2..N."""
+    if len(partes) < 2:
+        raise ValueError("a divisao exige ao menos duas partes")
+    missao = buscar_para_escrever(session, user_id, mission_id, travar=True)
+    agora = clock()
+    if missao.mission_type is not MissionType.AVULSA:
+        raise PrazoDerivadoError(
+            f"missao {mission_id} e {missao.mission_type.value}: nao pode ser dividida"
+        )
+    if missao.state is MissionState.CONCLUIDA:
+        raise TransicaoIlegalError(
+            f"nao e possivel dividir a missao {mission_id} porque ja foi concluida"
+        )
+    for parte in partes:
+        if parte.deadline <= agora:
+            raise PrazoExpiradoError("o prazo proposto precisa estar no futuro")
+        validar_limites_da_avulsa(parte.estimated_minutes, parte.deadline, agora)
+
+    primeira = partes[0]
+    missao.instructions = primeira.instructions
+    missao.completion_criterion = primeira.completion_criterion
+    missao.difficulty = primeira.difficulty
+    missao.estimated_minutes = primeira.estimated_minutes
+    missao.deadline = prazo_em_utc(primeira.deadline)
+
+    criadas = tuple(
+        criar_missao(
+            session,
+            user_id=user_id,
+            instructions=parte.instructions,
+            completion_criterion=parte.completion_criterion,
+            difficulty=parte.difficulty,
+            estimated_minutes=parte.estimated_minutes,
+            deadline=parte.deadline,
+        )
+        for parte in partes[1:]
+    )
+    session.flush()
+    return ResultadoDaDivisao(missao_original=missao, missoes_criadas=criadas)
+
+
+def registrar_evidencia(
+    session: Session,
+    user_id: int,
+    mission_id: int,
+    operation_id: str,
+    *,
+    texto: str,
+    clock: Clock,
+) -> Mission:
+    """Registra evidencia na missao, concluindo-a se ainda estiver aberta."""
+    missao = buscar_para_escrever(session, user_id, mission_id, travar=True)
+    agora = clock()
+    ler_missao(session, missao, agora)
+    if missao.state is MissionState.CONCLUIDA:
+        if _operacao_gravada(session, user_id, operation_id) is not None:
+            raise OperacaoReutilizadaError(_reuso(operation_id))
+        if missao.evidence is not None:
+            raise TransicaoIlegalError(
+                f"missao {mission_id} ja possui evidencia registrada"
+            )
+        missao.evidence = MissionEvidence(text=texto, link=None, submitted_at=agora)
+        session.flush()
+        return missao
+    return concluir_missao(
+        session,
+        user_id,
+        mission_id,
+        operation_id,
+        clock=lambda: agora,
+        evidencia=NovaEvidencia(texto=texto, link=None),
+    )

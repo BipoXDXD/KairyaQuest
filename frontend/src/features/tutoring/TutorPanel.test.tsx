@@ -1402,7 +1402,7 @@ describe('TutorPanel: o cartao escolhido pelo kind', () => {
   it('P31 um kind que esta versao nao conhece nao quebra a conversa', async () => {
     // Uma API mais nova pode mandar um tipo de acao que este cliente nao sabe
     // desenhar. O valor esta FORA do tipo: por isso o `unknown`.
-    const future = { ...creation, id: 7, kind: 'split_mission', payload: { steps: 3 } }
+    const future = { ...creation, id: 7, kind: 'future_tool', payload: { steps: 3 } }
     mountPanel({ [HISTORY]: historyWith([future, reschedule]) })
 
     const message = await waitFor(() => messageWith('Duas propostas.'))
@@ -1410,7 +1410,7 @@ describe('TutorPanel: o cartao escolhido pelo kind', () => {
     expect(unknown).toHaveTextContent('Proposta que esta versão não sabe mostrar.')
     expect(unknown).toHaveAttribute('data-action-id', '7')
     // O `kind` cru nao vai para a tela, e nada ali pode ser decidido.
-    expect(unknown).not.toHaveTextContent('split_mission')
+    expect(unknown).not.toHaveTextContent('future_tool')
     expect(within(unknown).queryByRole('button')).not.toBeInTheDocument()
     // O resto da conversa continua: a outra acao tem o seu cartao, e o campo funciona.
     expect(within(message).getByTestId('tutor-reschedule-proposal')).toBeInTheDocument()
@@ -1561,7 +1561,7 @@ describe('TutorPanel: a proposta sem texto da Kairya', () => {
   })
 
   it('S4 um kind que esta versao nao conhece nao ganha frase: so a nota do cartao', async () => {
-    const unknown = { ...creation, kind: 'split_mission' }
+    const unknown = { ...creation, kind: 'future_tool' }
     mountPanel({ [HISTORY]: historyOf('', unknown) })
 
     const bubble = await waitFor(kairyaMessage)
@@ -2315,6 +2315,102 @@ describe('TutorPanel: a expressao da Kairya durante o chat', () => {
     expect(onGoToCampaigns).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    [
+      'split_mission',
+      {
+        id: 81,
+        kind: 'split_mission',
+        state: 'proposta',
+        payload: {
+          mission_id: 14,
+          mission_instructions: 'Estudar grafos',
+          parts: [
+            {
+              instructions: 'Parte 1',
+              estimated_minutes: 20,
+              difficulty: 2,
+              deadline: '2027-02-15T21:00:00-03:00',
+            },
+            {
+              instructions: 'Parte 2',
+              estimated_minutes: 25,
+              difficulty: 3,
+              deadline: '2027-02-16T21:00:00-03:00',
+            },
+          ],
+        },
+        mission_id: null,
+        error_code: null,
+      },
+      'tutor-split-proposal',
+    ],
+    [
+      'submit_activity',
+      {
+        id: 82,
+        kind: 'submit_activity',
+        state: 'proposta',
+        payload: {
+          mission_id: 15,
+          mission_instructions: 'Resumo TCP',
+          evidence_text: 'Resumo entregue.',
+        },
+        mission_id: null,
+        error_code: null,
+      },
+      'tutor-submit-proposal',
+    ],
+    [
+      'request_reward_evaluation',
+      {
+        id: 83,
+        kind: 'request_reward_evaluation',
+        state: 'proposta',
+        payload: {
+          mission_id: 16,
+          mission_instructions: 'Lista de cálculo',
+        },
+        mission_id: null,
+        error_code: null,
+      },
+      'tutor-evaluation-proposal',
+    ],
+  ] as const)(
+    'confirmar %s fala proposalAccepted e aciona onActionConfirmed + onMissionCreated',
+    async (kind, action, cardTestId) => {
+      const onActionConfirmed = vi.fn()
+      const onMissionCreated = vi.fn()
+      stubViewport('desktop')
+      routeFetch({
+        [STATUS]: () => Response.json({ available: true }),
+        [HISTORY]: () =>
+          Response.json([question(1, 'Ajuda', 'c1'), { ...answer(2, 1, ''), actions: [action] }]),
+        [`POST /api/tutoring/actions/${String(action.id)}/confirm`]: () =>
+          Response.json({
+            action: { ...action, state: 'executada', mission_id: action.payload.mission_id },
+            mission: null,
+          }),
+      })
+      renderWithI18n(
+        <>
+          <KairyaBubble />
+          <TutorPanel
+            boardHref={BOARD_HREF}
+            onMissionCreated={onMissionCreated}
+            onActionConfirmed={onActionConfirmed}
+          />
+        </>,
+      )
+
+      const card = await screen.findByTestId(cardTestId)
+      fireEvent.click(within(card).getByTestId('proposal-confirm'))
+      expect(await screen.findByText('Combinado. Está na sua lista.')).toBeInTheDocument()
+      expect(onActionConfirmed).toHaveBeenCalledWith(kind)
+      expect(onMissionCreated).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it('desktop e mobile: onGoToBoard e onGoToCampaigns fecham a folha no mobile e navegam no desktop', async () => {
     const proposal: ActionRead = {
       id: 5,
@@ -2421,5 +2517,28 @@ describe('TutorPanel: a expressao da Kairya durante o chat', () => {
       mobileRef.current?.open()
     })
     expect(await screen.findByTestId('tutor-sheet')).toBeVisible()
+  })
+
+  it('registra flusher local quando recebe scope autenticado', async () => {
+    const { setSessionContext } = await import('../../shared/api/sessionContext')
+    const scope = {
+      accountId: 'acc-1',
+      sessionId: 'sess-1',
+      epoch: 1,
+      offlineUntil: '2027-02-20T00:00:00Z',
+    }
+    setSessionContext({ scope, csrfToken: 'test-csrf' })
+    try {
+      stubViewport('desktop')
+      routeFetch({
+        [STATUS]: () => Response.json({ available: true }),
+        [HISTORY]: () => Response.json([]),
+      })
+      renderWithI18n(<TutorPanel scope={scope} boardHref={BOARD_HREF} />)
+      await ready()
+      expect(screen.getByTestId('tutor-panel')).toBeInTheDocument()
+    } finally {
+      setSessionContext({ scope: null, csrfToken: null })
+    }
   })
 })

@@ -61,6 +61,12 @@ function proposalLine(message: MessageRead): MessageKey | null {
       return 'tutoring.proposal.line.reschedule'
     case 'propose_plan':
       return 'tutoring.proposal.line.plan'
+    case 'split_mission':
+      return 'tutoring.proposal.line.split'
+    case 'submit_activity':
+      return 'tutoring.proposal.line.submitActivity'
+    case 'request_reward_evaluation':
+      return 'tutoring.proposal.line.requestEvaluation'
     default:
       return null
   }

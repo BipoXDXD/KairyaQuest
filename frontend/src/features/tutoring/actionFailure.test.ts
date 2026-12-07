@@ -331,3 +331,114 @@ describe('describeActionFailure com 503 banco_ocupado', () => {
     },
   )
 })
+
+describe('describeActionFailure — novas tools da Fase 5', () => {
+  it.each([
+    [
+      'missao_nao_encontrada',
+      404,
+      'refresh',
+      'tutoring.actionFailure.targetMissionMissing.message',
+    ],
+    ['missao_expirada', 409, 'invalidated', 'tutoring.actionFailure.targetMissionExpired.message'],
+    ['divisao_invalida', 409, 'invalidated', 'tutoring.actionFailure.splitInvalid.message'],
+    ['envio_invalido', 409, 'invalidated', 'tutoring.actionFailure.submitInvalid.message'],
+    [
+      'avaliacao_ja_concluida',
+      409,
+      'invalidated',
+      'tutoring.actionFailure.evaluationAlreadyCompleted.message',
+    ],
+    ['sem_evidencia', 409, 'invalidated', 'tutoring.actionFailure.noEvidence.message'],
+    ['avaliacao_em_andamento', 409, 'retry', 'tutoring.actionFailure.evaluationInProgress.message'],
+    [
+      'provedor_nao_configurado',
+      503,
+      'retry',
+      'tutoring.actionFailure.providerNotConfigured.message',
+    ],
+    [
+      'provedor_indisponivel',
+      502,
+      'invalidated',
+      'tutoring.actionFailure.providerUnavailable.message',
+    ],
+    ['tempo_esgotado', 504, 'invalidated', 'tutoring.actionFailure.evaluationTimeout.message'],
+    ['avaliacao_invalida', 502, 'invalidated', 'tutoring.actionFailure.invalidEvaluation.message'],
+    ['ai_unavailable', 503, 'retry', 'tutoring.actionFailure.aiUnavailable.message'],
+    ['ai_limit_exceeded', 429, 'retry', 'tutoring.actionFailure.aiLimitExceeded.message'],
+  ] as const)('mapeia %s para action=%s', (code, status, expectedAction, expectedMessage) => {
+    const failure = describeActionFailure(
+      new ApiError('x', status, code),
+      'confirm',
+      'split_mission',
+    )
+    expect(failure.action).toBe(expectedAction)
+    expect(failure.message).toBe(expectedMessage)
+  })
+
+  it.each([
+    ['missao_expirada', true],
+    ['divisao_invalida', true],
+    ['envio_invalido', true],
+    ['avaliacao_ja_concluida', true],
+    ['sem_evidencia', true],
+    ['provedor_indisponivel', true],
+    ['tempo_esgotado', true],
+    ['avaliacao_invalida', true],
+    ['missao_nao_encontrada', false],
+    ['avaliacao_em_andamento', false],
+    ['provedor_nao_configurado', false],
+    ['ai_unavailable', false],
+    ['ai_limit_exceeded', false],
+  ] as const)('recordedErrorCode(%s) => gravado=%s', (code, recorded) => {
+    const err = new ApiError('x', 409, code)
+    expect(recordedErrorCode(err)).toBe(recorded ? code : null)
+    if (recorded) {
+      expect(failedActionText(code)).toEqual({
+        message: ACTION_FAILURE_BY_CODE[code].message,
+        recovery: ACTION_FAILURE_BY_CODE[code].recovery,
+        ...(ACTION_FAILURE_BY_CODE[code].vars ? { vars: ACTION_FAILURE_BY_CODE[code].vars } : {}),
+      })
+    } else {
+      expect(failedActionText(code)).toEqual(FAILED)
+    }
+  })
+
+  it.each([
+    [
+      'split_mission',
+      'Não foi possível confirmar a divisão: sem conexão. Tentar de novo é seguro: nada será duplicado.',
+      'Não foi possível confirmar a divisão: o servidor demorou demais. Tentar de novo é seguro: nada será duplicado.',
+      'Não foi possível confirmar a divisão. Tentar de novo é seguro: nada será duplicado.',
+    ],
+    [
+      'submit_activity',
+      'Não foi possível confirmar o envio: sem conexão. Tentar de novo é seguro: nada será duplicado.',
+      'Não foi possível confirmar o envio: o servidor demorou demais. Tentar de novo é seguro: nada será duplicado.',
+      'Não foi possível confirmar o envio. Tentar de novo é seguro: nada será duplicado.',
+    ],
+    [
+      'request_reward_evaluation',
+      'Não foi possível confirmar a avaliação: sem conexão. Tentar de novo é seguro: nada será duplicado.',
+      'Não foi possível confirmar a avaliação: o servidor demorou demais. Tentar de novo é seguro: nada será duplicado.',
+      'Não foi possível confirmar a avaliação. Tentar de novo é seguro: nada será duplicado.',
+    ],
+  ] as const)(
+    'falha sem resposta em confirm para %s',
+    (kind, netText, timeoutText, fallbackText) => {
+      const net = describeActionFailure(new ApiError('x', null, null), 'confirm', kind)
+      const timeout = describeActionFailure(new ApiTimeoutError(), 'confirm', kind)
+      const fallback = describeActionFailure(new ApiError('x', 500, null), 'confirm', kind)
+      expect(`${ptBR[net.message]} ${ptBR[net.recovery]}`).toBe(netText)
+      expect(`${ptBR[timeout.message]} ${ptBR[timeout.recovery]}`).toBe(timeoutText)
+      expect(`${ptBR[fallback.message]} ${ptBR[fallback.recovery]}`).toBe(fallbackText)
+      for (const transportText of [netText, timeoutText]) {
+        const words = transportText.trim().split(/\s+/).length
+        expect(words).toBeGreaterThanOrEqual(12)
+        expect(words).toBeLessThanOrEqual(18)
+        expect(transportText).toMatch(/^Não foi possível .+: .+\. Tentar de novo é seguro/)
+      }
+    },
+  )
+})

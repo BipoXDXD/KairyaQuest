@@ -1,17 +1,25 @@
 import { plural } from '../shared/i18n/plural'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useT } from '../shared/i18n/useT'
+import { Button } from '../shared/ui'
 
 export interface OfflineStatusBannerProps {
   offline: boolean
   pendingSyncCount?: number
+  onRetrySync?: () => void
+  syncing?: boolean
 }
 
 /**
  * Indicador discreto de modo offline ou revisoes locais aguardando
  * sincronizacao. Oculto quando online e sem pendencias para evitar ruido visual.
  */
-export function OfflineStatusBanner({ offline, pendingSyncCount = 0 }: OfflineStatusBannerProps) {
+export function OfflineStatusBanner({
+  offline,
+  pendingSyncCount = 0,
+  onRetrySync,
+  syncing = false,
+}: OfflineStatusBannerProps) {
   const t = useT()
   const { locale } = useLocale()
 
@@ -36,13 +44,29 @@ export function OfflineStatusBanner({ offline, pendingSyncCount = 0 }: OfflineSt
     message = t(key, { count: pendingSyncCount })
   }
 
+  const idleActionLabel =
+    pendingSyncCount > 0
+      ? t('shell.offlineBanner.retrySync')
+      : t('shell.offlineBanner.retryReconnect')
+
   return (
-    <p
-      role="status"
+    <div
       data-testid="offline-status-banner"
-      className="rounded-ui border border-border-subtle bg-bg-surface p-3 text-sm text-text-muted"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-border-subtle bg-bg-surface p-3 text-sm text-text-muted"
     >
-      {message}
-    </p>
+      <p role="status" className="min-w-0 flex-1">
+        {message}
+      </p>
+      {onRetrySync !== undefined && (
+        <Button
+          variant="secondary"
+          data-testid="offline-sync-retry"
+          loading={syncing}
+          onClick={onRetrySync}
+        >
+          {syncing ? t('shell.offlineBanner.syncing') : idleActionLabel}
+        </Button>
+      )}
+    </div>
   )
 }

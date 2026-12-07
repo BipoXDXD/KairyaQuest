@@ -3,6 +3,12 @@ import { ApiError } from '../../shared/api/client'
 import { useRefreshOnReturn } from '../../shared/hooks/useRefreshOnReturn'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { loadFailureFor, type LoadFailure } from '../../shared/i18n/failureText'
+import {
+  isFiniteNumber,
+  isRecordValue,
+  loadSnapshot,
+  saveSnapshot,
+} from '../../shared/storage/snapshotCache'
 import type { SessionScope } from '../../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../../shared/types/activity'
 import {
@@ -57,6 +63,49 @@ export interface UseSubjectsOptions {
   readOnly?: boolean
 }
 
+interface SubjectsSnapshot {
+  subjects: SubjectRead[]
+  missions: SubjectMissionOption[]
+  decks: SubjectDeckOption[]
+}
+
+function isTransportError(error: unknown): boolean {
+  if (!navigator.onLine) return true
+  return (
+    error instanceof ApiError &&
+    (error.kind === 'network' || error.kind === 'timeout' || error.kind === 'interrupted')
+  )
+}
+
+function isSubjectSnapshotItem(value: unknown): value is SubjectRead {
+  return (
+    isRecordValue(value) &&
+    isFiniteNumber(value.id) &&
+    typeof value.title === 'string' &&
+    typeof value.mastery_state === 'string' &&
+    isFiniteNumber(value.depth) &&
+    Array.isArray(value.prerequisites) &&
+    Array.isArray(value.links)
+  )
+}
+
+function validateSubjectsSnapshot(value: unknown): SubjectsSnapshot | null {
+  if (!isRecordValue(value)) return null
+  if (
+    !Array.isArray(value.subjects) ||
+    !value.subjects.every(isSubjectSnapshotItem) ||
+    !Array.isArray(value.missions) ||
+    !Array.isArray(value.decks)
+  ) {
+    return null
+  }
+  return {
+    subjects: value.subjects,
+    missions: value.missions as SubjectMissionOption[],
+    decks: value.decks as SubjectDeckOption[],
+  }
+}
+
 function fetchSubjectsBundle(
   scope: SessionScope | undefined,
   signal: AbortSignal,
@@ -78,6 +127,7 @@ export function useSubjects({ scope, activity, readOnly = false }: UseSubjectsOp
   const [mutating, setMutating] = useState(false)
   const [mutationErrorKey, setMutationErrorKey] = useState<MessageKey | null>(null)
   const [isOffline, setIsOffline] = useState(() => !navigator.onLine)
+  const [snapshotSyncedAt, setSnapshotSyncedAt] = useState<string | null>(null)
 
   const abortRef = useRef<AbortController | null>(null)
 
@@ -86,6 +136,7 @@ export function useSubjects({ scope, activity, readOnly = false }: UseSubjectsOp
     activity ? activity.getSnapshot : readIdleSnapshot,
   )
   const frozen = readOnly || activitySnapshot.frozen
+  const isSnapshotMode = snapshotSyncedAt !== null
 
   useEffect(() => {
     const syncOnline = () => setIsOffline(!navigator.onLine)
@@ -118,9 +169,27 @@ export function useSubjects({ scope, activity, readOnly = false }: UseSubjectsOp
     try {
       const [subjects, missionsRes, decksRes] = await fetchSubjectsBundle(scope, controller.signal)
       if (controller.signal.aborted) return
+      setSnapshotSyncedAt(null)
       applyLoaded(subjects, missionsRes, decksRes)
+      if (scope !== undefined) {
+        void saveSnapshot(scope, 'subjects', {
+          subjects,
+          missions: missionsRes,
+          decks: decksRes,
+        })
+      }
     } catch (error) {
       if (controller.signal.aborted) return
+      if (scope !== undefined && isTransportError(error)) {
+        const cached = await loadSnapshot(scope, 'subjects', validateSubjectsSnapshot)
+        if (controller.signal.aborted) return
+        if (cached !== null) {
+          applyLoaded(cached.payload.subjects, cached.payload.missions, cached.payload.decks)
+          setSnapshotSyncedAt(cached.syncedAt)
+          return
+        }
+      }
+      setSnapshotSyncedAt(null)
       setState({ status: 'error', failure: loadFailureFor(error) })
     }
   }, [applyLoaded, scope])
@@ -144,7 +213,7 @@ export function useSubjects({ scope, activity, readOnly = false }: UseSubjectsOp
 
   const runMutation = useCallback(
     async (action: () => Promise<unknown>): Promise<boolean> => {
-      if (isOffline || frozen) return false
+      if (isOffline || frozen || isSnapshotMode) return false
       const release = activity?.tryStart() ?? null
       if (activity !== undefined && release === null) return false
       setMutating(true)
@@ -161,7 +230,7 @@ export function useSubjects({ scope, activity, readOnly = false }: UseSubjectsOp
         release?.()
       }
     },
-    [activity, frozen, isOffline, loadAll],
+    [activity, frozen, isOffline, isSnapshotMode, loadAll],
   )
 
   const handleCreate = useCallback(
@@ -213,7 +282,8 @@ export function useSubjects({ scope, activity, readOnly = false }: UseSubjectsOp
     clearMutationError: () => setMutationErrorKey(null),
     isOffline,
     frozen,
-    mutationsDisabled: isOffline || frozen || mutating,
+    snapshotSyncedAt,
+    mutationsDisabled: isOffline || frozen || mutating || isSnapshotMode,
     refresh: loadAll,
     createSubject: handleCreate,
     updateSubject: handleUpdate,

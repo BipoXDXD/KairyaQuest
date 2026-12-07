@@ -33,7 +33,16 @@ from kairyaquest.modules.tutoring.provider import (
     Turno,
 )
 from kairyaquest.modules.tutoring.tool_definitions import (
+    DESCRICAO_DA_AVALIACAO as DESCRICAO_DA_AVALIACAO,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
+    DESCRICAO_DA_DIVISAO as DESCRICAO_DA_DIVISAO,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
     DESCRICAO_DA_FERRAMENTA as DESCRICAO_DA_FERRAMENTA,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
+    DESCRICAO_DO_ENVIO as DESCRICAO_DO_ENVIO,
 )
 from kairyaquest.modules.tutoring.tool_definitions import (
     DESCRICAO_DO_PLANO as DESCRICAO_DO_PLANO,
@@ -42,7 +51,16 @@ from kairyaquest.modules.tutoring.tool_definitions import (
     DESCRICAO_DO_REAGENDAMENTO as DESCRICAO_DO_REAGENDAMENTO,
 )
 from kairyaquest.modules.tutoring.tool_definitions import (
+    esquema_da_avaliacao as esquema_da_avaliacao,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
+    esquema_da_divisao as esquema_da_divisao,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
     esquema_da_proposta as esquema_da_proposta,
+)
+from kairyaquest.modules.tutoring.tool_definitions import (
+    esquema_do_envio as esquema_do_envio,
 )
 from kairyaquest.modules.tutoring.tool_definitions import (
     esquema_do_plano as esquema_do_plano,
@@ -217,6 +235,21 @@ class ProvedorGroq:
                 TipoDeAcao.PROPOR_PLANO.value,
                 DESCRICAO_DO_PLANO,
                 esquema_do_plano(),
+            ),
+            Ferramenta(
+                TipoDeAcao.DIVIDIR_MISSAO.value,
+                DESCRICAO_DA_DIVISAO,
+                esquema_da_divisao(),
+            ),
+            Ferramenta(
+                TipoDeAcao.ENVIAR_ATIVIDADE.value,
+                DESCRICAO_DO_ENVIO,
+                esquema_do_envio(),
+            ),
+            Ferramenta(
+                TipoDeAcao.PEDIR_AVALIACAO.value,
+                DESCRICAO_DA_AVALIACAO,
+                esquema_da_avaliacao(),
             ),
         ]
         yield from self._eventos(turno, ferramentas, self._max_tokens, strict=False)

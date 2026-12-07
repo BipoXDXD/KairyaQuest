@@ -1,11 +1,15 @@
 """Intenções duráveis; segredo efêmero e HTTP fora de qualquer transação."""
 
 import hashlib
+import smtplib
+import ssl
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage as MimeEmailMessage
 from enum import StrEnum
-from typing import Protocol
+from types import TracebackType
+from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 import httpx2
@@ -116,15 +120,128 @@ class ResendEmailSender:
             return DeliveryResult(DeliveryState.TEMPORARY_FAILURE)
 
 
+def _contem_controle_de_cabecalho(valor: str) -> bool:
+    return any(ch in valor for ch in ("\r", "\n", "\x00"))
+
+
+class _SmtpClient(Protocol):
+    def __enter__(self) -> _SmtpClient: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> object: ...
+
+    def ehlo(self) -> object: ...
+
+    def starttls(self, *, context: ssl.SSLContext | None = None) -> object: ...
+
+    def login(self, user: str, password: str) -> object: ...
+
+    def send_message(self, msg: MimeEmailMessage) -> object: ...
+
+
+SmtpFactory = Callable[
+    [str, int, float, Literal["ssl", "starttls"], ssl.SSLContext],
+    _SmtpClient,
+]
+
+
+def _criar_cliente_smtp(
+    host: str,
+    port: int,
+    timeout: float,
+    security: Literal["ssl", "starttls"],
+    context: ssl.SSLContext,
+) -> _SmtpClient:
+    if security == "ssl":
+        return smtplib.SMTP_SSL(host, port, timeout=timeout, context=context)
+    return smtplib.SMTP(host, port, timeout=timeout)
+
+
+class SmtpEmailSender:
+    """Envio SMTP direto via TLS implícito ou STARTTLS, sem retry de transporte."""
+
+    def __init__(
+        self,
+        config: ConfiguracaoDeEmail,
+        *,
+        smtp_factory: SmtpFactory | None = None,
+    ) -> None:
+        self._config = config
+        self._smtp_factory = smtp_factory
+
+    def send(self, message: EmailMessage) -> DeliveryResult:
+        assert self._config.email_from is not None
+        if any(
+            _contem_controle_de_cabecalho(valor)
+            for valor in (self._config.email_from, message.recipient, message.subject)
+        ):
+            return DeliveryResult(DeliveryState.PERMANENT_FAILURE)
+        assert self._config.email_smtp_host is not None
+        assert self._config.email_smtp_username is not None
+        assert self._config.email_smtp_password is not None
+
+        mime = MimeEmailMessage()
+        mime["From"] = self._config.email_from
+        mime["To"] = message.recipient
+        mime["Subject"] = message.subject
+        mime.set_content(message.body)
+
+        context = ssl.create_default_context()
+        factory = self._smtp_factory or _criar_cliente_smtp
+        try:
+            with factory(
+                self._config.email_smtp_host,
+                self._config.email_smtp_port,
+                self._config.email_timeout_seconds,
+                self._config.email_smtp_security,
+                context,
+            ) as client:
+                if self._config.email_smtp_security == "starttls":
+                    client.ehlo()
+                    client.starttls(context=context)
+                    client.ehlo()
+                client.login(
+                    self._config.email_smtp_username,
+                    self._config.email_smtp_password.get_secret_value(),
+                )
+                client.send_message(mime)
+            return DeliveryResult(DeliveryState.ACCEPTED, uuid4())
+        except smtplib.SMTPResponseException as exc:
+            if exc.smtp_code >= 500:
+                return DeliveryResult(DeliveryState.PERMANENT_FAILURE)
+            return DeliveryResult(DeliveryState.TEMPORARY_FAILURE)
+        except smtplib.SMTPException, OSError:
+            # Nem resposta, destinatário, credencial ou exceção vão ao log/fila.
+            return DeliveryResult(DeliveryState.TEMPORARY_FAILURE)
+
+
+def create_email_sender(config: ConfiguracaoDeEmail) -> EmailSender:
+    """Seleciona o adaptador de entrega conforme o provedor configurado."""
+    if config.email_provider == "smtp":
+        return SmtpEmailSender(config)
+    return ResendEmailSender(config)
+
+
 def email_is_configured(config: ConfiguracaoDeEmail) -> bool:
-    return bool(
+    if not (
         config.email_enabled
-        and config.email_api_key is not None
         and config.email_from is not None
         and config.email_public_base_url is not None
         and config.email_daily_limit > 0
         and config.email_monthly_limit > 0
-    )
+    ):
+        return False
+    if config.email_provider == "smtp":
+        return (
+            config.email_smtp_host is not None
+            and config.email_smtp_username is not None
+            and config.email_smtp_password is not None
+        )
+    return config.email_api_key is not None
 
 
 class _BudgetUnavailable(Exception):

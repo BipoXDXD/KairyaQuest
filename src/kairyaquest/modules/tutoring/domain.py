@@ -50,6 +50,9 @@ class TipoDeAcao(StrEnum):
     CRIAR_MISSAO = "create_mission"
     REAGENDAR_MISSAO = "reschedule_mission"
     PROPOR_PLANO = "propose_plan"
+    DIVIDIR_MISSAO = "split_mission"
+    ENVIAR_ATIVIDADE = "submit_activity"
+    PEDIR_AVALIACAO = "request_reward_evaluation"
 
 
 class CodigoDoStream(StrEnum):
@@ -112,6 +115,14 @@ PRAZO_FORA_DO_LIMITE = "prazo_fora_do_limite"
 SEMANA_ENCERRADA = "semana_encerrada"
 SEMANA_DISTANTE = "semana_distante"
 PLANO_NAO_REPLANEJAVEL = "plano_nao_replanejavel"
+
+# Os `error_code` das ferramentas da Fase 5 (`split_mission`, `submit_activity`,
+# `request_reward_evaluation`) quando a missao mudou ou ficou inelegivel.
+DIVISAO_INVALIDA = "divisao_invalida"
+ENVIO_INVALIDO = "envio_invalido"
+MISSAO_EXPIRADA = "missao_expirada"
+AVALIACAO_JA_CONCLUIDA = "avaliacao_ja_concluida"
+SEM_EVIDENCIA = "sem_evidencia"
 
 
 _TRANSICOES_DA_ACAO: dict[EstadoDaAcao, frozenset[EstadoDaAcao]] = {

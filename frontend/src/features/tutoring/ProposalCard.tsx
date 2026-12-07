@@ -3,7 +3,10 @@ import { formatDeadline } from '../../shared/lib/deadline'
 import { MAX_DIFFICULTY } from '../../shared/types/mission'
 import { BoardLink, DecisionControls, RecordedFailure } from './DecisionControls'
 import { PlanProposalCard } from './PlanProposalCard'
+import { RequestEvaluationProposalCard } from './RequestEvaluationProposalCard'
 import { RescheduleProposalCard } from './RescheduleProposalCard'
+import { SplitMissionProposalCard } from './SplitMissionProposalCard'
+import { SubmitActivityProposalCard } from './SubmitActivityProposalCard'
 import type { CreateMissionAction, ProposalCardProps } from './types'
 import type { DecisionState } from './useDecideAction'
 import { useProposalDecisionFeedback } from './useProposalDecisionFeedback'
@@ -236,6 +239,12 @@ export function ProposalCard(props: ProposalCardProps): ReactElement {
       return <RescheduleProposalCard {...props} action={action} />
     case 'propose_plan':
       return <PlanProposalCard {...props} action={action} />
+    case 'split_mission':
+      return <SplitMissionProposalCard {...props} action={action} />
+    case 'submit_activity':
+      return <SubmitActivityProposalCard {...props} action={action} />
+    case 'request_reward_evaluation':
+      return <RequestEvaluationProposalCard {...props} action={action} />
     default:
       return <UnknownProposal action={action} />
   }

@@ -1604,3 +1604,26 @@ it('postJson envia Idempotency-Key somente quando fornecida', async () => {
   ).toBe(false)
   vi.unstubAllGlobals()
 })
+
+it('erros em observadores de requestJson nao interrompem a resposta nem mascaram a falha HTTP', async () => {
+  vi.resetModules()
+  vi.stubEnv('VITE_API_URL', '/api')
+  const client = await loadClient()
+  const offOk = client.subscribeJsonReadSuccess(() => {
+    throw new Error('observer ok failed')
+  })
+  const offErr = client.subscribeJsonReadError(() => {
+    throw new Error('observer err failed')
+  })
+  try {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ok: true })))
+    await expect(client.requestJson('/missions')).resolves.toEqual({ ok: true })
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+    await expect(client.requestJson('/missions')).rejects.toMatchObject({ kind: 'network' })
+  } finally {
+    offOk()
+    offErr()
+    vi.unstubAllGlobals()
+  }
+})

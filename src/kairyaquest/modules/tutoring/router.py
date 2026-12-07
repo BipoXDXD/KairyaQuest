@@ -1,17 +1,22 @@
 """Transporte HTTP da tutoria. Nenhuma rota trata erro: `main.py` traduz."""
 
 from collections.abc import Generator
-from typing import Annotated
+from typing import Annotated, cast
 
-from fastapi import APIRouter, Depends, Path, Response
+from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import Engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from kairyaquest.core.clock import Clock, get_clock
 from kairyaquest.core.database import SessaoDaRequisicao, get_engine
 from kairyaquest.core.errors import (
+    AvaliacaoDaTutoriaFalhouError,
+    AvaliacaoJaConcluidaError,
+    DivisaoInvalidaError,
+    EnvioInvalidoError,
     EstimativaForaDoLimite,
+    MissaoExpiradaError,
     PlanoNaoReplanejavelError,
     PrazoExpiradoError,
     PrazoForaDoLimite,
@@ -20,15 +25,22 @@ from kairyaquest.core.errors import (
     ReagendamentoInvalidoError,
     SemanaDistanteError,
     SemanaEncerradaError,
+    SemEvidenciaError,
 )
 from kairyaquest.modules.missions.cycle_schemas import PlanRead
-from kairyaquest.modules.missions.cycle_service import leitura_da_avulsa
-from kairyaquest.modules.missions.schemas import MAIOR_INTEIRO_DA_COLUNA, MissionRead
+from kairyaquest.modules.missions.cycle_service import leitura_da_avulsa, ler_missao
+from kairyaquest.modules.missions.domain import MissionType
+from kairyaquest.modules.missions.schemas import (
+    MAIOR_INTEIRO_DA_COLUNA,
+    EvaluationSummaryRead,
+    MissionRead,
+)
 from kairyaquest.modules.missions.service import (
     ESTIMATIVA_MAXIMA_DA_AVULSA,
     ESTIMATIVA_MINIMA_DA_AVULSA,
     HORIZONTE_DO_PRAZO_DA_AVULSA,
 )
+from kairyaquest.modules.progression.schemas import RewardRead
 from kairyaquest.modules.tutoring.checkin_schemas import (
     CheckInDismissRequest,
     CheckInRead,
@@ -37,7 +49,11 @@ from kairyaquest.modules.tutoring.checkin_service import (
     dispensar_checkin_de_hoje,
     ler_checkin,
 )
-from kairyaquest.modules.tutoring.dependencies import get_tutoria
+from kairyaquest.modules.tutoring.dependencies import (
+    AvaliadorDeEntrega,
+    get_avaliador_de_entrega,
+    get_tutoria,
+)
 from kairyaquest.modules.tutoring.domain import ESTIMATIVA_FORA_DO_LIMITE
 from kairyaquest.modules.tutoring.schemas import (
     ActionConfirm,
@@ -51,8 +67,16 @@ from kairyaquest.modules.tutoring.schemas import (
     StatusRead,
 )
 from kairyaquest.modules.tutoring.service import (
+    AvaliacaoExecutada,
+    AvaliacaoFalhou,
+    AvaliacaoJaConcluida,
+    DivisaoExecutada,
+    DivisaoInvalida,
+    EnvioInvalido,
     EventoDoTurno,
     ForaDoLimite,
+    MissaoExpirada,
+    ParaAvaliarEntrega,
     PerguntaGravada,
     PlanoExecutado,
     PlanoNaoReplanejavel,
@@ -61,10 +85,14 @@ from kairyaquest.modules.tutoring.service import (
     ReagendamentoInvalido,
     RespostaConcluida,
     RespostaFalhou,
+    ResultadoDaConfirmacao,
     SemanaDistante,
     SemanaEncerrada,
+    SemEvidencia,
     Tutoria,
     confirmar_acao,
+    finalizar_avaliacao_executada,
+    finalizar_avaliacao_falhou,
     listar_mensagens,
     preparar_turno,
     rejeitar_acao,
@@ -84,6 +112,9 @@ router = APIRouter(
 )
 
 TutoriaConfigurada = Annotated[Tutoria | None, Depends(get_tutoria)]
+AvaliadorConfigurado = Annotated[
+    AvaliadorDeEntrega | None, Depends(get_avaliador_de_entrega)
+]
 Relogio = Annotated[Clock, Depends(get_clock)]
 IdDaAcao = Annotated[int, Path(ge=1, le=MAIOR_INTEIRO_DA_COLUNA)]
 
@@ -192,22 +223,80 @@ def _em_sse(eventos: Generator[EventoDoTurno]) -> Generator[str]:
         eventos.close()
 
 
+def _resolver_tutoria(request: Request) -> Tutoria | None:
+    provedor = request.app.dependency_overrides.get(get_tutoria, get_tutoria)
+    return cast(Tutoria | None, provedor())
+
+
 @router.post("/actions/{action_id}/confirm", dependencies=[Depends(require_auth_csrf)])
 def confirmar(
     account: Authenticated,
     action_id: IdDaAcao,
     dados: ActionConfirm,
+    request: Request,
     session: SessaoDaRequisicao,
     clock: Relogio,
+    avaliador: AvaliadorConfigurado,
 ) -> ConfirmRead:
     """Confirma a proposta. O prazo expirado, o reagendamento que nao vale
     mais (F17) e a proposta que nao passa no esquema atual (pendencia 47) sao
     GRAVADOS e so depois viram 422/409: o commit vem antes de
-    levantar, ou a falha morreria com a transacao."""
+    levantar, ou a falha morreria com a transacao.
+
+    Para `request_reward_evaluation`, resolve o provedor apenas apos autorizar
+    a acao, fecha a transacao curta antes de chamar o avaliador LLM e persiste
+    o desfecho em outra transacao curta."""
     resultado = confirmar_acao(
-        session, account.user_id, action_id, dados.operation_id, clock=clock
+        session,
+        account.user_id,
+        action_id,
+        dados.operation_id,
+        clock=clock,
+        avaliador_disponivel=avaliador is not None,
+        obter_tutoria=lambda: _resolver_tutoria(request),
     )
     session.commit()
+    if isinstance(resultado, ParaAvaliarEntrega):
+        assert avaliador is not None
+        fabrica = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
+        session.close()
+        try:
+            avaliador(
+                fabrica,
+                resultado.tutoria,
+                user_id=account.user_id,
+                mission_id=resultado.mission_id,
+                clock=clock,
+            )
+        except AvaliacaoDaTutoriaFalhouError as erro:
+            with fabrica() as sessao_final:
+                desfecho = finalizar_avaliacao_falhou(
+                    sessao_final,
+                    user_id=account.user_id,
+                    action_id=action_id,
+                    operation_id=dados.operation_id,
+                    codigo=erro.codigo,
+                    clock=clock,
+                )
+                sessao_final.commit()
+                return _resposta_da_confirmacao(desfecho, sessao_final, clock)
+        with fabrica() as sessao_final:
+            desfecho = finalizar_avaliacao_executada(
+                sessao_final,
+                user_id=account.user_id,
+                action_id=action_id,
+                mission_id=resultado.mission_id,
+                operation_id=dados.operation_id,
+                clock=clock,
+            )
+            sessao_final.commit()
+            return _resposta_da_confirmacao(desfecho, sessao_final, clock)
+    return _resposta_da_confirmacao(resultado, session, clock)
+
+
+def _resposta_da_confirmacao(
+    resultado: ResultadoDaConfirmacao, session: Session, clock: Clock
+) -> ConfirmRead:
     if isinstance(resultado, PrazoExpirado):
         raise PrazoExpiradoError("o prazo proposto ja passou; peca outra proposta")
     if isinstance(resultado, ForaDoLimite):
@@ -230,14 +319,58 @@ def confirmar(
         raise PlanoNaoReplanejavelError(
             "o plano nao possui mais itens editaveis; peca outra proposta"
         )
+    if isinstance(resultado, DivisaoInvalida):
+        raise DivisaoInvalidaError(
+            "a missao nao pode mais ser dividida; peca outra proposta"
+        )
+    if isinstance(resultado, EnvioInvalido):
+        raise EnvioInvalidoError(
+            "a missao ja possui evidencia registrada; peca outra proposta"
+        )
+    if isinstance(resultado, MissaoExpirada):
+        raise MissaoExpiradaError(
+            "a missao do ciclo ja passou do prazo para envio de atividade"
+        )
+    if isinstance(resultado, SemEvidencia):
+        raise SemEvidenciaError("a missao ainda nao possui evidencia para ser avaliada")
+    if isinstance(resultado, AvaliacaoJaConcluida):
+        raise AvaliacaoJaConcluidaError("a missao ja possui avaliacao concluida")
+    if isinstance(resultado, AvaliacaoFalhou):
+        raise AvaliacaoDaTutoriaFalhouError(resultado.codigo)
     if isinstance(resultado, PlanoExecutado):
         return ConfirmRead(
             action=ActionRead.model_validate(resultado.acao),
             plan=PlanRead.da_leitura(resultado.plano),
         )
+    if isinstance(resultado, DivisaoExecutada):
+        return ConfirmRead(
+            action=ActionRead.model_validate(resultado.acao),
+            mission=MissionRead.da_leitura(leitura_da_avulsa(resultado.missao)),
+            created_missions=[
+                MissionRead.da_leitura(leitura_da_avulsa(m))
+                for m in resultado.missoes_criadas
+            ],
+        )
+    if isinstance(resultado, AvaliacaoExecutada):
+        return ConfirmRead(
+            action=ActionRead.model_validate(resultado.acao),
+            mission=MissionRead.da_leitura(resultado.lida),
+            evaluation=EvaluationSummaryRead.da_avaliacao(resultado.avaliacao),
+            reward=(
+                None
+                if resultado.recompensa is None
+                else RewardRead.da_recompensa(resultado.recompensa)
+            ),
+        )
+    assert not isinstance(resultado, ParaAvaliarEntrega)
+    lida = (
+        leitura_da_avulsa(resultado.missao)
+        if resultado.missao.mission_type is MissionType.AVULSA
+        else ler_missao(session, resultado.missao, clock())
+    )
     return ConfirmRead(
         action=ActionRead.model_validate(resultado.acao),
-        mission=MissionRead.da_leitura(leitura_da_avulsa(resultado.missao)),
+        mission=MissionRead.da_leitura(lida),
     )
 
 

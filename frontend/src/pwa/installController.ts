@@ -1,6 +1,12 @@
 export interface InstallOptions {
   target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>
-  navigator: { install?: () => Promise<unknown>; standalone?: boolean }
+  navigator: {
+    install?: () => Promise<unknown>
+    standalone?: boolean
+    userAgent?: string
+    platform?: string
+    maxTouchPoints?: number
+  }
   media: Pick<MediaQueryList, 'matches' | 'addEventListener' | 'removeEventListener'>
 }
 export type InstallStatus = 'idle' | 'prompting' | 'accepted' | 'dismissed' | 'completed' | 'error'
@@ -8,10 +14,21 @@ export type InstallState = Readonly<{
   available: boolean
   installed: boolean
   status: InstallStatus
+  iosSafari: boolean
 }>
 interface PromptEvent extends Event {
   prompt: () => Promise<unknown>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
+function detectIosSafari(navigator: InstallOptions['navigator']): boolean {
+  const ua = navigator.userAgent ?? ''
+  if (ua === '') return false
+  const isIosDevice =
+    /iP(?:hone|ad|od)/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1)
+  if (!isIosDevice) return false
+  return /Safari/i.test(ua) && !/(?:CriOS|FxiOS|EdgiOS|OPiOS)/i.test(ua)
 }
 
 /** Uma instância por documento, criada por P2 antes de oferecer a instalação. */
@@ -25,6 +42,7 @@ export class InstallController {
   private readonly install: (() => Promise<unknown>) | null
   private readonly target: InstallOptions['target']
   private readonly media: InstallOptions['media']
+  private readonly iosSafari: boolean
 
   constructor(options: InstallOptions) {
     this.target = options.target
@@ -32,10 +50,12 @@ export class InstallController {
     const install = options.navigator.install
     this.install = typeof install === 'function' ? () => install.call(options.navigator) : null
     const installed = options.navigator.standalone === true || this.media.matches
+    this.iosSafari = detectIosSafari(options.navigator)
     this.state = Object.freeze({
       available: !installed && this.install !== null,
       installed,
       status: 'idle',
+      iosSafari: !installed && this.iosSafari,
     })
     this.target.addEventListener('beforeinstallprompt', this.onPrompt)
     this.target.addEventListener('appinstalled', this.onInstalled)
@@ -58,6 +78,7 @@ export class InstallController {
         !this.state.installed &&
         (this.busy || this.pending !== null || (this.install !== null && !this.completed)),
       status,
+      iosSafari: !this.state.installed && this.iosSafari,
     })
     for (const listener of this.listeners) listener()
   }

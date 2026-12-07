@@ -815,7 +815,7 @@ it.each([401, 403, 409])(
     expect(store.getSnapshot().scope).toBeNull()
     expect(await db.readActiveSession()).toBeNull()
     await expect(db.activateSession(scope)).rejects.toMatchObject({ code: 'stale_session' })
-    const raw = await requestResult(indexedDB.open('kairyaquest-local', 1))
+    const raw = await requestResult(indexedDB.open('kairyaquest-local'))
     const tx = raw.transaction(['drafts', 'pending_operations'], 'readonly')
     expect(await requestResult(tx.objectStore('drafts').get([idA, 'tutor:composer']))).toEqual({
       text: 'preservar',

@@ -2,9 +2,16 @@
 
 from typing import Any
 
+from pydantic import BaseModel
+
 from kairyaquest.modules.missions.cycle_schemas import PlanCreate
 from kairyaquest.modules.missions.schemas import MissionCreate
-from kairyaquest.modules.tutoring.schemas import RescheduleProposal
+from kairyaquest.modules.tutoring.schemas import (
+    RequestEvaluationProposal,
+    RescheduleProposal,
+    SplitMissionProposal,
+    SubmitActivityProposal,
+)
 
 DESCRICAO_DA_FERRAMENTA = (
     "Propõe uma missão de estudo. NÃO cria nada: a pessoa vê a proposta num "
@@ -30,39 +37,63 @@ DESCRICAO_DO_PLANO = (
     "itens preservados permanecem intactos."
 )
 
+DESCRICAO_DA_DIVISAO = (
+    "Propõe dividir UMA missão avulsa ainda não concluída de pending_missions "
+    "(pelo id dela) em 2 a 5 partes menores (parts). NÃO altera nada: a pessoa vê "
+    "o cartão e decide confirmar ou recusar. A Parte 1 atualiza a missão original "
+    "e as Partes 2..N viram novas missões avulsas."
+)
 
-def esquema_da_proposta() -> dict[str, Any]:
-    """O `input_schema` da ferramenta, gerado do MESMO `MissionCreate` do
-    `POST /api/missions`, para os dois contratos nao divergirem.
+DESCRICAO_DO_ENVIO = (
+    "Propõe registrar uma evidência de atividade (evidence_text) para UMA missão "
+    "pelo id dela. NÃO envia nada: a pessoa vê o cartão e decide confirmar ou "
+    "recusar. Se a missão estiver aberta, conclui com a evidência."
+)
 
-    O `description` do topo e a docstring de manutencao do schema:
-    fala de 422 e de defeitos medidos, e nao serve ao modelo. A descricao
-    para o modelo e `DESCRICAO_DA_FERRAMENTA`.
-    """
-    esquema = MissionCreate.model_json_schema()
-    esquema.pop("description", None)
-    esquema.pop("title", None)
-    return esquema
-
-
-def esquema_do_reagendamento() -> dict[str, Any]:
-    """O `input_schema` de `reschedule_mission`, gerado do `RescheduleProposal`
-    (a tecnica de `esquema_da_proposta`)."""
-    esquema = RescheduleProposal.model_json_schema()
-    esquema.pop("description", None)
-    esquema.pop("title", None)
-    # A docstring do enum tambem vai para o `$defs`; e de manutencao.
-    for definicao in esquema.get("$defs", {}).values():
-        definicao.pop("description", None)
-    return esquema
+DESCRICAO_DA_AVALIACAO = (
+    "Propõe solicitar a avaliação da Kairya e eventual bônus de XP para UMA missão "
+    "(pelo id dela) que já possua evidência registrada. NÃO avalia nada: a pessoa "
+    "vê o cartão e decide confirmar ou recusar."
+)
 
 
-def esquema_do_plano() -> dict[str, Any]:
-    """O `input_schema` de `propose_plan`, gerado do `PlanCreate` do POST /api/plans."""
-    esquema = PlanCreate.model_json_schema()
+def _limpar_esquema(modelo: type[BaseModel]) -> dict[str, Any]:
+    """Remove `description` e `title` gerados de docstrings de manutencao."""
+    esquema = modelo.model_json_schema()
     esquema.pop("description", None)
     esquema.pop("title", None)
     for definicao in esquema.get("$defs", {}).values():
         definicao.pop("description", None)
         definicao.pop("title", None)
     return esquema
+
+
+def esquema_da_proposta() -> dict[str, Any]:
+    """O `input_schema` da ferramenta, gerado do MESMO `MissionCreate` do
+    `POST /api/missions`, para os dois contratos nao divergirem."""
+    return _limpar_esquema(MissionCreate)
+
+
+def esquema_do_reagendamento() -> dict[str, Any]:
+    """O `input_schema` de `reschedule_mission`, gerado do `RescheduleProposal`."""
+    return _limpar_esquema(RescheduleProposal)
+
+
+def esquema_do_plano() -> dict[str, Any]:
+    """O `input_schema` de `propose_plan`, gerado do `PlanCreate` do POST /api/plans."""
+    return _limpar_esquema(PlanCreate)
+
+
+def esquema_da_divisao() -> dict[str, Any]:
+    """O `input_schema` de `split_mission`, gerado do `SplitMissionProposal`."""
+    return _limpar_esquema(SplitMissionProposal)
+
+
+def esquema_do_envio() -> dict[str, Any]:
+    """O `input_schema` de `submit_activity`, gerado do `SubmitActivityProposal`."""
+    return _limpar_esquema(SubmitActivityProposal)
+
+
+def esquema_da_avaliacao() -> dict[str, Any]:
+    """O `input_schema` de `request_reward_evaluation`."""
+    return _limpar_esquema(RequestEvaluationProposal)

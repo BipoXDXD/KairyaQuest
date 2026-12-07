@@ -1,13 +1,55 @@
 """A dependencia da tutoria: o provedor Groq Free, ou `None` sem a chave."""
 
 from datetime import timedelta
+from typing import Protocol
 
+from sqlalchemy.orm import Session, sessionmaker
+
+from kairyaquest.core.clock import Clock
 from kairyaquest.core.config import ConfiguracaoDeIA, Settings
 from kairyaquest.modules.ai_usage.domain import AIPolicy
+from kairyaquest.modules.missions.models import MissionEvaluation
+from kairyaquest.modules.progression.service import Recompensa
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.service import Tutoria
 
 _tutoria: Tutoria | None = None
+_avaliador_de_entrega: AvaliadorDeEntrega | None = None
+
+
+class ResultadoAvaliacaoProtocol(Protocol):
+    """Contrato estrutural do retorno de `avaliar_missao` sem acoplamento."""
+
+    @property
+    def avaliacao(self) -> MissionEvaluation: ...
+
+    @property
+    def recompensa(self) -> Recompensa | None: ...
+
+
+class AvaliadorDeEntrega(Protocol):
+    """Porta do avaliador de entregas injetada na composicao da aplicacao."""
+
+    def __call__(
+        self,
+        fabrica: sessionmaker[Session],
+        tutoria: Tutoria,
+        *,
+        user_id: int,
+        mission_id: int,
+        clock: Clock,
+    ) -> ResultadoAvaliacaoProtocol: ...
+
+
+def configurar_avaliador_de_entrega(avaliador: AvaliadorDeEntrega | None) -> None:
+    """Registra o avaliador real de entregas sem criar ciclo de imports."""
+    global _avaliador_de_entrega
+    _avaliador_de_entrega = avaliador
+
+
+def get_avaliador_de_entrega() -> AvaliadorDeEntrega | None:
+    """Devolve o avaliador de entrega configurado, ou `None`."""
+    return _avaliador_de_entrega
 
 
 def politica_ia_da_configuracao(config: ConfiguracaoDeIA) -> AIPolicy:

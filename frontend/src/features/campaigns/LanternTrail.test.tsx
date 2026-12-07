@@ -4,6 +4,7 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setSessionContext } from '../../shared/api/sessionContext'
 import { openLocalDatabase } from '../../shared/storage/localDatabase'
+import { saveSnapshot } from '../../shared/storage/snapshotCache'
 import { fakeAudio, memoryStorage, type FakeAudio } from '../../test/audioDoubles'
 import { requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { flushPendingEffects } from '../../test/flushEffects'
@@ -911,6 +912,107 @@ describe('LanternTrail -- a lanterna de hoje acende', () => {
     servir(plano())
     renderWithI18n(<LanternTrail scope={scope} initialResourceKey="acc-1:weekly-plan:2026-09-21" />)
     expect(await screen.findByTestId('week-plan-form')).toBeVisible()
+    db.close()
+  })
+
+  it('salva snapshot online (com plano e sem plano), exibe leitura offline em falha de rede e ignora snapshot invalido ou erro HTTP', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const scope = {
+      accountId: 'acc-camp-1',
+      sessionId: 'sess-camp-1',
+      epoch: 1,
+      offlineUntil: '2035-01-01T00:00:00Z',
+    }
+    const db = await openLocalDatabase()
+    await db.activateSession(scope)
+    setSessionContext({ scope, csrfToken: 'csrf-camp' })
+
+    // 1. Online com plano salva snapshot
+    servir(plano())
+    const onlineView = renderWithI18n(<LanternTrail scope={scope} />)
+    await diasDaTrilha()
+    onlineView.unmount()
+
+    // 2. Erro de rede exibe snapshot salvo
+    routeFetch({ 'GET /api/plans/current': () => Promise.reject(new TypeError('offline')) })
+    const offlineView = renderWithI18n(<LanternTrail scope={scope} />)
+    const badge = await screen.findByTestId('offline-snapshot-badge')
+    expect(badge).toHaveAttribute('role', 'status')
+    expect(badge.textContent).toMatch(/Modo offline · salvo às \d{2}:\d{2}/)
+    expect(screen.getAllByTestId('trail-day')).toHaveLength(7)
+    offlineView.unmount()
+
+    // 3. Online sem plano salva snapshot no-plan -> offline exibe no-plan somente leitura
+    servir(null)
+    const noPlanOnline = renderWithI18n(<LanternTrail scope={scope} />)
+    await screen.findByTestId('trail-no-plan')
+    noPlanOnline.unmount()
+
+    routeFetch({ 'GET /api/plans/current': () => Promise.reject(new TypeError('offline')) })
+    const noPlanOffline = renderWithI18n(<LanternTrail scope={scope} />)
+    expect(await screen.findByTestId('offline-snapshot-badge')).toBeVisible()
+    expect(screen.getByTestId('trail-no-plan')).toBeVisible()
+    expect(screen.queryByTestId('week-plan-form')).toBeNull()
+    noPlanOffline.unmount()
+
+    // 4. Erro HTTP 503 online nao cai no snapshot
+    routeFetch({ 'GET /api/plans/current': () => new Response(null, { status: 503 }) })
+    const httpErrView = renderWithI18n(<LanternTrail scope={scope} />)
+    await screen.findByTestId('trail-error')
+    expect(screen.queryByTestId('offline-snapshot-badge')).toBeNull()
+    httpErrView.unmount()
+
+    // 5. Erro inesperado (JSON invalido) online nao cai no snapshot
+    routeFetch({ 'GET /api/plans/current': () => new Response('lixo', { status: 200 }) })
+    const unexpectedErrView = renderWithI18n(<LanternTrail scope={scope} />)
+    await screen.findByTestId('trail-error')
+    unexpectedErrView.unmount()
+
+    // 6. Snapshot invalido e descartado; erro 503 com navigator.onLine=false aciona leitura de snapshot
+    for (const invalid of [
+      'bad',
+      { streak: 'x', days_to_milestone: 1, plan: null },
+      { streak: 0, days_to_milestone: 7, plan: 'bad' },
+      { streak: 0, days_to_milestone: 7, plan: { week_start: 123, days: [] } },
+      { streak: 0, days_to_milestone: 7, plan: { week_start: '2026-09-21', days: 'bad' } },
+    ]) {
+      await saveSnapshot(scope, 'campaigns', invalid, '2026-12-07T12:00:00.000Z')
+      routeFetch({ 'GET /api/plans/current': () => Promise.reject(new TypeError('offline')) })
+      const badView = renderWithI18n(<LanternTrail scope={scope} />)
+      await screen.findByTestId('trail-error')
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(screen.queryByTestId('offline-snapshot-badge')).toBeNull()
+      badView.unmount()
+    }
+
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await saveSnapshot(scope, 'campaigns', { plan: null, streak: 2, days_to_milestone: 5 })
+    routeFetch({ 'GET /api/plans/current': () => new Response(null, { status: 503 }) })
+    const offlineHttp = renderWithI18n(<LanternTrail scope={scope} />)
+    expect(await screen.findByTestId('offline-snapshot-badge')).toBeVisible()
+    offlineHttp.unmount()
+
+    // Desmontagem antes do microtask/IDB resolver
+    servir(plano())
+    const quickLoaded = renderWithI18n(<LanternTrail scope={scope} />)
+    await diasDaTrilha()
+    quickLoaded.unmount()
+
+    servir(null)
+    const quickNoPlan = renderWithI18n(<LanternTrail scope={scope} />)
+    await screen.findByTestId('trail-no-plan')
+    quickNoPlan.unmount()
+
+    routeFetch({ 'GET /api/plans/current': () => Promise.reject(new TypeError('offline')) })
+    const quickErr = renderWithI18n(<LanternTrail scope={scope} />)
+    await screen.findByTestId('trail-error')
+    quickErr.unmount()
+    await act(async () => {
+      await Promise.resolve()
+    })
     db.close()
   })
 })

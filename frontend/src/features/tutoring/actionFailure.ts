@@ -98,6 +98,71 @@ export const ACTION_FAILURE_BY_CODE: Readonly<Record<ActionErrorCode, ActionFail
     recovery: 'tutoring.actionFailure.askNewProposal',
     action: 'invalidated',
   },
+  missao_nao_encontrada: {
+    message: 'tutoring.actionFailure.targetMissionMissing.message',
+    recovery: 'tutoring.actionFailure.refreshConversation',
+    action: 'refresh',
+  },
+  missao_expirada: {
+    message: 'tutoring.actionFailure.targetMissionExpired.message',
+    recovery: 'tutoring.actionFailure.askNewProposal',
+    action: 'invalidated',
+  },
+  divisao_invalida: {
+    message: 'tutoring.actionFailure.splitInvalid.message',
+    recovery: 'tutoring.actionFailure.askNewProposal',
+    action: 'invalidated',
+  },
+  envio_invalido: {
+    message: 'tutoring.actionFailure.submitInvalid.message',
+    recovery: 'tutoring.actionFailure.askNewProposal',
+    action: 'invalidated',
+  },
+  avaliacao_ja_concluida: {
+    message: 'tutoring.actionFailure.evaluationAlreadyCompleted.message',
+    recovery: 'tutoring.actionFailure.askNewProposal',
+    action: 'invalidated',
+  },
+  sem_evidencia: {
+    message: 'tutoring.actionFailure.noEvidence.message',
+    recovery: 'tutoring.actionFailure.submitEvidenceFirst',
+    action: 'invalidated',
+  },
+  avaliacao_em_andamento: {
+    message: 'tutoring.actionFailure.evaluationInProgress.message',
+    recovery: 'tutoring.actionFailure.tryAgainMoment',
+    action: 'retry',
+  },
+  provedor_nao_configurado: {
+    message: 'tutoring.actionFailure.providerNotConfigured.message',
+    recovery: 'tutoring.actionFailure.configureProvider',
+    action: 'retry',
+  },
+  provedor_indisponivel: {
+    message: 'tutoring.actionFailure.providerUnavailable.message',
+    recovery: 'tutoring.actionFailure.tryAgainMoment',
+    action: 'invalidated',
+  },
+  tempo_esgotado: {
+    message: 'tutoring.actionFailure.evaluationTimeout.message',
+    recovery: 'tutoring.actionFailure.tryAgainMoment',
+    action: 'invalidated',
+  },
+  avaliacao_invalida: {
+    message: 'tutoring.actionFailure.invalidEvaluation.message',
+    recovery: 'tutoring.actionFailure.askNewProposal',
+    action: 'invalidated',
+  },
+  ai_unavailable: {
+    message: 'tutoring.actionFailure.aiUnavailable.message',
+    recovery: 'tutoring.actionFailure.tryAgainMoment',
+    action: 'retry',
+  },
+  ai_limit_exceeded: {
+    message: 'tutoring.actionFailure.aiLimitExceeded.message',
+    recovery: 'tutoring.actionFailure.tryAgainMoment',
+    action: 'retry',
+  },
 }
 
 /**
@@ -152,6 +217,30 @@ const UNCONFIRMED_CONFIRM: Record<ActionRead['kind'], UnconfirmedText> = {
       network: 'tutoring.actionFailure.unconfirmedPlan.network',
     },
     recovery: 'tutoring.actionFailure.unconfirmedPlan.recovery',
+  },
+  split_mission: {
+    lead: {
+      fallback: 'tutoring.actionFailure.unconfirmedSplit.message',
+      timeout: 'tutoring.actionFailure.unconfirmedSplit.timeout',
+      network: 'tutoring.actionFailure.unconfirmedSplit.network',
+    },
+    recovery: 'tutoring.actionFailure.unconfirmedSplit.recovery',
+  },
+  submit_activity: {
+    lead: {
+      fallback: 'tutoring.actionFailure.unconfirmedSubmit.message',
+      timeout: 'tutoring.actionFailure.unconfirmedSubmit.timeout',
+      network: 'tutoring.actionFailure.unconfirmedSubmit.network',
+    },
+    recovery: 'tutoring.actionFailure.unconfirmedSubmit.recovery',
+  },
+  request_reward_evaluation: {
+    lead: {
+      fallback: 'tutoring.actionFailure.unconfirmedEvaluation.message',
+      timeout: 'tutoring.actionFailure.unconfirmedEvaluation.timeout',
+      network: 'tutoring.actionFailure.unconfirmedEvaluation.network',
+    },
+    recovery: 'tutoring.actionFailure.unconfirmedEvaluation.recovery',
   },
 }
 

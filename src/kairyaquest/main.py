@@ -21,9 +21,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, InternalError, OperationalError, SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolEsgotadoError
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.datastructures import MutableHeaders
 from starlette.types import Message, Receive, Scope, Send
 
+from kairyaquest.core.clock import Clock
 from kairyaquest.core.config import ConfiguracaoDeLog
 from kairyaquest.core.database import (
     SQLSTATE_DA_TRANSACAO_OCIOSA,
@@ -34,13 +36,17 @@ from kairyaquest.core.database import (
 )
 from kairyaquest.core.errors import (
     AcaoNaoEncontradaError,
+    AvaliacaoDaTutoriaFalhouError,
     AvaliacaoEmAndamentoError,
+    AvaliacaoJaConcluidaError,
     CampoDesconhecidoError,
     ChaveDeIdempotenciaInvalidaError,
     ChaveDeIdempotenciaReutilizadaError,
     CicloDePrerequisitosError,
     CosmeticoBloqueadoError,
     CursorInvalidoError,
+    DivisaoInvalidaError,
+    EnvioInvalidoError,
     EstimativaForaDoLimite,
     LimiteDeMateriasError,
     LimiteDiarioDaTutoriaError,
@@ -72,6 +78,7 @@ from kairyaquest.modules.ai_usage import errors as ai_errors
 from kairyaquest.modules.evaluation.errors import AvaliacaoFalhouError
 from kairyaquest.modules.evaluation.router import router as evaluation_router
 from kairyaquest.modules.evaluation.rubric import rubricas
+from kairyaquest.modules.evaluation.service import ResultadoDaAvaliacao, avaliar_missao
 from kairyaquest.modules.flashcards.router import (
     register_flashcards_exception_handlers,
 )
@@ -83,8 +90,10 @@ from kairyaquest.modules.missions.router import router as missions_router
 from kairyaquest.modules.progression.router import router as progression_router
 from kairyaquest.modules.subjects.router import router as subjects_router
 from kairyaquest.modules.tutoring import domain as tutoring_domain
+from kairyaquest.modules.tutoring.dependencies import configurar_avaliador_de_entrega
 from kairyaquest.modules.tutoring.persona import personas
 from kairyaquest.modules.tutoring.router import router as tutoring_router
+from kairyaquest.modules.tutoring.service import Tutoria
 from kairyaquest.modules.users import auth_errors
 from kairyaquest.modules.users.auth_router import router as auth_router
 from kairyaquest.modules.users.email_worker import start_email_worker
@@ -230,6 +239,26 @@ app.include_router(auth_router)
 # para preservar o mapeamento canonico de `CodigoDeErro` dos erros de IA e provedor.
 register_flashcards_exception_handlers(app)
 
+
+def _avaliar_entrega_via_tutoria(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    *,
+    user_id: int,
+    mission_id: int,
+    clock: Clock,
+) -> ResultadoDaAvaliacao:
+    """Ponte de composicao para `tutoring` acionar `evaluation` sem ciclo."""
+    try:
+        return avaliar_missao(
+            fabrica, tutoria, user_id=user_id, mission_id=mission_id, clock=clock
+        )
+    except AvaliacaoFalhouError as erro:
+        raise AvaliacaoDaTutoriaFalhouError(erro.falha.value) from erro
+
+
+configurar_avaliador_de_entrega(_avaliar_entrega_via_tutoria)
+
 # O corpo dos DOIS caminhos de 404, escrito uma vez. Ele e o mesmo de
 # proposito: ver `_nao_pertence`.
 NAO_ENCONTRADA = "missao nao encontrada"
@@ -303,6 +332,9 @@ class CodigoDeErro(StrEnum):
     COSMETICO_BLOQUEADO = "cosmetico_bloqueado"
     CURSOR_INVALIDO = "cursor_invalido"
     LIMITE_DE_MATERIAS = "limite_de_materias"
+    DIVISAO_INVALIDA = tutoring_domain.DIVISAO_INVALIDA
+    ENVIO_INVALIDO = tutoring_domain.ENVIO_INVALIDO
+    AVALIACAO_JA_CONCLUIDA = tutoring_domain.AVALIACAO_JA_CONCLUIDA
 
 
 @app.exception_handler(RequestValidationError)
@@ -705,6 +737,34 @@ def _avaliacao_falhou(request: Request, exc: AvaliacaoFalhouError) -> JSONRespon
     """A falha ja gravada na avaliacao, com o `code` igual ao `error_code` da
     linha: a tela traduz os dois pelo mesmo mapa."""
     return _erro(_STATUS_DA_FALHA[exc.falha], str(exc), CodigoDeErro(exc.falha.value))
+
+
+@app.exception_handler(AvaliacaoDaTutoriaFalhouError)
+def _avaliacao_da_tutoria_falhou(
+    request: Request, exc: AvaliacaoDaTutoriaFalhouError
+) -> JSONResponse:
+    """A falha gravada na acao de `request_reward_evaluation` pelo mesmo mapa."""
+    falha = FalhaDaAvaliacao(exc.codigo)
+    return _erro(_STATUS_DA_FALHA[falha], str(exc), CodigoDeErro(falha.value))
+
+
+@app.exception_handler(DivisaoInvalidaError)
+def _divisao_invalida(request: Request, exc: DivisaoInvalidaError) -> JSONResponse:
+    return _erro(status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.DIVISAO_INVALIDA)
+
+
+@app.exception_handler(EnvioInvalidoError)
+def _envio_invalido(request: Request, exc: EnvioInvalidoError) -> JSONResponse:
+    return _erro(status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.ENVIO_INVALIDO)
+
+
+@app.exception_handler(AvaliacaoJaConcluidaError)
+def _avaliacao_ja_concluida(
+    request: Request, exc: AvaliacaoJaConcluidaError
+) -> JSONResponse:
+    return _erro(
+        status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.AVALIACAO_JA_CONCLUIDA
+    )
 
 
 # Quais falhas sao transitorias: `SQLSTATES_TRANSITORIOS`, em `core/database.py`.

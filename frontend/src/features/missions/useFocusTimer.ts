@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../shared/api/client'
+import { useWakeLock } from '../../shared/hooks/useWakeLock'
 import type { FailureText } from '../../shared/i18n/failureText'
 import type { FocusSummary, Mission } from '../../shared/types/mission'
 import { pauseMissionFocus, resumeMissionFocus } from './api'
@@ -122,6 +123,7 @@ export function useFocusTimer({
   }, [])
 
   const isRunning = focus?.state === 'running'
+  useWakeLock(isRunning)
   useEffect(() => {
     if (!isRunning) return
     const timer = setInterval(() => {

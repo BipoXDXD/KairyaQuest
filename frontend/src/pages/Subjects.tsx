@@ -1,7 +1,9 @@
 import { useState, type ReactElement } from 'react'
 import { SubjectForm, SubjectTree, useSubjects, type SubjectRead } from '../features/subjects'
 import { LoadFailureMessage } from '../shared/i18n/LoadFailureMessage'
+import { useLocale } from '../shared/i18n/useLocale'
 import { useT } from '../shared/i18n/useT'
+import { formatSnapshotTime } from '../shared/storage/snapshotCache'
 import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort } from '../shared/types/activity'
 import { Button, EmptyState, Panel, Skeleton, StatusLine } from '../shared/ui'
@@ -22,6 +24,7 @@ export function Subjects({
   readOnly = false,
 }: SubjectsPageProps = {}): ReactElement {
   const t = useT()
+  const { locale } = useLocale()
   const subjects = useSubjects({ scope, activity, readOnly })
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<SubjectRead | null>(null)
@@ -146,6 +149,14 @@ export function Subjects({
           </div>
         </Panel>
       </header>
+
+      {subjects.snapshotSyncedAt !== null && (
+        <StatusLine tone="neutral" data-testid="offline-snapshot-badge">
+          {t('shell.offlineSnapshot.badge', {
+            time: formatSnapshotTime(subjects.snapshotSyncedAt, locale),
+          })}
+        </StatusLine>
+      )}
 
       {subjects.isOffline && (
         <StatusLine tone="neutral" data-testid="subjects-offline-banner">

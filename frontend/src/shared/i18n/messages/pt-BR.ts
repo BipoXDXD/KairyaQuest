@@ -15,6 +15,8 @@ import { phase4CosmeticsPtBR } from './phase4Cosmetics.pt-BR'
 import { phase4JournalPtBR } from './phase4Journal.pt-BR'
 import { phase4ShellPtBR } from './phase4Shell.pt-BR'
 import { phase4SubjectsPtBR } from './phase4Subjects.pt-BR'
+import { phase5PwaMobilePtBR } from './phase5PwaMobile.pt-BR'
+import { phase5TutorToolsPtBR } from './phase5TutorTools.pt-BR'
 
 export const ptBR = {
   'shell.locale.label': 'Idioma',
@@ -1313,4 +1315,6 @@ export const ptBR = {
   ...phase4JournalPtBR,
   ...phase4CheckinPtBR,
   ...phase4CosmeticsPtBR,
+  ...phase5PwaMobilePtBR,
+  ...phase5TutorToolsPtBR,
 } as const

@@ -233,7 +233,7 @@ def test_a_acao_de_reagendar_e_aceita_e_outra_nao(session: Session) -> None:
     )
     session.execute(inserir, {"r": resposta, "k": "reschedule_mission"})
     with pytest.raises(IntegrityError) as erro, session.begin_nested():
-        session.execute(inserir, {"r": resposta, "k": "split_mission"})
+        session.execute(inserir, {"r": resposta, "k": "acao_invalida"})
     assert "ck_tutor_actions_kind" in str(erro.value.orig)
 
 

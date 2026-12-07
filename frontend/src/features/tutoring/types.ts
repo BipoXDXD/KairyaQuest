@@ -11,7 +11,8 @@
  * aqui so pelo que o cartao mostra.
  */
 
-import type { RescheduleReason } from '../../shared/types/mission'
+import type { EvaluationSummary, Mission, RescheduleReason } from '../../shared/types/mission'
+import type { Reward } from '../../shared/types/reward'
 import type { ActionKeys } from './useActionKeys'
 
 export type MessageRole = 'user' | 'tutor'
@@ -74,6 +75,42 @@ export interface PlanProposalPayload {
   special_preserved: boolean
 }
 
+export interface SplitMissionPartProposal {
+  instructions: string
+  completion_criterion?: string
+  estimated_minutes: number
+  difficulty: number
+  deadline: string
+}
+
+/**
+ * A proposta de `split_mission`: divide uma missao avulsa em 2 a 5 partes.
+ * `mission_instructions` e o retrato opcional gravado pelo backend.
+ */
+export interface SplitMissionProposal {
+  mission_id: number
+  mission_instructions?: string
+  parts: SplitMissionPartProposal[]
+}
+
+/**
+ * A proposta de `submit_activity`: registra a evidencia sugerida na missao alvo.
+ */
+export interface SubmitActivityProposal {
+  mission_id: number
+  mission_instructions?: string
+  evidence_text: string
+}
+
+/**
+ * A proposta de `request_reward_evaluation`: solicita avaliacao da Kairya sobre
+ * a evidencia ja registrada na missao alvo.
+ */
+export interface RequestEvaluationProposal {
+  mission_id: number
+  mission_instructions?: string
+}
+
 /** O que toda acao tem, qualquer que seja o `kind`. */
 interface ActionBase {
   id: number
@@ -100,12 +137,35 @@ export interface ProposePlanAction extends ActionBase {
   payload: PlanProposalPayload
 }
 
+export interface SplitMissionAction extends ActionBase {
+  kind: 'split_mission'
+  payload: SplitMissionProposal
+}
+
+export interface SubmitActivityAction extends ActionBase {
+  kind: 'submit_activity'
+  payload: SubmitActivityProposal
+}
+
+export interface RequestEvaluationAction extends ActionBase {
+  kind: 'request_reward_evaluation'
+  payload: RequestEvaluationProposal
+}
+
 /**
  * Uma acao proposta pela Kairya, discriminada pelo `kind`: o `payload` so tem
  * tipo depois de se saber o `kind`. Um `kind` novo reprova o `tsc` em quem
  * escolhe o cartao (`ProposalCard`).
  */
-export type ActionRead = CreateMissionAction | RescheduleMissionAction | ProposePlanAction
+export type ActionRead =
+  | CreateMissionAction
+  | RescheduleMissionAction
+  | ProposePlanAction
+  | SplitMissionAction
+  | SubmitActivityAction
+  | RequestEvaluationAction
+
+export type ActionKind = ActionRead['kind']
 
 /**
  * O que todo cartao de proposta recebe do painel, qualquer que seja o `kind`.
@@ -150,8 +210,11 @@ export interface CreatedMission {
 
 export interface ConfirmRead {
   action: ActionRead
-  mission?: CreatedMission | null
+  mission?: Mission | CreatedMission | null
+  created_missions?: Mission[]
   plan?: { week_start: string } | null
+  evaluation?: EvaluationSummary | null
+  reward?: Reward | null
 }
 
 export interface RejectRead {
@@ -202,3 +265,16 @@ export type ActionErrorCode =
   | 'semana_encerrada'
   | 'semana_distante'
   | 'plano_nao_replanejavel'
+  | 'missao_nao_encontrada'
+  | 'missao_expirada'
+  | 'divisao_invalida'
+  | 'envio_invalido'
+  | 'avaliacao_ja_concluida'
+  | 'sem_evidencia'
+  | 'avaliacao_em_andamento'
+  | 'provedor_nao_configurado'
+  | 'provedor_indisponivel'
+  | 'tempo_esgotado'
+  | 'avaliacao_invalida'
+  | 'ai_unavailable'
+  | 'ai_limit_exceeded'

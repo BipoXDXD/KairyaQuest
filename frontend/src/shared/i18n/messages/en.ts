@@ -6,6 +6,8 @@ import { phase4CosmeticsEn } from './phase4Cosmetics.en'
 import { phase4JournalEn } from './phase4Journal.en'
 import { phase4ShellEn } from './phase4Shell.en'
 import { phase4SubjectsEn } from './phase4Subjects.en'
+import { phase5PwaMobileEn } from './phase5PwaMobile.en'
+import { phase5TutorToolsEn } from './phase5TutorTools.en'
 
 /**
  * As mesmas chaves de `ptBR`; o `satisfies` reprova chave faltando ou sobrando.
@@ -1331,4 +1333,6 @@ export const en = {
   ...phase4JournalEn,
   ...phase4CheckinEn,
   ...phase4CosmeticsEn,
+  ...phase5PwaMobileEn,
+  ...phase5TutorToolsEn,
 } as const satisfies Messages

@@ -942,7 +942,7 @@ def test_iniciador_configurado_liga_worker_com_engine_preguicosa(
     with email_factory() as session:
         engine = session.get_bind()
     monkeypatch.setattr(worker_module, "get_engine", lambda: engine)
-    monkeypatch.setattr(worker_module, "ResendEmailSender", lambda config: sender)
+    monkeypatch.setattr(worker_module, "create_email_sender", lambda config: sender)
     for name, value in {
         "EMAIL_ENABLED": "true",
         "EMAIL_API_KEY": "re_only_dedicated_test",

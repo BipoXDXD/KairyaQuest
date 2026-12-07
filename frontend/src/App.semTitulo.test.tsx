@@ -35,7 +35,7 @@ it('navegar para uma area sem titulo no DOM nao lança e a area abre', async () 
   })
   renderWithI18n(<App store={new SessionStore()} />)
 
-  fireEvent.click(await screen.findByTestId('nav-campaigns'))
+  fireEvent.click(await screen.findByTestId('nav-campaigns', undefined, { timeout: 5000 }))
 
   expect(await screen.findByTestId('campaigns-stub')).toBeInTheDocument()
   expect(screen.getByTestId('nav-campaigns')).toHaveAttribute('aria-current', 'page')

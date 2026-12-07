@@ -1,7 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setSessionContext } from '../../shared/api/sessionContext'
+import { openLocalDatabase } from '../../shared/storage/localDatabase'
+import type { SessionScope } from '../../shared/types/account'
 import { pendingUntilAborted, requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { renderWithI18n } from '../../test/i18n'
 import type { JournalPage } from './journalApi'
@@ -393,5 +397,39 @@ describe('StudyJournalPanel', () => {
       ref.current?.refresh()
     })
     expect(await screen.findByTestId('journal-stale')).toBeVisible()
+  })
+
+  it('exibe offline-snapshot-badge quando carregado de snapshot offline e oculta paginacao', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const scope: SessionScope = {
+      accountId: 'acc-jpanel-1',
+      sessionId: 'sess-jpanel-1',
+      epoch: 1,
+      offlineUntil: '2035-01-01T00:00:00Z',
+    }
+    const db = await openLocalDatabase()
+    await db.activateSession(scope)
+    setSessionContext({ scope, csrfToken: 'csrf-jp' })
+
+    let fail = false
+    routeFetch({
+      'GET /api/progress/journal?kind=all&days=30&limit=20': () =>
+        fail ? Promise.reject(new TypeError('offline')) : Response.json(pageAll30),
+    })
+
+    const online = renderWithI18n(<StudyJournalPanel scope={scope} />)
+    await screen.findByTestId('journal-load-more')
+    online.unmount()
+
+    fail = true
+    const offline = renderWithI18n(<StudyJournalPanel scope={scope} />)
+    const badge = await screen.findByTestId('offline-snapshot-badge')
+    expect(badge).toHaveAttribute('role', 'status')
+    expect(badge.textContent).toMatch(/Modo offline · salvo às \d{2}:\d{2}/)
+    expect(screen.queryByTestId('journal-load-more')).toBeNull()
+    expect((await axe.run(offline.container)).violations).toEqual([])
+    setSessionContext({ scope: null, csrfToken: null })
+    db.close()
   })
 })
