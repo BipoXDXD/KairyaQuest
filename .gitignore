@@ -63,3 +63,7 @@ npm-debug.log*
 # Brutos de áudio (128-192 kbps) da geração: só servem para regravar e ficam
 # com o dono. O repositório guarda só o mp3 final em frontend/public/audio/.
 assets-src/audio/raw/
+
+# Instruções locais de agentes (não versionadas no repositório).
+AGENTS.md
+GEMINI.md
