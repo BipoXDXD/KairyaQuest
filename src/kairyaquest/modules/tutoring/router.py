@@ -3,7 +3,7 @@
 from collections.abc import Generator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
@@ -28,6 +28,14 @@ from kairyaquest.modules.missions.service import (
     ESTIMATIVA_MAXIMA_DA_AVULSA,
     ESTIMATIVA_MINIMA_DA_AVULSA,
     HORIZONTE_DO_PRAZO_DA_AVULSA,
+)
+from kairyaquest.modules.tutoring.checkin_schemas import (
+    CheckInDismissRequest,
+    CheckInRead,
+)
+from kairyaquest.modules.tutoring.checkin_service import (
+    dispensar_checkin_de_hoje,
+    ler_checkin,
 )
 from kairyaquest.modules.tutoring.dependencies import get_tutoria
 from kairyaquest.modules.tutoring.domain import ESTIMATIVA_FORA_DO_LIMITE
@@ -83,6 +91,31 @@ IdDaAcao = Annotated[int, Path(ge=1, le=MAIOR_INTEIRO_DA_COLUNA)]
 @router.get("/status")
 def status(tutoria: TutoriaConfigurada) -> StatusRead:
     return StatusRead(available=tutoria is not None)
+
+
+@router.get("/check-in")
+def ler_check_in(
+    account: Authenticated,
+    session: SessaoDaRequisicao,
+    clock: Relogio,
+    response: Response,
+) -> CheckInRead:
+    response.headers["Cache-Control"] = "private, no-store"
+    return CheckInRead.model_validate(
+        ler_checkin(session, account.user_id, clock=clock)
+    )
+
+
+@router.post("/check-in/dismiss", dependencies=[Depends(require_auth_csrf)])
+def dispensar_check_in(
+    account: Authenticated,
+    _dados: CheckInDismissRequest,
+    session: SessaoDaRequisicao,
+    clock: Relogio,
+) -> CheckInRead:
+    leitura = dispensar_checkin_de_hoje(session, account.user_id, clock=clock)
+    session.commit()
+    return CheckInRead.model_validate(leitura)
 
 
 @router.get("/messages")

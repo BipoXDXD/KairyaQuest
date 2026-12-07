@@ -10,6 +10,7 @@ import {
   VerifyEmail,
   type SessionStore,
 } from '../features/auth'
+import { DojoCosmeticsPanel } from '../features/progression'
 import { useT } from '../shared/i18n/useT'
 import type { MeRead, SessionScope } from '../shared/types/account'
 import type { ActivityPort } from '../shared/types/activity'
@@ -173,6 +174,7 @@ export function SessionsPage({
         onPasswordChanged={() => sessionListRef.current?.reload()}
       />
       <CoachingPreferencesSection scope={scope} activity={activity} readOnly={readOnly} />
+      <DojoCosmeticsPanel scope={scope} activity={activity} readOnly={readOnly} />
       <SessionList
         ref={sessionListRef}
         scope={scope}

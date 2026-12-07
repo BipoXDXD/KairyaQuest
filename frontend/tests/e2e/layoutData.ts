@@ -50,6 +50,25 @@ export async function layoutData(
       due_forecast_7d: [],
       deck_retention: [],
     },
+    '/api/progress/cosmetics': {
+      equipped_title_code: null,
+      equipped_emblem_code: null,
+      titles: [],
+      emblems: [],
+      updated_at: null,
+    },
+    '/api/tutoring/check-in': {
+      status: 'clear',
+      intensity: 'balanced',
+      civil_date: diaRelativo(0),
+      reason_codes: [],
+      pending_daily: false,
+      overdue_missions_count: 0,
+      upcoming_missions_count: 0,
+      due_flashcards_count: 0,
+      next_mission_id: null,
+      suggested_action: null,
+    },
   }
   await page.route('**/api/**', (route) => {
     const pathname = new URL(route.request().url()).pathname

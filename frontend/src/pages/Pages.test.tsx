@@ -77,6 +77,14 @@ describe('Pages: Drafts e AccountPages', () => {
           is_quiet_now: false,
           updated_at: null,
         }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
       'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
       'POST /api/auth/password/change': () =>
         Response.json({ status: 'ok', revoked_sessions: 1, csrf_token: 'csrf-pages-2' }),

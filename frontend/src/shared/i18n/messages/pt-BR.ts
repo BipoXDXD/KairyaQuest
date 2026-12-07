@@ -10,6 +10,11 @@
  */
 import { phase3AnalyticsFlashcardsPtBR } from './phase3AnalyticsFlashcards.pt-BR'
 import { phase3PrefsShellPtBR } from './phase3PrefsShell.pt-BR'
+import { phase4CheckinPtBR } from './phase4Checkin.pt-BR'
+import { phase4CosmeticsPtBR } from './phase4Cosmetics.pt-BR'
+import { phase4JournalPtBR } from './phase4Journal.pt-BR'
+import { phase4ShellPtBR } from './phase4Shell.pt-BR'
+import { phase4SubjectsPtBR } from './phase4Subjects.pt-BR'
 
 export const ptBR = {
   'shell.locale.label': 'Idioma',
@@ -1303,4 +1308,9 @@ export const ptBR = {
     'A nova senha não foi aceita. Escolha outra com 15 a 128 caracteres, diferente da atual.',
   ...phase3AnalyticsFlashcardsPtBR,
   ...phase3PrefsShellPtBR,
+  ...phase4ShellPtBR,
+  ...phase4SubjectsPtBR,
+  ...phase4JournalPtBR,
+  ...phase4CheckinPtBR,
+  ...phase4CosmeticsPtBR,
 } as const

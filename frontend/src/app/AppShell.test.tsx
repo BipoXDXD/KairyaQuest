@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionStore } from '../features/auth'
@@ -8,7 +8,12 @@ import { DRAFT_TTL_MS } from '../shared/storage/codecs'
 import { saveDraft } from '../shared/storage/draftRepository'
 import { openLocalDatabase } from '../shared/storage/localDatabase'
 import { registerLocalWriteFlusher } from '../shared/storage/localSessionBridge'
-import { DRAFTS_HEADING_ID, FLASHCARDS_HEADING_ID } from '../pages/headings'
+import {
+  DRAFTS_HEADING_ID,
+  FLASHCARDS_HEADING_ID,
+  JOURNAL_HEADING_ID,
+  SUBJECTS_HEADING_ID,
+} from '../pages/headings'
 import type { MeRead, SessionScope } from '../shared/types/account'
 import { routeFetch } from '../test/fetchRoutes'
 import { renderWithI18n } from '../test/i18n'
@@ -63,6 +68,36 @@ function stubPrivateApis() {
         flashcards_due: 0,
         flashcards_reviewed_7d: 0,
         flashcards_retention_rate: null,
+      }),
+    'GET /api/subjects': () => Response.json([]),
+    'GET /api/progress/journal?kind=all&days=30&limit=20': () =>
+      Response.json({
+        timezone: 'America/Sao_Paulo',
+        days: 30,
+        kind: 'all',
+        items: [],
+        next_cursor: null,
+      }),
+    'GET /api/progress/cosmetics': () =>
+      Response.json({
+        equipped_title_code: null,
+        equipped_emblem_code: null,
+        titles: [],
+        emblems: [],
+        updated_at: null,
+      }),
+    'GET /api/tutoring/check-in': () =>
+      Response.json({
+        status: 'clear',
+        intensity: 'balanced',
+        civil_date: '2026-09-23',
+        reason_codes: [],
+        pending_daily: false,
+        overdue_missions_count: 0,
+        upcoming_missions_count: 0,
+        due_flashcards_count: 0,
+        next_mission_id: null,
+        suggested_action: null,
       }),
     'GET /api/tutoring/status': () => Response.json({ available: true }),
     'GET /api/tutoring/messages': () => Response.json([]),
@@ -132,6 +167,14 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByTestId('nav-drafts'))
     expect(await screen.findByTestId('drafts-page')).toBeVisible()
     await waitFor(() => expect(document.getElementById(DRAFTS_HEADING_ID)).toHaveFocus())
+
+    fireEvent.click(screen.getByTestId('nav-subjects'))
+    expect(await screen.findByTestId('subjects-page')).toBeVisible()
+    await waitFor(() => expect(document.getElementById(SUBJECTS_HEADING_ID)).toHaveFocus())
+
+    fireEvent.click(screen.getByTestId('nav-journal'))
+    expect(await screen.findByTestId('journal-page')).toBeVisible()
+    await waitFor(() => expect(document.getElementById(JOURNAL_HEADING_ID)).toHaveFocus())
 
     fireEvent.click(screen.getByTestId('nav-sessions'))
     expect(await screen.findByTestId('sessions-page')).toBeVisible()
@@ -251,6 +294,27 @@ describe('AppShell', () => {
           level_floor_xp: 0,
           next_level_xp: 100,
           achievements: [],
+        }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'clear',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: [],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: null,
         }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () => Response.json([]),
@@ -406,6 +470,27 @@ describe('AppShell', () => {
           next_level_xp: 100,
           achievements: [],
         }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'clear',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: [],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: null,
+        }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () => Response.json([]),
     })
@@ -523,5 +608,74 @@ describe('AppShell', () => {
     await act(async () => {
       await Promise.resolve()
     })
+  })
+
+  it('navega para flashcards e abre painel da Kairya a partir do banner de check-in no QG', async () => {
+    routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () =>
+        Response.json({
+          xp_total: 10,
+          level: 1,
+          level_floor_xp: 0,
+          next_level_xp: 100,
+          achievements: [],
+        }),
+      'GET /api/progress/summary': () =>
+        Response.json({
+          focus_seconds_7d: 0,
+          focus_seconds_30d: 0,
+          missions_completed_7d: 0,
+          missions_completed_30d: 0,
+          streak: 0,
+          flashcards_due: 2,
+          flashcards_reviewed_7d: 0,
+          flashcards_retention_rate: null,
+        }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'active',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: ['due_flashcards'],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 2,
+          next_mission_id: null,
+          suggested_action: 'review_flashcards',
+        }),
+      'GET /api/tutoring/status': () => Response.json({ available: true }),
+      'GET /api/tutoring/messages': () => Response.json([]),
+      'GET /api/flashcards/decks': () => Response.json({ items: [], next_cursor: null }),
+    })
+    const store = new SessionStore()
+    renderWithI18n(
+      <AppShell scope={scopeA} account={accountA} store={store} workerRegistration={null} />,
+    )
+
+    const banner = await screen.findByTestId('kairya-checkin-banner')
+    fireEvent.click(within(banner).getByTestId('kairya-checkin-talk'))
+    expect(screen.getByTestId('tutor-panel')).toBeVisible()
+
+    fireEvent.click(within(banner).getByTestId('kairya-checkin-open-flashcards'))
+    expect(await screen.findByTestId('flashcards')).toBeVisible()
   })
 })

@@ -393,12 +393,12 @@ test.describe('celular', () => {
     const kairya = page.getByTestId('tutor-sheet-open')
     await expect(kairya).toBeVisible()
     const caixaKairya = await kairya.boundingBox()
-    // Os links das areas (5) mais os botoes do seletor de idioma (PT/EN) e os
+    // Os links das areas (7) mais os botoes do seletor de idioma (PT/EN) e os
     // dois de som ficam dentro da mesma nav: nenhum cobre a Kairya.
     const botoesNav = await nav.getByRole('button').all()
     const linksNav = await nav.getByRole('link').all()
     expect(botoesNav.length).toBe(4)
-    expect(linksNav.length).toBe(5)
+    expect(linksNav.length).toBe(7)
     for (const controle of [...botoesNav, ...linksNav]) {
       const caixaBotao = await controle.boundingBox()
       expect(caixasSeSobrepoem(caixaKairya, caixaBotao)).toBe(false)

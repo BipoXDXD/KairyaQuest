@@ -1,16 +1,18 @@
 """Mapeamento SQLAlchemy da conversa e das acoes propostas."""
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
     Integer,
+    PrimaryKeyConstraint,
     Text,
     UniqueConstraint,
     text,
@@ -175,4 +177,22 @@ class TutorAction(Base):
         ),
         Index("ix_tutor_actions_message_id", "message_id"),
         Index("ix_tutor_actions_plan_id", "plan_id"),
+    )
+
+
+class UserCheckinDismissal(Base):
+    """Dispensa diaria do check-in proativo da Kairya em `America/Sao_Paulo`."""
+
+    __tablename__ = "user_checkin_dismissals"
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE")
+    )
+    civil_date: Mapped[date] = mapped_column(Date)
+    dismissed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        PrimaryKeyConstraint(
+            "user_id", "civil_date", name="pk_user_checkin_dismissals"
+        ),
     )

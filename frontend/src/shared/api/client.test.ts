@@ -607,6 +607,27 @@ describe('client', () => {
     })
   })
 
+  describe('putJson', () => {
+    it('envia PUT com o corpo em JSON e devolve a resposta desserializada', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 1, prerequisites: [2] }))
+      vi.stubGlobal('fetch', fetchMock)
+      const { putJson } = await loadClient()
+
+      const resposta = await putJson<{ id: number; prerequisites: number[] }>(
+        '/subjects/1/prerequisites',
+        { prerequisite_ids: [2] },
+      )
+
+      expect(resposta).toEqual({ id: 1, prerequisites: [2] })
+      const pedidos = requestsTo(fetchMock, 'PUT /api/subjects/1/prerequisites')
+      expect(pedidos).toHaveLength(1)
+      expect(pedidos[0]?.body).toBe('{"prerequisite_ids":[2]}')
+      const headers = new Headers(pedidos[0]?.headers)
+      expect(headers.get('Content-Type')).toBe('application/json')
+      expect(headers.get('Accept')).toBe('application/json')
+    })
+  })
+
   describe('postJson com timeout', () => {
     /**
      * Um `fetch` que nunca responde e obedece ao `signal`, como o de verdade:

@@ -7,35 +7,41 @@ import type { Area } from './areas'
 import { SideNav } from './SideNav'
 
 describe('SideNav', () => {
-  it('e um landmark de navegacao chamado Areas, com 5 links reais na ordem correta', () => {
+  it('e um landmark de navegacao chamado Areas, com 7 links reais na ordem correta', () => {
     renderWithI18n(<SideNav active="headquarters" onNavigate={vi.fn()} />)
 
     const nav = screen.getByRole('navigation', { name: 'Áreas' })
-    const links = within(within(nav).getByRole('list')).getAllByRole('link')
-    expect(links).toHaveLength(5)
+    const links = within(nav).getAllByRole('link')
+    expect(links).toHaveLength(7)
     expect(links.map((el) => el.getAttribute('href'))).toEqual([
       APP_PATHS.headquarters,
       APP_PATHS.campaigns,
+      APP_PATHS.subjects,
       APP_PATHS.flashcards,
+      APP_PATHS.journal,
       APP_PATHS.drafts,
       APP_PATHS.sessions,
     ])
     expect(links[0]).toHaveAccessibleName('Quartel-General')
     expect(links[1]).toHaveAccessibleName('Campanhas')
-    expect(links[2]).toHaveAccessibleName('Flashcards')
-    expect(links[3]).toHaveAccessibleName('Rascunhos')
-    expect(links[4]).toHaveAccessibleName('Conta e sessões')
+    expect(links[2]).toHaveAccessibleName('Matérias')
+    expect(links[3]).toHaveAccessibleName('Flashcards')
+    expect(links[4]).toHaveAccessibleName('Diário')
+    expect(links[5]).toHaveAccessibleName('Rascunhos')
+    expect(links[6]).toHaveAccessibleName('Conta e sessões')
   })
 
   it('em ingles, o landmark, a marca e as areas vem do catalogo', () => {
     renderWithI18n(<SideNav active="headquarters" onNavigate={vi.fn()} />, { locale: 'en' })
 
     const nav = screen.getByRole('navigation', { name: 'Areas' })
-    const links = within(within(nav).getByRole('list')).getAllByRole('link')
+    const links = within(nav).getAllByRole('link')
     expect(links.map((el) => el.textContent)).toEqual([
       'Headquarters',
       'Campaigns',
+      'Subjects',
       'Flashcards',
+      'Journal',
       'Drafts',
       'Account and sessions',
     ])
@@ -46,7 +52,9 @@ describe('SideNav', () => {
   it.each<[Area, string, string]>([
     ['headquarters', 'Quartel-General', 'Campanhas'],
     ['campaigns', 'Campanhas', 'Quartel-General'],
+    ['subjects', 'Matérias', 'Campanhas'],
     ['flashcards', 'Flashcards', 'Quartel-General'],
+    ['journal', 'Diário', 'Flashcards'],
     ['drafts', 'Rascunhos', 'Flashcards'],
     ['sessions', 'Conta e sessões', 'Rascunhos'],
   ])('com %s ativa, so ela tem aria-current=page', (active, current, other) => {
@@ -60,7 +68,7 @@ describe('SideNav', () => {
     renderWithI18n(<SideNav active={null} onNavigate={vi.fn()} />)
 
     expect(screen.queryByTestId('nav-current-marker')).toBeNull()
-    for (const link of within(screen.getByRole('list')).getAllByRole('link')) {
+    for (const link of within(screen.getByRole('navigation')).getAllByRole('link')) {
       expect(link).not.toHaveAttribute('aria-current')
     }
   })
@@ -85,11 +93,18 @@ describe('SideNav', () => {
     renderWithI18n(<SideNav active="headquarters" onNavigate={onNavigate} />)
 
     fireEvent.click(screen.getByRole('link', { name: 'Campanhas' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Matérias' }))
     fireEvent.click(screen.getByRole('link', { name: 'Flashcards' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Diário' }))
     fireEvent.click(screen.getByRole('link', { name: 'Rascunhos' }), { ctrlKey: true })
     fireEvent.click(screen.getByRole('link', { name: 'Conta e sessões' }), { metaKey: true })
 
-    expect(onNavigate.mock.calls).toEqual([['campaigns'], ['flashcards']])
+    expect(onNavigate.mock.calls).toEqual([
+      ['campaigns'],
+      ['subjects'],
+      ['flashcards'],
+      ['journal'],
+    ])
   })
 
   it('o seletor de idioma e os controles de som ficam dentro do bloco da marca', () => {
@@ -98,7 +113,9 @@ describe('SideNav', () => {
     const nav = screen.getByRole('navigation', { name: 'Áreas' })
     const switcher = within(nav).getByRole('group', { name: 'Idioma' })
     expect(within(switcher).getAllByRole('button')).toHaveLength(2)
-    expect(within(nav).getByRole('list')).not.toContainElement(switcher)
+    for (const list of within(nav).getAllByRole('list')) {
+      expect(list).not.toContainElement(switcher)
+    }
 
     const controls = screen.getByTestId('sound-controls')
     expect(
@@ -116,7 +133,7 @@ describe('SideNav', () => {
     const badge = screen.getByTestId('nav-flashcards-due')
     expect(badge).toHaveTextContent('4')
     expect(screen.getByTestId('nav-flashcards')).toHaveAccessibleName('Flashcards, 4 para revisar')
-    expect(within(screen.getByRole('navigation')).getByRole('list')).toHaveClass(
+    expect(within(screen.getByRole('navigation')).getAllByRole('list')[0]).toHaveClass(
       'mobile-bottom-nav',
     )
     for (const link of screen.getAllByRole('link')) {

@@ -86,6 +86,27 @@ function stubPage(plan: unknown = null) {
         flashcards_reviewed_7d: 0,
         flashcards_retention_rate: null,
       }),
+    'GET /api/progress/cosmetics': () =>
+      Response.json({
+        equipped_title_code: null,
+        equipped_emblem_code: null,
+        titles: [],
+        emblems: [],
+        updated_at: null,
+      }),
+    'GET /api/tutoring/check-in': () =>
+      Response.json({
+        status: 'clear',
+        intensity: 'balanced',
+        civil_date: '2026-09-23',
+        reason_codes: [],
+        pending_daily: false,
+        overdue_missions_count: 0,
+        upcoming_missions_count: 0,
+        due_flashcards_count: 0,
+        next_mission_id: null,
+        suggested_action: null,
+      }),
   })
 }
 
@@ -432,6 +453,27 @@ function returnRoutes(
         flashcards_reviewed_7d: 0,
         flashcards_retention_rate: null,
       }),
+    'GET /api/progress/cosmetics': () =>
+      Response.json({
+        equipped_title_code: null,
+        equipped_emblem_code: null,
+        titles: [],
+        emblems: [],
+        updated_at: null,
+      }),
+    'GET /api/tutoring/check-in': () =>
+      Response.json({
+        status: 'clear',
+        intensity: 'balanced',
+        civil_date: '2026-09-23',
+        reason_codes: [],
+        pending_daily: false,
+        overdue_missions_count: 0,
+        upcoming_missions_count: 0,
+        due_flashcards_count: 0,
+        next_mission_id: null,
+        suggested_action: null,
+      }),
     'GET /api/missions': () => Response.json([]),
     'GET /api/tutoring/status': () => Response.json({ available: true }),
     'GET /api/tutoring/messages': () => Response.json([]),
@@ -741,6 +783,27 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
           flashcards_reviewed_7d: 0,
           flashcards_retention_rate: null,
         }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'clear',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: [],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: null,
+        }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () => Response.json(tutorHistory([createProposal])),
       'POST /api/tutoring/actions/5/confirm': confirmed,
@@ -786,6 +849,27 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
           flashcards_due: 0,
           flashcards_reviewed_7d: 0,
           flashcards_retention_rate: null,
+        }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'clear',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: [],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: null,
         }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () => Response.json(tutorHistory([createProposal])),
@@ -843,6 +927,27 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
           flashcards_reviewed_7d: 0,
           flashcards_retention_rate: null,
         }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'clear',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: [],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: null,
+        }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () => Response.json(tutorHistory([planProposal])),
       'GET /api/plans/current': () => Response.json(oldPlan),
@@ -893,6 +998,27 @@ describe('App: Kairya elevada na raiz e sincronia entre áreas', () => {
           flashcards_due: 0,
           flashcards_reviewed_7d: 0,
           flashcards_retention_rate: null,
+        }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'clear',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: [],
+          pending_daily: false,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: null,
         }),
       'GET /api/tutoring/status': () => Response.json({ available: true }),
       'GET /api/tutoring/messages': () =>

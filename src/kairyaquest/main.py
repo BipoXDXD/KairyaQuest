@@ -38,8 +38,13 @@ from kairyaquest.core.errors import (
     CampoDesconhecidoError,
     ChaveDeIdempotenciaInvalidaError,
     ChaveDeIdempotenciaReutilizadaError,
+    CicloDePrerequisitosError,
+    CosmeticoBloqueadoError,
+    CursorInvalidoError,
     EstimativaForaDoLimite,
+    LimiteDeMateriasError,
     LimiteDiarioDaTutoriaError,
+    MateriaNaoEncontradaError,
     MensagemEmAndamentoError,
     MissaoExpiradaError,
     MissaoNaoEncontradaError,
@@ -51,12 +56,14 @@ from kairyaquest.core.errors import (
     PrazoExpiradoError,
     PrazoForaDoLimite,
     PrazoInalteradoError,
+    PrerequisitoPendenteError,
     PropostaInvalidaError,
     ProvedorNaoConfiguradoError,
     ReagendamentoInvalidoError,
     SemanaDistanteError,
     SemanaEncerradaError,
     SemEvidenciaError,
+    VinculoDeMateriaDuplicadoError,
 )
 from kairyaquest.core.json_mutacao import exigir_json_na_mutacao
 from kairyaquest.core.log import configurar_logging
@@ -74,6 +81,7 @@ from kairyaquest.modules.missions.cycle_router import router as cycle_router
 from kairyaquest.modules.missions.domain import FalhaDaAvaliacao, TransicaoIlegalError
 from kairyaquest.modules.missions.router import router as missions_router
 from kairyaquest.modules.progression.router import router as progression_router
+from kairyaquest.modules.subjects.router import router as subjects_router
 from kairyaquest.modules.tutoring import domain as tutoring_domain
 from kairyaquest.modules.tutoring.persona import personas
 from kairyaquest.modules.tutoring.router import router as tutoring_router
@@ -212,6 +220,7 @@ app = _ApiSemCachePrivado(
 app.include_router(missions_router)
 app.include_router(cycle_router)
 app.include_router(progression_router)
+app.include_router(subjects_router)
 app.include_router(tutoring_router)
 app.include_router(evaluation_router)
 app.include_router(flashcards_router)
@@ -287,6 +296,13 @@ class CodigoDeErro(StrEnum):
     AI_OPERATION_REUSED = "ai_operation_reused"
     AI_RESERVATION_STATE_CONFLICT = "ai_reservation_state_conflict"
     AI_RESERVATION_NOT_FOUND = "ai_reservation_not_found"
+    MATERIA_NAO_ENCONTRADA = "materia_nao_encontrada"
+    CICLO_DE_PREREQUISITOS = "ciclo_de_prerequisitos"
+    PREREQUISITO_PENDENTE = "prerequisito_pendente"
+    VINCULO_DUPLICADO = "vinculo_duplicado"
+    COSMETICO_BLOQUEADO = "cosmetico_bloqueado"
+    CURSOR_INVALIDO = "cursor_invalido"
+    LIMITE_DE_MATERIAS = "limite_de_materias"
 
 
 @app.exception_handler(RequestValidationError)
@@ -615,6 +631,62 @@ def _campo_desconhecido(request: Request, exc: CampoDesconhecidoError) -> JSONRe
         status.HTTP_400_BAD_REQUEST,
         "campo desconhecido no corpo",
         CodigoDeErro.CAMPO_DESCONHECIDO,
+    )
+
+
+@app.exception_handler(MateriaNaoEncontradaError)
+def _materia_nao_encontrada(
+    request: Request, exc: MateriaNaoEncontradaError
+) -> JSONResponse:
+    """404 identico para materia ausente, arquivada ou alheia."""
+    return _erro(
+        status.HTTP_404_NOT_FOUND,
+        "materia nao encontrada",
+        CodigoDeErro.MATERIA_NAO_ENCONTRADA,
+    )
+
+
+@app.exception_handler(CicloDePrerequisitosError)
+def _ciclo_de_prerequisitos(
+    request: Request, exc: CicloDePrerequisitosError
+) -> JSONResponse:
+    return _erro(
+        status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.CICLO_DE_PREREQUISITOS
+    )
+
+
+@app.exception_handler(PrerequisitoPendenteError)
+def _prerequisito_pendente(
+    request: Request, exc: PrerequisitoPendenteError
+) -> JSONResponse:
+    return _erro(status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.PREREQUISITO_PENDENTE)
+
+
+@app.exception_handler(VinculoDeMateriaDuplicadoError)
+def _vinculo_duplicado(
+    request: Request, exc: VinculoDeMateriaDuplicadoError
+) -> JSONResponse:
+    return _erro(status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.VINCULO_DUPLICADO)
+
+
+@app.exception_handler(CosmeticoBloqueadoError)
+def _cosmetico_bloqueado(
+    request: Request, exc: CosmeticoBloqueadoError
+) -> JSONResponse:
+    return _erro(status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.COSMETICO_BLOQUEADO)
+
+
+@app.exception_handler(CursorInvalidoError)
+def _cursor_invalido(request: Request, exc: CursorInvalidoError) -> JSONResponse:
+    return _erro(status.HTTP_400_BAD_REQUEST, str(exc), CodigoDeErro.CURSOR_INVALIDO)
+
+
+@app.exception_handler(LimiteDeMateriasError)
+def _limite_de_materias(request: Request, exc: LimiteDeMateriasError) -> JSONResponse:
+    return _erro(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        str(exc),
+        CodigoDeErro.LIMITE_DE_MATERIAS,
     )
 
 
