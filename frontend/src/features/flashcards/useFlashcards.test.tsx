@@ -605,7 +605,9 @@ describe('flashcards/useFlashcards', () => {
       },
     })
 
-    const { result } = renderHook(() => useFlashcards({ scope: scopeA, initialDeckId: 1 }))
+    const { result } = renderHook(() =>
+      useFlashcards({ scope: scopeA, initialDeckId: 1, now: () => '2026-12-05T12:00:00Z' }),
+    )
     await waitFor(() => expect(result.current.ready).toBe(true))
 
     // Validacao antes de gerar
@@ -741,7 +743,9 @@ describe('flashcards/useFlashcards', () => {
           : Response.json(makeSnapshot()),
     })
 
-    const { result } = renderHook(() => useFlashcards({ scope: scopeA, initialDeckId: 1 }))
+    const { result } = renderHook(() =>
+      useFlashcards({ scope: scopeA, initialDeckId: 1, now: () => '2026-12-05T12:00:00Z' }),
+    )
     await waitFor(() => expect(result.current.ready).toBe(true))
     expect(result.current.editorDraft.question).toBe('Hidratada')
     expect(result.current.suggestionDraft.subject).toBe('Hidratado')
@@ -1534,5 +1538,387 @@ describe('flashcards/useFlashcards', () => {
     await act(async () => {
       await pRevErr
     })
+  })
+
+  it('cobre renameDeck, archiveDeck, archiveCard, exportDeck, importDeck e limpeza local em IDB', async () => {
+    await saveDownload(
+      scopeA,
+      makeSnapshot(scopeA.accountId, [
+        makeCard({ id: 10, deck_id: 1, due_at: '2026-12-04T09:00:00Z' }),
+        makeCard({ id: 11, deck_id: 1, due_at: '2026-12-04T09:00:00Z' }),
+      ]),
+    )
+    await saveDownload(scopeA, {
+      ...makeSnapshot(scopeA.accountId, [
+        makeCard({ id: 20, deck_id: 2, due_at: '2026-12-04T09:00:00Z' }),
+        makeCard({ id: 21, deck_id: 2, due_at: '2099-01-01T00:00:00Z' }),
+      ]),
+      deck: { ...makeSnapshot().deck, id: 2, title: 'Segundo' },
+    })
+
+    // Registra revisoes pendentes no deck 1 (cards 10 e 11) e no deck 2 (card 20)
+    await recordReview(scopeA, 10, 'remembered', '2026-12-04T10:30:00Z')
+    await recordReview(scopeA, 11, 'remembered', '2026-12-04T10:32:00Z')
+    await recordReview(scopeA, 20, 'again', '2026-12-04T10:35:00Z')
+
+    let failRename = false
+    let failArchiveDeck = false
+    let failArchiveCard = false
+    let failExport = false
+    let failImport = false
+    routeFetch({
+      'GET /api/flashcards/decks': () =>
+        Response.json({
+          items: [
+            { ...makeSnapshot().deck, id: 1, title: 'Algoritmos', card_count: 2, due_count: 2 },
+            { ...makeSnapshot().deck, id: 2, title: 'Segundo', card_count: 2, due_count: 1 },
+          ],
+          next_cursor: null,
+          total_decks: 2,
+        }),
+      'PATCH /api/flashcards/decks/1': () =>
+        failRename
+          ? Response.json({ code: 'flashcard_conteudo_alterado' }, { status: 409 })
+          : Response.json({
+              ...makeSnapshot().deck,
+              id: 1,
+              title: 'Algoritmos II',
+              content_version: 2,
+              updated_at: '2026-12-05T10:00:00Z',
+            }),
+      'PATCH /api/flashcards/decks/3': () =>
+        Response.json({
+          ...makeSnapshot().deck,
+          id: 3,
+          title: 'Importado Renomeado',
+          content_version: 2,
+          updated_at: '2026-12-05T10:00:00Z',
+        }),
+      'DELETE /api/flashcards/cards/10': () =>
+        failArchiveCard
+          ? Response.json({ detail: 'err' }, { status: 500 })
+          : Response.json({ id: 10, deck_id: 1, archived_at: '2026-12-05T10:05:00Z' }),
+      'DELETE /api/flashcards/cards/21': () =>
+        Response.json({ id: 21, deck_id: 2, archived_at: '2026-12-05T10:06:00Z' }),
+      'DELETE /api/flashcards/cards/99': () =>
+        Response.json({ id: 99, deck_id: 3, archived_at: '2026-12-05T10:06:00Z' }),
+      'DELETE /api/flashcards/decks/1': () =>
+        failArchiveDeck
+          ? Response.json({ detail: 'err' }, { status: 500 })
+          : Response.json({ id: 1, archived_at: '2026-12-05T10:10:00Z' }),
+      'GET /api/flashcards/decks/2/export?format=tsv': () =>
+        failExport
+          ? Response.json({ detail: 'err' }, { status: 500 })
+          : new Response('question\tanswer\tsubject\nQ\tA\tS\n', {
+              status: 200,
+              headers: {
+                'Content-Type': 'text/tab-separated-values; charset=utf-8',
+                'Content-Disposition': 'attachment; filename="deck-2.tsv"',
+              },
+            }),
+      'POST /api/flashcards/decks/import': () =>
+        failImport
+          ? Response.json({ detail: 'bad' }, { status: 422 })
+          : Response.json(
+              {
+                operation_id: '77777777-7777-4777-8777-777777777777',
+                deck: { ...makeSnapshot().deck, id: 3, title: 'Importado' },
+                imported_count: 1,
+                card_ids: [99],
+              },
+              { status: 201 },
+            ),
+    })
+
+    const { result } = renderHook(() =>
+      useFlashcards({ scope: scopeA, initialDeckId: 1, now: () => '2026-12-05T12:00:00Z' }),
+    )
+    await waitFor(() => expect(result.current.ready).toBe(true))
+    await waitFor(() => expect(result.current.decks).toHaveLength(2))
+
+    // Validacao local de titulo vazio em renameDeck
+    await act(async () => {
+      expect(await result.current.renameDeck(1, '   ', 1)).toBe(false)
+    })
+    expect(result.current.manageError).toBeTruthy()
+
+    // Rename sucesso atualiza lista e copia offline em IDB
+    await act(async () => {
+      expect(await result.current.renameDeck(1, 'Algoritmos II', 1)).toBe(true)
+    })
+    expect(result.current.decks.find((d) => d.id === 1)?.title).toBe('Algoritmos II')
+    expect((await readDownloadedDeck(scopeA, 1))?.authoritative.deck.title).toBe('Algoritmos II')
+
+    // Rename erro 409
+    failRename = true
+    await act(async () => {
+      expect(await result.current.renameDeck(1, 'Outro', 1)).toBe(false)
+    })
+    expect(result.current.manageError).toMatchObject({ code: 'flashcard_conteudo_alterado' })
+    failRename = false
+
+    // Import sucesso + replay/dedup + erro
+    await act(async () => {
+      const imp = await result.current.importDeck({
+        operation_id: '77777777-7777-4777-8777-777777777777',
+        format: 'tsv',
+        title: 'Importado',
+        default_subject: null,
+        payload: 'P\tR\tS',
+      })
+      expect(imp?.deck.id).toBe(3)
+    })
+    expect(result.current.decks.find((d) => d.id === 3)?.title).toBe('Importado')
+    expect(result.current.totalDecks).toBe(3)
+
+    // Replay idempotente nao incrementa totalDecks novamente
+    await act(async () => {
+      const replay = await result.current.importDeck({
+        operation_id: '77777777-7777-4777-8777-777777777777',
+        format: 'tsv',
+        title: 'Importado',
+        default_subject: null,
+        payload: 'P\tR\tS',
+      })
+      expect(replay?.deck.id).toBe(3)
+    })
+    expect(result.current.totalDecks).toBe(3)
+
+    // Rename de deck nao baixado (raw === undefined em updateLocalDeckMetadata)
+    await act(async () => {
+      expect(await result.current.renameDeck(3, 'Importado Renomeado', 1)).toBe(true)
+    })
+
+    failImport = true
+    await act(async () => {
+      expect(
+        await result.current.importDeck({
+          operation_id: '88888888-8888-4888-8888-888888888888',
+          format: 'tsv',
+          title: 'Falha',
+          default_subject: null,
+          payload: 'P\tR\tS',
+        }),
+      ).toBeNull()
+    })
+    expect(result.current.importError).toBeTruthy()
+
+    // Export sucesso e erro
+    await act(async () => {
+      const exp = await result.current.exportDeck(2, 'tsv')
+      expect(exp?.filename).toBe('deck-2.tsv')
+    })
+    failExport = true
+    await act(async () => {
+      expect(await result.current.exportDeck(2, 'tsv')).toBeNull()
+    })
+    expect(result.current.exportError).toBeTruthy()
+
+    // ArchiveCard enquanto edita o cartao 10 limpa editorDraft e purga cartao/outbox do IDB
+    act(() => {
+      result.current.startEditCard(makeCard({ id: 10, deck_id: 1 }))
+    })
+    await act(async () => {
+      expect(await result.current.archiveCard(10, 1)).toBe(true)
+    })
+    expect(result.current.editorSuccessMessage).toBe('card_archived')
+    expect(result.current.editorDraft.mode).toBe('create-card')
+    const afterCardArchive = await readDownloadedDeck(scopeA, 1)
+    expect(afterCardArchive?.projected.cards.map((c) => c.id)).toEqual([11])
+
+    // ArchiveCard de cartao futuro nao decrementa due_count do deck 2
+    await act(async () => {
+      expect(await result.current.archiveCard(21, 2)).toBe(true)
+    })
+    expect(result.current.decks.find((d) => d.id === 2)).toMatchObject({
+      card_count: 1,
+      due_count: 1,
+    })
+
+    // ArchiveCard de deck nao baixado e falha
+    await act(async () => {
+      expect(await result.current.archiveCard(99, 3)).toBe(true)
+    })
+    failArchiveCard = true
+    await act(async () => {
+      expect(await result.current.archiveCard(10, 1)).toBe(false)
+    })
+    expect(result.current.editorError).toBeTruthy()
+
+    // ArchiveDeck erro e sucesso (tambem purga IDB do deck 1 mantendo deck 2)
+    failArchiveDeck = true
+    await act(async () => {
+      expect(await result.current.archiveDeck(1)).toBe(false)
+    })
+    expect(result.current.manageError).toBeTruthy()
+
+    failArchiveDeck = false
+    act(() => {
+      result.current.selectDeck(1)
+    })
+    await act(async () => {
+      expect(await result.current.archiveDeck(1)).toBe(true)
+    })
+    expect(await readDownloadedDeck(scopeA, 1)).toBeNull()
+    expect(result.current.activeDeckId).toBeNull()
+    expect(result.current.decks.some((d) => d.id === 1)).toBe(false)
+    // Outbox do deck 2 permanece intacta
+    expect(await listOutbox(scopeA)).toHaveLength(1)
+
+    // ArchiveDeck quando activeDeckId nao e o deck arquivado + recibo preservado no IDB
+    await db.withOwnerTransaction(scopeA, ['review_events'], 'readwrite', async (tx) => {
+      await tx.objectStore('review_events').put(
+        {
+          schema_version: 1,
+          state: 'receipt',
+          deck_id: 1,
+          sequence: 99,
+          event: {
+            operation_id: '99999999-9999-4999-8999-999999999999',
+            card_id: 10,
+            expected_content_version: 1,
+            expected_review_version: 0,
+            result: 'remembered',
+            reviewed_at: '2026-12-04T09:00:00Z',
+          },
+          receipt: {
+            operation_id: '99999999-9999-4999-8999-999999999999',
+            card_id: 10,
+            status: 'applied',
+            reason: null,
+            effective_at: '2026-12-04T09:00:00Z',
+            received_at: '2026-12-04T09:01:00Z',
+          },
+        },
+        [scopeA.accountId, 'event:99999999-9999-4999-8999-999999999999'],
+      )
+    })
+    act(() => {
+      result.current.selectDeck(2)
+    })
+    await act(async () => {
+      expect(await result.current.archiveDeck(1)).toBe(true)
+    })
+    expect(result.current.activeDeckId).toBe(2)
+  })
+
+  it('cobre guards de unmount em renameDeck, archiveDeck, archiveCard, exportDeck e importDeck', async () => {
+    let relRename!: (res: Response) => void
+    let relArchDeck!: (res: Response) => void
+    let relArchCard!: (res: Response) => void
+    let relExport!: (res: Response) => void
+    let relImport!: (res: Response) => void
+
+    routeFetch({
+      'GET /api/flashcards/decks': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+      'PATCH /api/flashcards/decks/1': () =>
+        new Promise<Response>((r) => {
+          relRename = r
+        }),
+      'DELETE /api/flashcards/decks/1': () =>
+        new Promise<Response>((r) => {
+          relArchDeck = r
+        }),
+      'DELETE /api/flashcards/cards/10': () =>
+        new Promise<Response>((r) => {
+          relArchCard = r
+        }),
+      'GET /api/flashcards/decks/1/export?format=json': () =>
+        new Promise<Response>((r) => {
+          relExport = r
+        }),
+      'POST /api/flashcards/decks/import': () =>
+        new Promise<Response>((r) => {
+          relImport = r
+        }),
+    })
+
+    async function runWithUnmount(
+      start: (c: ReturnType<typeof useFlashcards>) => Promise<unknown>,
+      resolve: () => void,
+    ) {
+      const { result, unmount } = renderHook(() => useFlashcards({ scope: scopeA }))
+      await waitFor(() => expect(result.current.ready).toBe(true))
+      let p!: Promise<unknown>
+      act(() => {
+        p = start(result.current)
+      })
+      unmount()
+      await act(async () => {
+        resolve()
+        await p
+      })
+    }
+
+    await runWithUnmount(
+      (c) => c.renameDeck(1, 'T', 1),
+      () =>
+        relRename(
+          Response.json({
+            ...makeSnapshot().deck,
+            id: 1,
+            title: 'T',
+            content_version: 2,
+          }),
+        ),
+    )
+    await runWithUnmount(
+      (c) => c.renameDeck(1, 'T', 1),
+      () => relRename(Response.json({ detail: 'e' }, { status: 500 })),
+    )
+    await runWithUnmount(
+      (c) => c.archiveDeck(1),
+      () => relArchDeck(Response.json({ id: 1, archived_at: '2026-12-05T00:00:00Z' })),
+    )
+    await runWithUnmount(
+      (c) => c.archiveDeck(1),
+      () => relArchDeck(Response.json({ detail: 'e' }, { status: 500 })),
+    )
+    await runWithUnmount(
+      (c) => c.archiveCard(10, 1),
+      () => relArchCard(Response.json({ id: 10, deck_id: 1, archived_at: '2026-12-05T00:00:00Z' })),
+    )
+    await runWithUnmount(
+      (c) => c.archiveCard(10, 1),
+      () => relArchCard(Response.json({ detail: 'e' }, { status: 500 })),
+    )
+    await runWithUnmount(
+      (c) => c.exportDeck(1, 'json'),
+      () => relExport(Response.json({ detail: 'e' }, { status: 500 })),
+    )
+    await runWithUnmount(
+      (c) =>
+        c.importDeck({
+          operation_id: '77777777-7777-4777-8777-777777777777',
+          format: 'json',
+          title: null,
+          default_subject: null,
+          payload: '{}',
+        }),
+      () =>
+        relImport(
+          Response.json(
+            {
+              operation_id: '77777777-7777-4777-8777-777777777777',
+              deck: { ...makeSnapshot().deck, id: 1 },
+              imported_count: 1,
+              card_ids: [10],
+            },
+            { status: 201 },
+          ),
+        ),
+    )
+    await runWithUnmount(
+      (c) =>
+        c.importDeck({
+          operation_id: '77777777-7777-4777-8777-777777777777',
+          format: 'json',
+          title: null,
+          default_subject: null,
+          payload: '{}',
+        }),
+      () => relImport(Response.json({ detail: 'e' }, { status: 500 })),
+    )
   })
 })

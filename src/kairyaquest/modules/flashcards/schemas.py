@@ -23,6 +23,7 @@ ContentVersion = Annotated[int, Field(strict=True, ge=1, le=2**31 - 1)]
 ReviewVersion = Annotated[int, Field(strict=True, ge=0, le=2**31 - 1)]
 InstantUTC = Annotated[AwareDatetime, AfterValidator(instante_em_utc)]
 ShortText = Annotated[TextoPersistivel, Field(min_length=1, max_length=120)]
+ImportFormat = Literal["json", "tsv", "csv"]
 ReviewStatus = Literal["applied", "conflict"]
 ReviewConflictReason = Literal["content_changed", "review_changed"]
 
@@ -56,6 +57,22 @@ class CardsCreated(FlashcardSchema):
 
 class CardPatch(CardInput):
     expected_content_version: ContentVersion
+
+
+class DeckPatch(FlashcardSchema):
+    title: ShortText
+    expected_content_version: ContentVersion
+
+
+class DeckArchiveRead(FlashcardSchema):
+    id: ResourceId
+    archived_at: InstantUTC
+
+
+class CardArchiveRead(FlashcardSchema):
+    id: ResourceId
+    deck_id: ResourceId
+    archived_at: InstantUTC
 
 
 class DeckRead(FlashcardSchema):
@@ -186,3 +203,18 @@ class DeckListRead(FlashcardSchema):
     items: list[DeckSummaryRead]
     next_cursor: str | None
     total_decks: int = Field(ge=0)
+
+
+class DeckImportRequest(FlashcardSchema):
+    operation_id: UUID
+    format: ImportFormat
+    title: ShortText | None = None
+    default_subject: ShortText | None = None
+    payload: str = Field(min_length=1, max_length=262144)
+
+
+class DeckImportRead(FlashcardSchema):
+    operation_id: UUID
+    deck: DeckRead
+    imported_count: Annotated[int, Field(strict=True, ge=1, le=100)]
+    card_ids: list[ResourceId] = Field(min_length=1, max_length=100)

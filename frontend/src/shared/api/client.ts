@@ -281,9 +281,10 @@ async function send<T>(
   path: string,
   init: ClientRequestInit,
   onErrorStatus?: () => void,
+  readBody: (response: Response) => Promise<unknown> = readJsonBody,
 ): Promise<T> {
   const { response, assertCurrent } = await open(path, init, onErrorStatus)
-  const body = await readJsonBody(response)
+  const body = await readBody(response)
   assertCurrent()
   return body as T
 }
@@ -307,6 +308,23 @@ async function readJsonBody(response: Response): Promise<unknown> {
     if (cause instanceof SyntaxError) {
       throw cause
     }
+    throw new ApiError('A resposta foi interrompida no caminho.', response.status, null, {
+      cause,
+      kind: 'interrupted',
+    })
+  }
+}
+
+/**
+ * Le o corpo em texto de uma resposta de sucesso. Como no `readJsonBody`, a
+ * falha de leitura no meio do stream vira `ApiError` `interrupted` com `status`
+ * da resposta e `code` nulo.
+ */
+async function readTextBody(response: Response): Promise<{ text: string; headers: Headers }> {
+  try {
+    const text = await response.text()
+    return { text, headers: response.headers }
+  } catch (cause) {
     throw new ApiError('A resposta foi interrompida no caminho.', response.status, null, {
       cause,
       kind: 'interrupted',
@@ -352,6 +370,32 @@ export async function requestJson<T>(
     { ...options, headers: { Accept: 'application/json' } },
     READ_TIMEOUT_MS,
     signal,
+  )
+}
+
+/** Opcoes do `requestText`. */
+export interface TextRequestOptions extends HttpOptions {
+  signal?: AbortSignal
+}
+
+/**
+ * Faz um GET em `path` e devolve o texto do corpo com seus cabecalhos.
+ *
+ * Compartilha `open`, `READ_TIMEOUT_MS`, `X-Session-ID`, invalidacao de sessao
+ * e normalizacao de erro (`interrupted` / `timeout` / `http` / `network`) com o
+ * restante do cliente HTTP.
+ */
+export async function requestText(
+  path: string,
+  options: TextRequestOptions = {},
+): Promise<{ text: string; headers: Headers }> {
+  const { signal, ...httpOptions } = options
+  return sendWithin<{ text: string; headers: Headers }>(
+    path,
+    httpOptions,
+    READ_TIMEOUT_MS,
+    signal,
+    readTextBody,
   )
 }
 
@@ -520,6 +564,7 @@ async function sendWithin<T>(
   init: ClientRequestInit,
   timeoutMs: number,
   signal?: AbortSignal,
+  readBody: (response: Response) => Promise<unknown> = readJsonBody,
 ): Promise<T> {
   const deadline = new AbortController()
   const combined =
@@ -534,7 +579,7 @@ async function sendWithin<T>(
     timer = abortAfter(ERROR_BODY_TIMEOUT_MS)
   }
   try {
-    return await send<T>(path, { ...init, signal: combined.signal }, rearmForErrorBody)
+    return await send<T>(path, { ...init, signal: combined.signal }, rearmForErrorBody, readBody)
   } catch (cause) {
     if (deadline.signal.aborted && !isErrorStatus(cause)) {
       throw new ApiTimeoutError({ cause })

@@ -1,8 +1,9 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
 import { Badge, Button, EmptyState, Panel, Skeleton, StatusLine } from '../../shared/ui'
 import type { StoredDeckRecord } from './codecs'
+import { DeckManageControls } from './DeckManageControls'
 import { FlashcardPendingReviewsError } from './storage'
 import type { CardRead, DeckSummaryRead } from './types'
 
@@ -16,6 +17,7 @@ export interface DeckListProps {
   lastDownloadedDeckId: number | null
   error: unknown
   downloadError: unknown
+  manageError?: unknown
   isOffline: boolean
   frozen: boolean
   onRefresh: () => void
@@ -26,6 +28,8 @@ export interface DeckListProps {
   onCreateDeck: () => void
   onCreateCard: (deckId: number) => void
   onEditCard: (card: CardRead) => void
+  onRenameDeck?: (deckId: number, title: string, expectedContentVersion: number) => Promise<boolean>
+  onArchiveDeck?: (deckId: number) => Promise<boolean>
 }
 
 function downloadErrorKey(error: unknown): MessageKey {
@@ -38,6 +42,7 @@ function downloadErrorKey(error: unknown): MessageKey {
 interface CombinedDeckItem {
   id: number
   title: string
+  contentVersion: number
   cardCount: number
   dueCount: number
   stored: StoredDeckRecord | null
@@ -53,6 +58,7 @@ export function DeckList({
   lastDownloadedDeckId,
   error,
   downloadError,
+  manageError = null,
   isOffline,
   frozen,
   onRefresh,
@@ -63,9 +69,12 @@ export function DeckList({
   onCreateDeck,
   onCreateCard,
   onEditCard,
+  onRenameDeck,
+  onArchiveDeck,
 }: DeckListProps) {
   const t = useT()
   const titleId = useId()
+  const [managedDeckId, setManagedDeckId] = useState<number | null>(null)
 
   const storedById = new Map(downloadedDecks.map((item) => [item.authoritative.deck.id, item]))
   const combined: CombinedDeckItem[] = decks.map((deck) => {
@@ -73,6 +82,7 @@ export function DeckList({
     return {
       id: deck.id,
       title: deck.title,
+      contentVersion: deck.content_version,
       cardCount: stored !== null ? stored.projected.cards.length : deck.card_count,
       dueCount: deck.due_count,
       stored,
@@ -84,6 +94,7 @@ export function DeckList({
       combined.push({
         id: stored.authoritative.deck.id,
         title: stored.authoritative.deck.title,
+        contentVersion: stored.authoritative.deck.content_version,
         cardCount: stored.projected.cards.length,
         dueCount: stored.projected.cards.length,
         stored,
@@ -149,8 +160,10 @@ export function DeckList({
                   className="flex flex-col gap-3 rounded-ui border border-border-subtle bg-bg-raised p-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="flex flex-col gap-1">
-                      <h3 className="text-lg text-text-primary">{deck.title}</h3>
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <h3 className="min-w-0 break-words text-lg text-text-primary">
+                        {deck.title}
+                      </h3>
                       <p className="text-sm text-text-muted">
                         {t('flashcards.decks.counts', {
                           total: deck.cardCount,
@@ -169,7 +182,7 @@ export function DeckList({
 
                   <div className="flex flex-wrap gap-2">
                     <Button
-                      variant="primary"
+                      variant="secondary"
                       aria-label={t('flashcards.decks.studyDeck', { title: deck.title })}
                       onClick={() => onStudy(deck.id)}
                     >
@@ -207,6 +220,25 @@ export function DeckList({
                     )}
                   </div>
 
+                  {onRenameDeck !== undefined && onArchiveDeck !== undefined && (
+                    <DeckManageControls
+                      deckId={deck.id}
+                      title={deck.title}
+                      contentVersion={deck.contentVersion}
+                      isOffline={isOffline}
+                      frozen={frozen}
+                      error={managedDeckId === deck.id ? manageError : null}
+                      onRename={(id, nextTitle, version) => {
+                        setManagedDeckId(id)
+                        return onRenameDeck(id, nextTitle, version)
+                      }}
+                      onArchive={(id) => {
+                        setManagedDeckId(id)
+                        return onArchiveDeck(id)
+                      }}
+                    />
+                  )}
+
                   {deck.stored !== null && deck.stored.projected.cards.length > 0 && (
                     <details className="min-w-0">
                       <summary className="min-h-11 cursor-pointer rounded-ui py-2 text-sm text-action-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">
@@ -216,13 +248,15 @@ export function DeckList({
                       </summary>
                       <ul className="mt-2 flex flex-col gap-2">
                         {deck.stored.projected.cards.map((card) => (
-                          <li key={card.id}>
+                          <li key={card.id} className="min-w-0">
                             <Button
                               variant="secondary"
                               disabled={frozen}
                               onClick={() => onEditCard(card)}
                             >
-                              {t('flashcards.decks.editCardAction', { question: card.question })}
+                              <span className="min-w-0 break-words text-left">
+                                {t('flashcards.decks.editCardAction', { question: card.question })}
+                              </span>
                             </Button>
                           </li>
                         ))}

@@ -1,6 +1,7 @@
 """Transporte HTTP de `/api/me`: ler e gravar o idioma do usuario."""
 
 from collections.abc import Callable, Coroutine
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -10,13 +11,27 @@ from fastapi.routing import APIRoute
 from kairyaquest.core.database import SessaoDaRequisicao
 from kairyaquest.core.errors import CampoDesconhecidoError
 from kairyaquest.modules.users.auth_dependencies import (
+    AuthClock,
     Authenticated,
     get_authenticated_account,
     require_auth_csrf,
 )
 from kairyaquest.modules.users.auth_schemas import MeRead as AuthMeRead
 from kairyaquest.modules.users.auth_sessions import read_me
-from kairyaquest.modules.users.schemas import MeRead, MeUpdate
+from kairyaquest.modules.users.preferences_domain import (
+    CoachingPreferences,
+    em_horario_silencioso,
+)
+from kairyaquest.modules.users.preferences_service import (
+    atualizar_preferencias,
+    ler_preferencias,
+)
+from kairyaquest.modules.users.schemas import (
+    CoachingPreferencesRead,
+    CoachingPreferencesUpdate,
+    MeRead,
+    MeUpdate,
+)
 from kairyaquest.modules.users.service import atualizar_perfil
 
 # O tipo de erro do Pydantic para campo fora do modelo com `extra="forbid"`.
@@ -88,3 +103,69 @@ def atualizar(
     )
     session.commit()
     return me
+
+
+def _resposta_preferencias(
+    preferencias: CoachingPreferences, agora: datetime
+) -> CoachingPreferencesRead:
+    return CoachingPreferencesRead(
+        intensity=preferencias.intensity,
+        reminders_paused=preferencias.reminders_paused,
+        quiet_start_hour=preferencias.quiet_start_hour,
+        quiet_end_hour=preferencias.quiet_end_hour,
+        is_quiet_now=em_horario_silencioso(
+            preferencias.quiet_start_hour,
+            preferencias.quiet_end_hour,
+            agora,
+        ),
+        updated_at=preferencias.updated_at,
+    )
+
+
+@router.get("/preferences")
+def ler_preferencias_da_conta(
+    account: Authenticated,
+    session: SessaoDaRequisicao,
+    clock: AuthClock,
+    response: Response,
+) -> CoachingPreferencesRead:
+    """Preferencias efetivas de cobranca, pausa e janela silenciosa."""
+    response.headers["Cache-Control"] = "private, no-store"
+    preferencias = ler_preferencias(session, account.user_id)
+    return _resposta_preferencias(preferencias, clock())
+
+
+@router.patch(
+    "/preferences",
+    dependencies=[Depends(require_auth_csrf)],
+    responses={
+        400: {"description": "Campo desconhecido no corpo (`campo_desconhecido`)."},
+        422: {
+            "description": (
+                "Preferencias invalidas, payload vazio ou janela silenciosa incompleta."
+            )
+        },
+    },
+)
+def atualizar_preferencias_da_conta(
+    corpo: CoachingPreferencesUpdate,
+    account: Authenticated,
+    session: SessaoDaRequisicao,
+    clock: AuthClock,
+    response: Response,
+) -> CoachingPreferencesRead:
+    """Atualiza parcialmente as preferencias de cobranca da Kairya."""
+    response.headers["Cache-Control"] = "private, no-store"
+    agora = clock()
+    preferencias = atualizar_preferencias(
+        session,
+        account.user_id,
+        intensity=corpo.intensity,
+        reminders_paused=corpo.reminders_paused,
+        update_quiet_hours="quiet_start_hour" in corpo.model_fields_set,
+        quiet_start_hour=corpo.quiet_start_hour,
+        quiet_end_hour=corpo.quiet_end_hour,
+        now=agora,
+    )
+    session.commit()
+    return _resposta_preferencias(preferencias, agora)

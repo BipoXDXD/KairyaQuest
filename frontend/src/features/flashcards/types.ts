@@ -112,3 +112,42 @@ export interface SuggestionRead {
   status: 'ready'
   candidates: CardInput[]
 }
+
+export type DeckImportFormat = 'json' | 'tsv' | 'csv'
+
+export interface DeckPatch {
+  title: string
+  expected_content_version: number
+}
+
+export interface DeckArchiveRead {
+  id: number
+  archived_at: string
+}
+
+export interface CardArchiveRead {
+  id: number
+  deck_id: number
+  archived_at: string
+}
+
+export interface DeckExportResult {
+  content: string
+  mediaType: string
+  filename: string
+}
+
+export interface DeckImportRequest {
+  operation_id: string
+  format: DeckImportFormat
+  title: string | null
+  default_subject: string | null
+  payload: string
+}
+
+export interface DeckImportRead {
+  operation_id: string
+  deck: DeckRead
+  imported_count: number
+  card_ids: number[]
+}

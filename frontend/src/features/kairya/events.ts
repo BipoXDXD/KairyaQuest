@@ -20,6 +20,8 @@ export type SayTopic =
   | 'focusPaused'
   | 'focusResumed'
   | 'flashcardsDone'
+  | 'deckImported'
+  | 'prefsSaved'
 
 /**
  * O detalhe que só a legenda mostra. Números e nomes ficam fora da fala

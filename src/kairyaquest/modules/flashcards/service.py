@@ -1,5 +1,7 @@
 """Casos de uso privados de baralhos e cartoes, sem camada HTTP ou commit."""
 
+from dataclasses import dataclass
+
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
@@ -14,21 +16,47 @@ from kairyaquest.modules.flashcards.operations import (
     operation_fingerprint,
     record_operation_or_replay,
 )
+from kairyaquest.modules.flashcards.portable import (
+    parse_import_payload,
+    serialize_deck_delimited,
+    serialize_deck_json,
+)
 from kairyaquest.modules.flashcards.schemas import (
+    CardArchiveRead,
     CardPatch,
     CardRead,
     CardsCreate,
     CardsCreated,
+    DeckArchiveRead,
     DeckCreate,
+    DeckImportRead,
+    DeckImportRequest,
     DeckListRead,
+    DeckPatch,
     DeckRead,
     DeckSnapshot,
     DeckSummaryRead,
+    ImportFormat,
     encode_deck_cursor,
 )
 from kairyaquest.modules.flashcards.snapshot import build_deck_snapshot
 from kairyaquest.modules.missions.models import Mission
 from kairyaquest.modules.users.auth_domain import AuthenticatedAccount
+
+_EXPORT_FORMATS: dict[ImportFormat, tuple[str, str]] = {
+    "json": ("application/json; charset=utf-8", "json"),
+    "tsv": ("text/tab-separated-values; charset=utf-8", "tsv"),
+    "csv": ("text/csv; charset=utf-8", "csv"),
+}
+
+
+@dataclass(frozen=True)
+class ExportedDeck:
+    """Representacao pronta para resposta HTTP de exportacao de baralho."""
+
+    content: str
+    media_type: str
+    filename: str
 
 
 def create_deck(
@@ -107,7 +135,10 @@ def list_decks(
         session.scalar(
             select(func.count())
             .select_from(FlashcardDeck)
-            .where(FlashcardDeck.user_id == user_id)
+            .where(
+                FlashcardDeck.user_id == user_id,
+                FlashcardDeck.archived_at.is_(None),
+            )
         )
         or 0
     )
@@ -120,9 +151,13 @@ def list_decks(
         .outerjoin(
             Flashcard,
             (Flashcard.deck_id == FlashcardDeck.id)
-            & (Flashcard.user_id == FlashcardDeck.user_id),
+            & (Flashcard.user_id == FlashcardDeck.user_id)
+            & Flashcard.archived_at.is_(None),
         )
-        .where(FlashcardDeck.user_id == user_id)
+        .where(
+            FlashcardDeck.user_id == user_id,
+            FlashcardDeck.archived_at.is_(None),
+        )
         .group_by(FlashcardDeck.id)
         .order_by(FlashcardDeck.id.asc())
         .limit(limit + 1)
@@ -165,7 +200,11 @@ def create_cards(
     """Cria um lote de cartoes em transacao unica apos autorizar o baralho."""
     deck = session.scalar(
         select(FlashcardDeck)
-        .where(FlashcardDeck.id == deck_id, FlashcardDeck.user_id == user_id)
+        .where(
+            FlashcardDeck.id == deck_id,
+            FlashcardDeck.user_id == user_id,
+            FlashcardDeck.archived_at.is_(None),
+        )
         .with_for_update()
     )
     if deck is None:
@@ -229,8 +268,18 @@ def update_card(
     """Atualiza conteudo do cartao sob trava, reinicia agenda e preserva historico."""
     card = session.scalar(
         select(Flashcard)
-        .where(Flashcard.id == card_id, Flashcard.user_id == user_id)
-        .with_for_update()
+        .join(
+            FlashcardDeck,
+            (FlashcardDeck.id == Flashcard.deck_id)
+            & (FlashcardDeck.user_id == Flashcard.user_id),
+        )
+        .where(
+            Flashcard.id == card_id,
+            Flashcard.user_id == user_id,
+            Flashcard.archived_at.is_(None),
+            FlashcardDeck.archived_at.is_(None),
+        )
+        .with_for_update(of=Flashcard)
     )
     if card is None:
         raise FlashcardNaoEncontradoError(
@@ -262,3 +311,248 @@ def download_deck(
 ) -> DeckSnapshot:
     """Devolve o snapshot autoritativo consistente do baralho da conta."""
     return build_deck_snapshot(session, account=account, deck_id=deck_id, clock=clock)
+
+
+def update_deck(
+    session: Session,
+    *,
+    user_id: int,
+    deck_id: int,
+    data: DeckPatch,
+    clock: Clock,
+) -> DeckRead:
+    """Renomeia baralho ativo sob trava e controle otimista de versao."""
+    deck = session.scalar(
+        select(FlashcardDeck)
+        .where(
+            FlashcardDeck.id == deck_id,
+            FlashcardDeck.user_id == user_id,
+            FlashcardDeck.archived_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if deck is None:
+        raise FlashcardNaoEncontradoError(
+            f"baralho {deck_id} nao encontrado para usuario {user_id}"
+        )
+    if deck.content_version != data.expected_content_version:
+        raise FlashcardConteudoAlteradoError(
+            "versao de conteudo esperada nao corresponde mais ao baralho"
+        )
+    now = instante_em_utc(clock())
+    deck.title = data.title
+    deck.content_version += 1
+    deck.updated_at = now
+    session.flush()
+    return DeckRead.model_validate(deck)
+
+
+def archive_deck(
+    session: Session,
+    *,
+    user_id: int,
+    deck_id: int,
+    clock: Clock,
+) -> DeckArchiveRead:
+    """Arquiva baralho ativo e todos os seus cartoes ativos em cascata logica."""
+    deck = session.scalar(
+        select(FlashcardDeck)
+        .where(
+            FlashcardDeck.id == deck_id,
+            FlashcardDeck.user_id == user_id,
+            FlashcardDeck.archived_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if deck is None:
+        raise FlashcardNaoEncontradoError(
+            f"baralho {deck_id} nao encontrado para usuario {user_id}"
+        )
+    now = instante_em_utc(clock())
+    deck.archived_at = now
+    deck.content_version += 1
+    deck.updated_at = now
+    active_cards = list(
+        session.scalars(
+            select(Flashcard)
+            .where(
+                Flashcard.deck_id == deck_id,
+                Flashcard.user_id == user_id,
+                Flashcard.archived_at.is_(None),
+            )
+            .order_by(Flashcard.id.asc())
+            .with_for_update()
+        )
+    )
+    for card in active_cards:
+        card.archived_at = now
+        card.content_version += 1
+    session.flush()
+    return DeckArchiveRead(id=deck.id, archived_at=now)
+
+
+def archive_card(
+    session: Session,
+    *,
+    user_id: int,
+    card_id: int,
+    clock: Clock,
+) -> CardArchiveRead:
+    """Arquiva cartao ativo de baralho ativo preservando historico de revisoes."""
+    card = session.scalar(
+        select(Flashcard)
+        .join(
+            FlashcardDeck,
+            (FlashcardDeck.id == Flashcard.deck_id)
+            & (FlashcardDeck.user_id == Flashcard.user_id),
+        )
+        .where(
+            Flashcard.id == card_id,
+            Flashcard.user_id == user_id,
+            Flashcard.archived_at.is_(None),
+            FlashcardDeck.archived_at.is_(None),
+        )
+        .with_for_update(of=Flashcard)
+    )
+    if card is None:
+        raise FlashcardNaoEncontradoError(
+            f"cartao {card_id} nao encontrado para usuario {user_id}"
+        )
+    now = instante_em_utc(clock())
+    card.archived_at = now
+    card.content_version += 1
+    session.flush()
+    return CardArchiveRead(id=card.id, deck_id=card.deck_id, archived_at=now)
+
+
+def export_deck(
+    session: Session,
+    *,
+    user_id: int,
+    deck_id: int,
+    export_format: ImportFormat,
+    clock: Clock,
+) -> ExportedDeck:
+    """Exporta baralho ativo e seus cartoes ativos em JSON, TSV ou CSV seguro."""
+    rows = session.execute(
+        select(FlashcardDeck, Flashcard)
+        .outerjoin(
+            Flashcard,
+            (Flashcard.deck_id == FlashcardDeck.id)
+            & (Flashcard.user_id == FlashcardDeck.user_id)
+            & Flashcard.archived_at.is_(None),
+        )
+        .where(
+            FlashcardDeck.id == deck_id,
+            FlashcardDeck.user_id == user_id,
+            FlashcardDeck.archived_at.is_(None),
+        )
+        .order_by(Flashcard.id.asc())
+    ).all()
+    if not rows:
+        raise FlashcardNaoEncontradoError(
+            f"baralho {deck_id} nao encontrado para usuario {user_id}"
+        )
+    deck = rows[0][0]
+    cards = [card for _, card in rows if card is not None]
+    media_type, ext = _EXPORT_FORMATS[export_format]
+    content = (
+        serialize_deck_json(deck.title, cards, instante_em_utc(clock()))
+        if export_format == "json"
+        else serialize_deck_delimited(cards, "\t" if export_format == "tsv" else ",")
+    )
+    return ExportedDeck(
+        content=content,
+        media_type=media_type,
+        filename=f"deck-{deck.id}.{ext}",
+    )
+
+
+def import_deck(
+    session: Session,
+    *,
+    user_id: int,
+    data: DeckImportRequest,
+    clock: Clock,
+) -> DeckImportRead:
+    """Importa baralho e cartoes de forma idempotente pelo `operation_id`."""
+    parsed = parse_import_payload(
+        data.format,
+        data.payload,
+        title=data.title,
+        default_subject=data.default_subject,
+    )
+    fingerprint = operation_fingerprint(
+        "import_deck",
+        {
+            "format": data.format,
+            "title": data.title,
+            "default_subject": data.default_subject,
+            "payload": data.payload,
+        },
+    )
+    created_holder: list[FlashcardDeck] = []
+
+    def _create() -> list[int]:
+        now = instante_em_utc(clock())
+        deck = FlashcardDeck(
+            user_id=user_id,
+            title=parsed.title,
+            mission_id=None,
+            content_version=1,
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(deck)
+        session.flush()
+        cards = [
+            Flashcard(
+                user_id=user_id,
+                deck_id=deck.id,
+                question=item.question,
+                answer=item.answer,
+                subject=item.subject,
+                content_version=1,
+                review_version=0,
+                step=0,
+                due_at=now,
+                created_at=now,
+                last_reviewed_at=None,
+            )
+            for item in parsed.cards
+        ]
+        session.add_all(cards)
+        session.flush()
+        created_holder.append(deck)
+        return [card.id for card in cards]
+
+    result_ids, replayed = record_operation_or_replay(
+        session,
+        user_id=user_id,
+        operation_id=data.operation_id,
+        kind="import_deck",
+        fingerprint=fingerprint,
+        create_ids=_create,
+    )
+    deck = (
+        session.execute(
+            select(FlashcardDeck)
+            .join(
+                Flashcard,
+                (Flashcard.deck_id == FlashcardDeck.id)
+                & (Flashcard.user_id == FlashcardDeck.user_id),
+            )
+            .where(
+                Flashcard.id == result_ids[0],
+                Flashcard.user_id == user_id,
+            )
+        ).scalar_one()
+        if replayed
+        else created_holder[0]
+    )
+    return DeckImportRead(
+        operation_id=data.operation_id,
+        deck=DeckRead.model_validate(deck),
+        imported_count=len(result_ids),
+        card_ids=result_ids,
+    )

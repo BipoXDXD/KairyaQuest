@@ -1,4 +1,6 @@
 import type { Messages } from '../catalog'
+import { phase3AnalyticsFlashcardsEn } from './phase3AnalyticsFlashcards.en'
+import { phase3PrefsShellEn } from './phase3PrefsShell.en'
 
 /**
  * As mesmas chaves de `ptBR`; o `satisfies` reprova chave faltando ou sobrando.
@@ -55,6 +57,9 @@ export const en = {
   'kairya.lines.focus_resumed_1': 'Back in focus. Pick up right where you paused.',
   'kairya.lines.flashcards_done_1': 'Review finished. What settled today will stay longer.',
   'kairya.lines.flashcards_done_2': 'Cards caught up. Tomorrow builds on what you reviewed.',
+  'kairya.lines.deck_imported_1':
+    'Deck is ready on the table. Start your first review round anytime.',
+  'kairya.lines.prefs_saved_1': 'Preferences saved. I will respect your pace and your quiet hours.',
   'kairya.face.neutral': 'Kairya, calm, hands joined in front',
   'kairya.face.listening': 'Kairya listens, head tilted, hand on her chin',
   'kairya.face.thinking': 'Kairya thinks, eyes up, fingers on her jade clip',
@@ -1314,4 +1319,6 @@ export const en = {
   'auth.security.error.wrongCurrentPassword': 'Your current password is incorrect.',
   'auth.security.error.rejected':
     'The new password was rejected. Pick a different one between 15 and 128 characters.',
+  ...phase3AnalyticsFlashcardsEn,
+  ...phase3PrefsShellEn,
 } as const satisfies Messages

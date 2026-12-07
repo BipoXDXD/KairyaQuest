@@ -4,8 +4,10 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
+    ForeignKey,
     Integer,
     Text,
     UniqueConstraint,
@@ -61,4 +63,46 @@ class User(Base):
             name="ck_users_state",
         ),
         CheckConstraint(f"locale IN ({_IDIOMAS_SQL})", name="ck_users_locale"),
+    )
+
+
+class UserCoachingPreference(Base):
+    """Preferencias de cobranca, pausa e horario silencioso da Kairya (0018)."""
+
+    __tablename__ = "user_coaching_preferences"
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    intensity: Mapped[str] = mapped_column(Text, server_default="balanced")
+    reminders_paused: Mapped[bool] = mapped_column(
+        Boolean, server_default=text("false")
+    )
+    quiet_start_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quiet_end_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "intensity IN ('gentle', 'balanced', 'firm')",
+            name="ck_user_coaching_preferences_intensity",
+        ),
+        CheckConstraint(
+            "quiet_start_hour IS NULL OR quiet_start_hour BETWEEN 0 AND 23",
+            name="ck_user_coaching_preferences_quiet_start",
+        ),
+        CheckConstraint(
+            "quiet_end_hour IS NULL OR quiet_end_hour BETWEEN 0 AND 23",
+            name="ck_user_coaching_preferences_quiet_end",
+        ),
+        CheckConstraint(
+            "(quiet_start_hour IS NULL) = (quiet_end_hour IS NULL)",
+            name="ck_user_coaching_preferences_quiet_pair",
+        ),
+        CheckConstraint(
+            "quiet_start_hour IS NULL OR quiet_start_hour <> quiet_end_hour",
+            name="ck_user_coaching_preferences_quiet_non_empty",
+        ),
     )

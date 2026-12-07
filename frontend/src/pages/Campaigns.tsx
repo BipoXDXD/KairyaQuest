@@ -1,5 +1,6 @@
 import type { Ref } from 'react'
 import { LanternTrail, type LanternTrailHandle } from '../features/campaigns'
+import { StudyAnalyticsPanel } from '../features/progression'
 import { useT } from '../shared/i18n/useT'
 import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort } from '../shared/types/activity'
@@ -41,13 +42,16 @@ export function Campaigns({
         title={t('campaigns.page.title')}
         note={t('campaigns.page.subtitle')}
       />
-      <LanternTrail
-        ref={ref}
-        onOpenHeadquarters={onOpenHeadquarters}
-        scope={scope}
-        activity={activity}
-        initialResourceKey={initialResourceKey}
-      />
+      <div className="flex flex-col gap-6">
+        <LanternTrail
+          ref={ref}
+          onOpenHeadquarters={onOpenHeadquarters}
+          scope={scope}
+          activity={activity}
+          initialResourceKey={initialResourceKey}
+        />
+        <StudyAnalyticsPanel />
+      </div>
     </section>
   )
 }

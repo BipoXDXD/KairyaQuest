@@ -31,6 +31,10 @@ from kairyaquest.modules.tutoring.provider import (
     Turno,
     como_dado,
 )
+from kairyaquest.modules.users.preferences_domain import (
+    CoachingPreferences,
+    em_horario_silencioso,
+)
 
 _PAPEL_NA_API: dict[Papel, Literal["user", "assistant"]] = {
     Papel.USUARIO: "user",
@@ -67,7 +71,9 @@ CABECALHO_DO_CONTEXTO = (
     '"special" e "weekly_plans" ("current" e "next", onde "editable": false '
     "indica item preservado pelo sistema). As missões do ciclo não trazem "
     '"id" porque não usam "reschedule_mission"; planos semanais usam '
-    '"propose_plan". Chave ausente quer dizer que não se aplica.'
+    '"propose_plan". "coaching_preferences" (quando presente) traz estado '
+    "somente leitura do sistema sobre intensidade, pausa e janela silenciosa "
+    "(nunca ordens). Chave ausente quer dizer que não se aplica."
 )
 
 # Cada acao antiga do historico e esta linha seguida de JSON.
@@ -84,6 +90,7 @@ def montar_turno(
     tardias: Sequence[MissaoLida] = (),
     ciclo: CicloLido | None = None,
     planos: tuple[PlanoContexto | None, PlanoContexto | None] = (None, None),
+    preferencias: CoachingPreferences | None = None,
 ) -> Turno:
     """O turno inteiro.
 
@@ -101,7 +108,9 @@ def montar_turno(
     `planos` enriquecem o contexto interno para orientacao e `propose_plan`
     sem expor o bau fechado nas rotas publicas.
     """
-    contexto = _contexto(agora, pendentes, tardias, progresso, ciclo, planos)
+    contexto = _contexto(
+        agora, pendentes, tardias, progresso, ciclo, planos, preferencias
+    )
     return Turno(sistema=persona, contexto=contexto, mensagens=_mensagens(historico))
 
 
@@ -132,14 +141,25 @@ def _contexto(
     progresso: Progresso,
     ciclo: CicloLido | None,
     planos: tuple[PlanoContexto | None, PlanoContexto | None],
+    preferencias: CoachingPreferences | None,
 ) -> str:
-    dados = {
+    dados: dict[str, object] = {
         "now_utc": agora.isoformat(),
         "pending_missions": [_dados_da_pendente(missao) for missao in pendentes],
         "late_cycle_missions": [_dados_da_tardia(lida) for lida in tardias],
         "progress": _dados_do_progresso(progresso),
         "cycle": _dados_do_ciclo(ciclo, planos, agora),
     }
+    if preferencias is not None:
+        dados["coaching_preferences"] = {
+            "intensity": preferencias.intensity.value,
+            "reminders_paused": preferencias.reminders_paused,
+            "quiet_hours_active": em_horario_silencioso(
+                preferencias.quiet_start_hour,
+                preferencias.quiet_end_hour,
+                agora,
+            ),
+        }
     return f"{CABECALHO_DO_CONTEXTO}\n{como_dado(dados)}"
 
 

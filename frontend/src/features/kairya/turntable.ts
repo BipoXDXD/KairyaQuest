@@ -7,8 +7,11 @@ export interface TurntableAsset {
 }
 
 /**
- * `null` enquanto o asset nao existe: o componente mostra o placeholder
- * (a arte `celebrating`). Quando o asset entrar no repositorio, o valor passa
- * a ser o objeto.
+ * Turntable 3D da Kairya (vídeo VP9 em loop e quadro parado WebP).
  */
-export const TURNTABLE: TurntableAsset | null = null
+export const TURNTABLE: TurntableAsset | null = {
+  video: '/art/kairya/turntable.webm',
+  poster: '/art/kairya/turntable.webp',
+  width: 480,
+  height: 600,
+}

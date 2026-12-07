@@ -185,6 +185,95 @@ describe('client', () => {
     })
   })
 
+  describe('requestText', () => {
+    it('devolve texto e headers com GET, credentials same-origin, cache no-store e sem CSRF', async () => {
+      const client = await loadClient()
+      const context = await import('./sessionContext')
+      const scope = {
+        accountId: 'a',
+        sessionId: '00000000-0000-4000-8000-000000000001',
+        epoch: 1,
+        offlineUntil: '2035-01-01T00:00:00Z',
+      }
+      context.setSessionContext({ scope, csrfToken: 'csrf-a' })
+      const fetcher = vi.fn().mockResolvedValue(
+        new Response('col1,col2\n1,2\n', {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="deck-1.csv"',
+          },
+        }),
+      )
+      vi.stubGlobal('fetch', fetcher)
+
+      const result = await client.requestText('/flashcards/decks/1/export?format=csv')
+
+      expect(result.text).toBe('col1,col2\n1,2\n')
+      expect(result.headers.get('Content-Type')).toBe('text/csv; charset=utf-8')
+      expect(result.headers.get('Content-Disposition')).toBe('attachment; filename="deck-1.csv"')
+      const [url, init] = fetcher.mock.calls[0] as [string, RequestInit]
+      expect(url).toBe('/api/flashcards/decks/1/export?format=csv')
+      expect(init.credentials).toBe('same-origin')
+      expect(init.cache).toBe('no-store')
+      expect(new Headers(init.headers).get('X-Session-ID')).toBe(scope.sessionId)
+      expect(new Headers(init.headers).has('X-CSRF-Token')).toBe(false)
+      context.setSessionContext({ scope: null, csrfToken: null })
+    })
+
+    it('transforma queda no meio da leitura de texto em ApiError interrupted preservando causa', async () => {
+      const stream = controlledStream()
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(stream.response))
+      const { ApiError, requestText } = await loadClient()
+      const queda = new TypeError('network error')
+
+      const pending = failureOf(requestText('/flashcards/decks/1/export?format=csv'))
+      stream.push('col1,col2\n')
+      stream.fail(queda)
+      const erro = await pending
+
+      expect(erro).toBeInstanceOf(ApiError)
+      expect(erro).toMatchObject({
+        kind: 'interrupted',
+        status: 200,
+        code: null,
+        message: 'A resposta foi interrompida no caminho.',
+      })
+      expect((erro as Error).cause).toBe(queda)
+    })
+
+    it('aplica READ_TIMEOUT_MS, repassa AbortSignal e valida sessao durante leitura de texto', async () => {
+      vi.useFakeTimers()
+      try {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(
+            (_input: string, init?: RequestInit) =>
+              new Promise<Response>((_resolve, reject) => {
+                init?.signal?.addEventListener('abort', () => {
+                  reject(new DOMException('The operation was aborted.', 'AbortError'))
+                })
+              }),
+          ),
+        )
+        const { ApiError, ApiTimeoutError, READ_TIMEOUT_MS, requestText } = await loadClient()
+
+        const timedOut = failureOf(requestText('/export'))
+        await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS)
+        expect(await timedOut).toBeInstanceOf(ApiTimeoutError)
+
+        const controller = new AbortController()
+        const aborted = failureOf(requestText('/export', { signal: controller.signal }))
+        controller.abort()
+        const abortErr = await aborted
+        expect(abortErr).toBeInstanceOf(ApiError)
+        expect(abortErr).not.toBeInstanceOf(ApiTimeoutError)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
   describe('requestJson com prazo', () => {
     /** Um `fetch` que nunca responde e so o `signal` destrava, como o real. */
     function fetchUntilAborted() {

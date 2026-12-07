@@ -1,0 +1,98 @@
+export const phase3AnalyticsFlashcardsPtBR = {
+  'progression.analytics.title': 'Análise de retenção e consistência',
+  'progression.analytics.windowLabel': 'Janela de análise',
+  'progression.analytics.window30d': '30 dias',
+  'progression.analytics.window90d': '90 dias',
+  'progression.analytics.loading': 'Carregando análise de estudo…',
+  'progression.analytics.emptyTitle': 'Ainda sem atividade para analisar',
+  'progression.analytics.emptyBody':
+    'Conclua blocos de foco, missões ou revisões para ver seu mapa de consistência e previsão.',
+  'progression.analytics.unexpectedFailure': 'Falha inesperada ao carregar a análise de estudo.',
+  'progression.analytics.retry': 'Tentar novamente',
+  'progression.analytics.stale': 'Não foi possível atualizar a análise agora.',
+  'progression.analytics.refresh': 'Atualizar',
+  'progression.analytics.heatmapTitle': 'Consistência diária',
+  'progression.analytics.heatmapSummary': 'Últimos {days} dias ({timezone})',
+  'progression.analytics.heatmapLegendLabel': 'Legenda de intensidade',
+  'progression.analytics.heatmapLegendLow': 'Sem estudo',
+  'progression.analytics.heatmapLegendHigh': 'Intenso',
+  'progression.analytics.heatmapCellLabel':
+    '{date}: nível {level} de 4, {minutes} min de foco, {missions} missão(ões), {reviews} revisão(ões)',
+  'progression.analytics.forecastTitle': 'Previsão de revisões (7 dias)',
+  'progression.analytics.forecastDayToday': 'Hoje',
+  'progression.analytics.forecastCount.zero': '0 cartões',
+  'progression.analytics.forecastCount.one': '1 cartão',
+  'progression.analytics.forecastCount.other': '{count} cartões',
+  'progression.analytics.forecastBarLabel': '{day}: {count}',
+  'progression.analytics.deckRetentionTitle': 'Retenção por baralho (30d)',
+  'progression.analytics.deckRetentionEmpty': 'Nenhum baralho ativo cadastrado.',
+  'progression.analytics.deckCards': '{count} ativo(s)',
+  'progression.analytics.deckDue': '{count} para revisar',
+  'progression.analytics.deckReviewed30d': '{count} revisão(ões) em 30d',
+  'progression.analytics.deckRetentionPercent': '{percent}%',
+  'progression.analytics.deckRetentionNone': 'Sem revisões (30d)',
+
+  'flashcards.decks.manage.renameOpen': 'Renomear',
+  'flashcards.decks.manage.renameCancel': 'Cancelar edição',
+  'flashcards.decks.manage.renameLabel': 'Novo título de {title}',
+  'flashcards.decks.manage.renameSave': 'Salvar nome',
+  'flashcards.decks.manage.renaming': 'Salvando…',
+  'flashcards.decks.manage.renamed': 'Baralho renomeado.',
+  'flashcards.decks.manage.renameConflict':
+    'Este baralho foi alterado em outro lugar. Atualize a lista e tente de novo.',
+  'flashcards.decks.manage.renameError': 'Não foi possível renomear o baralho.',
+  'flashcards.decks.manage.archive': 'Arquivar baralho',
+  'flashcards.decks.manage.archiving': 'Arquivando…',
+  'flashcards.decks.manage.archiveTitle': 'Arquivar baralho?',
+  'flashcards.decks.manage.archiveBody':
+    'O baralho "{title}" e seus cartões sairão da lista ativa, mantendo seu histórico de revisões. Cópias locais pendentes serão removidas.',
+  'flashcards.decks.manage.archiveConfirm': 'Confirmar arquivamento',
+  'flashcards.decks.manage.archiveError': 'Não foi possível arquivar o baralho.',
+
+  'flashcards.editor.archiveCard': 'Arquivar cartão',
+  'flashcards.editor.archiveCardTitle': 'Arquivar cartão?',
+  'flashcards.editor.archiveCardBody':
+    'Este cartão sairá da lista ativa de estudo, preservando revisões já registradas.',
+  'flashcards.editor.archiveCardConfirm': 'Confirmar arquivamento',
+  'flashcards.editor.success.cardArchived': 'Cartão arquivado.',
+  'flashcards.editor.error.archiveFailed': 'Não foi possível arquivar o cartão.',
+
+  'flashcards.portable.title': 'Importar e exportar baralhos',
+  'flashcards.portable.exportTitle': 'Exportar baralho',
+  'flashcards.portable.exportDeckLabel': 'Baralho para exportar',
+  'flashcards.portable.exportEmpty':
+    'Crie um baralho para habilitar a exportação em JSON, TSV ou CSV.',
+  'flashcards.portable.exportJson': 'JSON',
+  'flashcards.portable.exportTsv': 'TSV (Anki)',
+  'flashcards.portable.exportCsv': 'CSV',
+  'flashcards.portable.exported': 'Arquivo {filename} pronto para download.',
+  'flashcards.portable.exportError': 'Não foi possível exportar o baralho agora.',
+  'flashcards.portable.importTitle': 'Importar baralho',
+  'flashcards.portable.importFormat': 'Formato',
+  'flashcards.portable.formatJson': 'JSON (KairyaQuest v1)',
+  'flashcards.portable.formatTsv': 'TSV (Anki)',
+  'flashcards.portable.formatCsv': 'CSV',
+  'flashcards.portable.importTitleField': 'Título do baralho',
+  'flashcards.portable.importTitleHelp':
+    'Obrigatório para CSV/TSV; opcional para sobrescrever o título do JSON.',
+  'flashcards.portable.importSubjectField': 'Assunto padrão (opcional)',
+  'flashcards.portable.importSubjectHelp':
+    'Usado em linhas CSV/TSV com 2 colunas (pergunta e resposta).',
+  'flashcards.portable.importFileLabel': 'Enviar arquivo (.json, .tsv, .csv, .txt)',
+  'flashcards.portable.importPayloadLabel': 'Ou cole o conteúdo aqui',
+  'flashcards.portable.importPayloadHelp': 'Até 256 KB e 100 cartões por importação.',
+  'flashcards.portable.importSubmit': 'Importar baralho',
+  'flashcards.portable.importing': 'Importando…',
+  'flashcards.portable.importSuccess': 'Baralho "{title}" importado com {count} cartão(ões).',
+  'flashcards.portable.error.emptyPayload':
+    'Selecione um arquivo ou cole o conteúdo para importar.',
+  'flashcards.portable.error.tooLarge': 'O conteúdo excede o limite de 256 KB.',
+  'flashcards.portable.error.titleRequired':
+    'Informe o título do baralho para importar CSV ou TSV.',
+  'flashcards.portable.error.invalidPayload':
+    'O conteúdo não pôde ser importado. Revise o formato, títulos e colunas (1 a 100 cartões).',
+  'flashcards.portable.error.reusedOperation':
+    'Esta importação já foi enviada com outros dados. Tente novamente.',
+  'flashcards.portable.error.importFailed':
+    'Não foi possível importar o baralho agora. Tente novamente.',
+} as const

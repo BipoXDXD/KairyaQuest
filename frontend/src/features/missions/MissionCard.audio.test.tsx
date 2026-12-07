@@ -87,6 +87,12 @@ async function completeWith(
   reward: Reward,
   options: { thinking?: boolean; audio?: ReturnType<typeof rig>['audio'] } = {},
 ) {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    media: query,
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }))
   const mission: Mission = { ...pendente, mission_type: type }
   const done: MissionCompletion = { ...mission, state: 'concluida', reward }
   routeFetch({
@@ -130,8 +136,9 @@ describe('MissionCard -- o efeito da conclusao', () => {
 
     const status = screen.getByTestId('mission-completion-status')
     expect(within(status).getByTestId('reward-level-up')).toBeInTheDocument()
-    const turntable = screen.getByTestId('kairya-turntable-placeholder')
+    const turntable = screen.getByTestId('kairya-turntable')
     expect(status).not.toContainElement(turntable)
+    expect(status).not.toContainElement(screen.getByTestId('kairya-turntable-toggle'))
   })
 
   it('nivel e conquista juntos tocam um unico efeito', async () => {

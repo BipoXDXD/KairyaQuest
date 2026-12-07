@@ -1,5 +1,5 @@
 import { createRef } from 'react'
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -164,8 +164,9 @@ describe('pages/Flashcards', () => {
     expect(heading).toHaveAttribute('tabindex', '-1')
     expect(heading.closest('header')).toHaveClass('area-hero', 'area-hero--flashcards')
 
-    await screen.findByText('Python Basico')
-    await screen.findByText('Baralho Offline')
+    const deckList = screen.getByTestId('flashcards-deck-list')
+    await within(deckList).findByText('Python Basico')
+    await within(deckList).findByText('Baralho Offline')
     expect(ref.current?.getStatus().sync.offline).toBe(false)
     expect(onDueCountChange).toHaveBeenCalledWith(1)
 
@@ -328,6 +329,162 @@ describe('pages/Flashcards', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10))
     })
+
+    const audit = await axe.run(view.container)
+    expect(audit.violations).toEqual([])
+  })
+
+  it('suporta renomear baralho, arquivar cartao e baralho, exportar e importar na pagina', async () => {
+    const createObjectURL = vi.fn(() => 'blob:page-url')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    routeFetch({
+      'GET /api/flashcards/decks': () =>
+        Response.json({
+          items: [
+            {
+              id: 1,
+              title: 'Python Basico',
+              mission_id: null,
+              content_version: 1,
+              created_at: '2026-12-04T08:00:00Z',
+              updated_at: '2026-12-04T08:00:00Z',
+              card_count: 1,
+              due_count: 1,
+            },
+          ],
+          next_cursor: null,
+          total_decks: 1,
+        }),
+      'GET /api/flashcards/decks/1/download': () =>
+        Response.json({
+          schema_version: 1,
+          schedule_version: 1,
+          account_id: scope.accountId,
+          generated_at: '2026-12-04T10:00:00Z',
+          deck: {
+            id: 1,
+            title: 'Python Basico',
+            mission_id: null,
+            content_version: 1,
+            created_at: '2026-12-04T08:00:00Z',
+            updated_at: '2026-12-04T08:00:00Z',
+          },
+          cards: [
+            {
+              id: 10,
+              deck_id: 1,
+              question: 'O que e slice?',
+              answer: 'Fatiamento.',
+              subject: 'Listas',
+              content_version: 1,
+              review_version: 0,
+              step: 0,
+              due_at: '2026-12-04T09:00:00Z',
+              created_at: '2026-12-04T08:00:00Z',
+              last_reviewed_at: null,
+            },
+          ],
+        }),
+      'PATCH /api/flashcards/decks/1': () =>
+        Response.json({
+          id: 1,
+          title: 'Python Avancado',
+          mission_id: null,
+          content_version: 2,
+          created_at: '2026-12-04T08:00:00Z',
+          updated_at: '2026-12-04T12:00:00Z',
+        }),
+      'DELETE /api/flashcards/cards/10': () =>
+        Response.json({ id: 10, deck_id: 1, archived_at: '2026-12-04T12:05:00Z' }),
+      'DELETE /api/flashcards/decks/1': () =>
+        Response.json({ id: 1, archived_at: '2026-12-04T12:10:00Z' }),
+      'GET /api/flashcards/decks/1/export?format=json': () =>
+        new Response('{"schema_version":1,"title":"Python Avancado","cards":[]}', {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="deck-1.json"',
+          },
+        }),
+      'POST /api/flashcards/decks/import': () =>
+        Response.json(
+          {
+            operation_id: '33333333-3333-4333-8333-333333333333',
+            deck: {
+              id: 4,
+              title: 'Deck Importado',
+              mission_id: null,
+              content_version: 1,
+              created_at: '2026-12-04T12:15:00Z',
+              updated_at: '2026-12-04T12:15:00Z',
+            },
+            imported_count: 1,
+            card_ids: [40],
+          },
+          { status: 201 },
+        ),
+    })
+
+    const view = renderWithI18n(<Flashcards scope={scope} />)
+    const deckList = screen.getByTestId('flashcards-deck-list')
+    await within(deckList).findByText('Python Basico')
+
+    // Baixa para habilitar edicao do cartao e depois renomeia o baralho
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Baixar offline' }))
+    })
+    fireEvent.click(screen.getByTestId('deck-rename-toggle'))
+    fireEvent.change(screen.getByLabelText('Novo título de Python Basico'), {
+      target: { value: 'Python Avancado' },
+    })
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('deck-rename-form'))
+    })
+    await within(deckList).findByText('Python Avancado')
+
+    // Exporta JSON
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('deck-export-json'))
+    })
+    expect(screen.getByTestId('deck-export-status')).toHaveTextContent('deck-1.json')
+
+    // Importa TSV
+    fireEvent.change(screen.getByTestId('deck-import-format'), { target: { value: 'tsv' } })
+    fireEvent.change(screen.getByTestId('deck-import-title'), {
+      target: { value: 'Deck Importado' },
+    })
+    fireEvent.change(screen.getByTestId('deck-import-payload'), {
+      target: { value: 'P1\tR1\tS1' },
+    })
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('deck-import-form'))
+    })
+    await within(deckList).findByText('Deck Importado')
+
+    // Arquiva cartao pelo CardEditor
+    fireEvent.click(screen.getByText('Editar cartões (1)'))
+    fireEvent.click(screen.getByRole('button', { name: 'Editar: O que e slice?' }))
+    fireEvent.click(screen.getByTestId('card-archive-button'))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar arquivamento' }))
+    })
+    await screen.findByText('Cartão arquivado.')
+
+    // Volta para baralhos e arquiva o baralho 1
+    const nav = screen.getByRole('navigation', { name: 'Seções de flashcards' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
+    fireEvent.click(screen.getAllByTestId('deck-archive-button')[1])
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar arquivamento' }))
+    })
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('flashcards-deck-list')).queryByText('Python Avancado'),
+      ).not.toBeInTheDocument(),
+    )
 
     const audit = await axe.run(view.container)
     expect(audit.violations).toEqual([])

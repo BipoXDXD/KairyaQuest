@@ -13,7 +13,7 @@ import { flushSync } from 'react-dom'
 import type { SessionStore } from '../features/auth'
 import type { LanternTrailHandle } from '../features/campaigns'
 import type { DraftEditorTarget } from '../features/drafts'
-import { countLocalDueCards } from '../features/flashcards'
+import { countLocalDueCards, listOutbox } from '../features/flashcards'
 import { KairyaBubble } from '../features/kairya'
 import { TutorPanel, type TutorPanelHandle } from '../features/tutoring'
 import { Campaigns } from '../pages/Campaigns'
@@ -38,7 +38,8 @@ import { useAudio } from '../shared/audio/useAudio'
 import { useT } from '../shared/i18n/useT'
 import { flushLocalWrites } from '../shared/storage/localSessionBridge'
 import type { MeRead, SessionScope } from '../shared/types/account'
-import { StatusLine } from '../shared/ui'
+import { ErrorBoundary, StatusLine } from '../shared/ui'
+import { OfflineStatusBanner } from './OfflineStatusBanner'
 import { SideNav } from './SideNav'
 import type { Area } from './areas'
 import { openDraftEditor, type DraftEditors } from './draftEditors'
@@ -133,15 +134,22 @@ export function AppShell({
   )
   const [planResourceKey, setPlanResourceKey] = useState<string | undefined>(undefined)
   const [dueFlashcardsCount, setDueFlashcardsCount] = useState(0)
+  const [pendingSyncCount, setPendingSyncCount] = useState(0)
 
   useEffect(() => {
     let active = true
-    void countLocalDueCards(scope)
-      .then((count) => {
-        if (active) setDueFlashcardsCount(count)
+    void Promise.all([countLocalDueCards(scope), listOutbox(scope)])
+      .then(([count, outbox]) => {
+        if (active) {
+          setDueFlashcardsCount(count)
+          setPendingSyncCount(outbox.length)
+        }
       })
       .catch(() => {
-        if (active) setDueFlashcardsCount(0)
+        if (active) {
+          setDueFlashcardsCount(0)
+          setPendingSyncCount(0)
+        }
       })
     return () => {
       active = false
@@ -310,16 +318,9 @@ export function AppShell({
             </div>
           )}
 
-          {(isOffline || activitySnapshot.frozen) && (
+          {(isOffline || pendingSyncCount > 0 || activitySnapshot.frozen) && (
             <div className="mb-4 flex flex-col gap-2">
-              {isOffline && (
-                <p
-                  role="status"
-                  className="rounded-ui border border-border-subtle bg-bg-surface p-3 text-sm text-text-muted"
-                >
-                  {t('shell.offlineNotice')}
-                </p>
-              )}
+              <OfflineStatusBanner offline={isOffline} pendingSyncCount={pendingSyncCount} />
               {activitySnapshot.frozen && (
                 <p
                   role="alert"
@@ -334,80 +335,82 @@ export function AppShell({
           <SoundInvite />
           <KairyaBubble />
 
-          <Headquarters
-            ref={headquarters}
-            hidden={route.kind !== 'headquarters'}
-            scope={scope}
-            activity={activity}
-          />
-
-          {route.kind === 'campaigns' && (
-            <Campaigns
-              ref={campaigns}
+          <ErrorBoundary resetKey={route.kind}>
+            <Headquarters
+              ref={headquarters}
+              hidden={route.kind !== 'headquarters'}
               scope={scope}
               activity={activity}
-              initialResourceKey={planResourceKey}
-              onOpenHeadquarters={() => navigateArea('headquarters')}
             />
-          )}
 
-          {route.kind === 'flashcards' && (
-            <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
-              <LazyFlashcards
+            {route.kind === 'campaigns' && (
+              <Campaigns
+                ref={campaigns}
                 scope={scope}
                 activity={activity}
-                initialDeckId={route.deckId}
-                initialSection={flashcardsSection}
-                readOnly={activitySnapshot.frozen}
-                onDueCountChange={setDueFlashcardsCount}
+                initialResourceKey={planResourceKey}
+                onOpenHeadquarters={() => navigateArea('headquarters')}
               />
-              <LazyRouteFocus
-                targetId={FLASHCARDS_HEADING_ID}
-                area="flashcards"
-                pendingRef={pendingLazyFocus}
-              />
-            </Suspense>
-          )}
+            )}
 
-          {route.kind === 'drafts' && (
-            <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
-              <LazyDrafts
-                scope={scope}
-                activity={activity}
-                readOnly={activitySnapshot.frozen}
-                onOpen={handleOpenDraftTarget}
-              />
-              <LazyRouteFocus
-                targetId={DRAFTS_HEADING_ID}
-                area="drafts"
-                pendingRef={pendingLazyFocus}
-              />
-            </Suspense>
-          )}
+            {route.kind === 'flashcards' && (
+              <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
+                <LazyFlashcards
+                  scope={scope}
+                  activity={activity}
+                  initialDeckId={route.deckId}
+                  initialSection={flashcardsSection}
+                  readOnly={activitySnapshot.frozen}
+                  onDueCountChange={setDueFlashcardsCount}
+                />
+                <LazyRouteFocus
+                  targetId={FLASHCARDS_HEADING_ID}
+                  area="flashcards"
+                  pendingRef={pendingLazyFocus}
+                />
+              </Suspense>
+            )}
 
-          {route.kind === 'sessions' && (
-            <div className="flex flex-col gap-6">
-              <SessionsPage
-                scope={scope}
-                account={account}
-                offlineReady={offlineReady}
-                activity={activity}
-                store={store}
-                readOnly={activitySnapshot.frozen}
-                onLoggedOut={onLoggedOut}
-              />
-              {(updateSlot.status === 'unsupported' || updateSlot.status === 'failed') && (
-                <UpdateNotice registration={updateSlot.status} />
-              )}
-            </div>
-          )}
+            {route.kind === 'drafts' && (
+              <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
+                <LazyDrafts
+                  scope={scope}
+                  activity={activity}
+                  readOnly={activitySnapshot.frozen}
+                  onOpen={handleOpenDraftTarget}
+                />
+                <LazyRouteFocus
+                  targetId={DRAFTS_HEADING_ID}
+                  area="drafts"
+                  pendingRef={pendingLazyFocus}
+                />
+              </Suspense>
+            )}
 
-          {route.kind === 'not-found' && (
-            <NotFoundPage
-              homeHref={APP_PATHS.headquarters}
-              onNavigateHome={() => navigateArea('headquarters')}
-            />
-          )}
+            {route.kind === 'sessions' && (
+              <div className="flex flex-col gap-6">
+                <SessionsPage
+                  scope={scope}
+                  account={account}
+                  offlineReady={offlineReady}
+                  activity={activity}
+                  store={store}
+                  readOnly={activitySnapshot.frozen}
+                  onLoggedOut={onLoggedOut}
+                />
+                {(updateSlot.status === 'unsupported' || updateSlot.status === 'failed') && (
+                  <UpdateNotice registration={updateSlot.status} />
+                )}
+              </div>
+            )}
+
+            {route.kind === 'not-found' && (
+              <NotFoundPage
+                homeHref={APP_PATHS.headquarters}
+                onNavigateHome={() => navigateArea('headquarters')}
+              />
+            )}
+          </ErrorBoundary>
 
           {installController !== null && (
             <div className="mt-6">

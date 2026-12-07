@@ -1,15 +1,26 @@
 // Superficie publica da feature flashcards: outras areas e app importam apenas daqui.
 export { CardEditor, type CardEditorProps } from './CardEditor'
+export {
+  DeckImportExportPanel,
+  MAX_IMPORT_BYTES,
+  type DeckImportExportPanelProps,
+} from './DeckImportExportPanel'
 export { DeckList, type DeckListProps } from './DeckList'
+export { DeckManageControls, type DeckManageControlsProps } from './DeckManageControls'
 export { ReviewSession, type ReviewSessionProps } from './ReviewSession'
 export { SuggestionEditor, type SuggestionEditorProps } from './SuggestionEditor'
 export { SyncStatus, type SyncStatusProps } from './SyncStatus'
 export {
+  archiveCard,
+  archiveDeck,
   createCards,
   createDeck,
   createSuggestions,
   downloadDeckSnapshot,
+  exportDeck,
+  importDeck,
   listDecks,
+  renameDeck,
   syncReviewsApi,
   updateCard,
   type ListDecksOptions,
@@ -71,13 +82,20 @@ export {
 } from './storage'
 export { countLocalDueCards } from './dueCount'
 export type {
+  CardArchiveRead,
   CardInput,
   CardPatch,
   CardRead,
   CardsCreate,
   CardsCreated,
+  DeckArchiveRead,
   DeckCreate,
+  DeckExportResult,
+  DeckImportFormat,
+  DeckImportRead,
+  DeckImportRequest,
   DeckListRead,
+  DeckPatch,
   DeckRead,
   DeckSnapshot,
   DeckSummaryRead,

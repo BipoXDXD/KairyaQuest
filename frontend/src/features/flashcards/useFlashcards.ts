@@ -1,21 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { SessionChangedError } from '../../shared/api/sessionContext'
-import { DRAFT_TTL_MS, snapshotScope, type DraftCodec } from '../../shared/storage/codecs'
-import { readDraft, saveDraft } from '../../shared/storage/draftRepository'
-import { registerLocalWriteFlusher } from '../../shared/storage/localSessionBridge'
+import {
+  DRAFT_TTL_MS,
+  ownerEntries,
+  requestResult,
+  snapshotScope,
+  type DraftCodec,
+} from '../../shared/storage/codecs'
+import { readDraft, saveDraft, withLocalDatabase } from '../../shared/storage/draftRepository'
+import { registerLocalWriteFlusher, trackLocalWrite } from '../../shared/storage/localSessionBridge'
 import type { SessionScope } from '../../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../../shared/types/activity'
 import {
+  archiveCard as archiveCardApi,
+  archiveDeck as archiveDeckApi,
   createCards,
   createDeck,
   createSuggestions,
   downloadDeckSnapshot,
+  exportDeck as exportDeckApi,
+  importDeck as importDeckApi,
   listDecks,
+  renameDeck as renameDeckApi,
   syncReviewsApi,
   updateCard,
 } from './api'
-import type { StoredDeckRecord, StoredPendingReview, StoredReviewReceipt } from './codecs'
+import {
+  decodeDeckRecord,
+  decodeReviewRecord,
+  deckResourceKey,
+  type StoredDeckRecord,
+  type StoredPendingReview,
+  type StoredReviewReceipt,
+} from './codecs'
 import {
   CARD_EDITOR_DRAFT_KEY,
   MAX_ANSWER_LENGTH,
@@ -51,7 +69,17 @@ import {
   saveDownload,
   type SyncSummary,
 } from './storage'
-import type { CardRead, DeckSummaryRead, ReviewEvent, ReviewResult } from './types'
+import type {
+  CardRead,
+  DeckExportResult,
+  DeckImportFormat,
+  DeckImportRead,
+  DeckImportRequest,
+  DeckRead,
+  DeckSummaryRead,
+  ReviewEvent,
+  ReviewResult,
+} from './types'
 
 export type DraftWriteStatus = 'idle' | 'saving' | 'saved' | 'error'
 
@@ -126,6 +154,9 @@ export interface UseFlashcardsResult {
   savingSuggestions: boolean
   suggestionError: unknown
   suggestionSuccessCount: number | null
+  manageError: unknown
+  importError: unknown
+  exportError: unknown
   studyStatus: FlashcardsStudyStatus
   syncStatus: FlashcardsSyncStatus
   editorStatus: FlashcardsEditorStatus
@@ -134,6 +165,11 @@ export interface UseFlashcardsResult {
   selectDeck: (deckId: number | null) => void
   downloadDeck: (deckId: number) => Promise<boolean>
   removeDownload: (deckId: number) => Promise<boolean>
+  renameDeck: (deckId: number, title: string, expectedContentVersion: number) => Promise<boolean>
+  archiveDeck: (deckId: number) => Promise<boolean>
+  archiveCard: (cardId: number, deckId: number) => Promise<boolean>
+  exportDeck: (deckId: number, format: DeckImportFormat) => Promise<DeckExportResult | null>
+  importDeck: (request: DeckImportRequest) => Promise<DeckImportRead | null>
   revealAnswer: () => void
   submitReview: (result: ReviewResult) => Promise<boolean>
   syncNow: () => Promise<SyncSummary | null>
@@ -305,6 +341,105 @@ class DraftLane<T> {
 
 const defaultNow = () => new Date().toISOString()
 
+async function updateLocalDeckMetadata(scope: SessionScope, deck: DeckRead): Promise<void> {
+  const captured = snapshotScope(scope)
+  const key = deckResourceKey(deck.id)
+  await trackLocalWrite(captured, `flashcards:rename:${key}`, () =>
+    withLocalDatabase((db) =>
+      db.withOwnerTransaction(captured, ['downloaded_decks'], 'readwrite', async (tx) => {
+        const store = tx.objectStore('downloaded_decks')
+        const raw = await requestResult(store.get([captured.accountId, key]))
+        if (raw === undefined) return
+        const existing = decodeDeckRecord(raw, captured, key)
+        const updated: StoredDeckRecord = {
+          ...existing,
+          updated_at: deck.updated_at,
+          authoritative: {
+            deck: { ...deck },
+            cards: existing.authoritative.cards,
+          },
+        }
+        await requestResult(store.put(updated, [captured.accountId, key]))
+      }),
+    ),
+  )
+}
+
+async function purgeLocalDeck(scope: SessionScope, deckId: number): Promise<void> {
+  const captured = snapshotScope(scope)
+  const key = deckResourceKey(deckId)
+  await trackLocalWrite(captured, `flashcards:archive-deck:${deckId}`, () =>
+    withLocalDatabase((db) =>
+      db.withOwnerTransaction(
+        captured,
+        ['downloaded_decks', 'review_events'],
+        'readwrite',
+        async (tx) => {
+          await requestResult(tx.objectStore('downloaded_decks').delete([captured.accountId, key]))
+          const reviewStore = tx.objectStore('review_events')
+          const entries = await ownerEntries(reviewStore, captured.accountId)
+          for (const entry of entries) {
+            const parsed = decodeReviewRecord(entry.value, entry.key)
+            if (parsed.state !== 'receipt' && parsed.deck_id === deckId) {
+              await requestResult(reviewStore.delete([captured.accountId, entry.key]))
+            }
+          }
+        },
+      ),
+    ),
+  )
+}
+
+async function purgeLocalCard(
+  scope: SessionScope,
+  deckId: number,
+  cardId: number,
+  nowIso: string,
+): Promise<boolean> {
+  const captured = snapshotScope(scope)
+  const key = deckResourceKey(deckId)
+  let wasDue = false
+  await trackLocalWrite(captured, `flashcards:archive-card:${cardId}`, () =>
+    withLocalDatabase((db) =>
+      db.withOwnerTransaction(
+        captured,
+        ['downloaded_decks', 'review_events'],
+        'readwrite',
+        async (tx) => {
+          const deckStore = tx.objectStore('downloaded_decks')
+          const raw = await requestResult(deckStore.get([captured.accountId, key]))
+          if (raw !== undefined) {
+            const existing = decodeDeckRecord(raw, captured, key)
+            const target = existing.projected.cards.find((card) => card.id === cardId)
+            wasDue =
+              target !== undefined && parseUtcInstant(target.due_at) <= parseUtcInstant(nowIso)
+            const nextDeck: StoredDeckRecord = {
+              ...existing,
+              authoritative: {
+                deck: existing.authoritative.deck,
+                cards: existing.authoritative.cards.filter((card) => card.id !== cardId),
+              },
+              projected: {
+                cards: existing.projected.cards.filter((card) => card.id !== cardId),
+              },
+            }
+            await requestResult(deckStore.put(nextDeck, [captured.accountId, key]))
+          }
+          const reviewStore = tx.objectStore('review_events')
+          const entries = await ownerEntries(reviewStore, captured.accountId)
+          for (const entry of entries) {
+            const parsed = decodeReviewRecord(entry.value, entry.key)
+            if (parsed.state !== 'receipt' && parsed.event.card_id === cardId) {
+              await requestResult(reviewStore.delete([captured.accountId, entry.key]))
+            }
+          }
+        },
+      ),
+    ),
+  )
+  return wasDue
+}
+
 export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResult {
   const {
     scope,
@@ -333,6 +468,10 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
   const [ready, setReady] = useState(false)
   const [isOffline, setIsOffline] = useState(() => !navigator.onLine)
   const [decks, setDecks] = useState<DeckSummaryRead[]>([])
+  const decksRef = useRef(decks)
+  useEffect(() => {
+    decksRef.current = decks
+  }, [decks])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [totalDecks, setTotalDecks] = useState(0)
   const [loadingDecks, setLoadingDecks] = useState(false)
@@ -374,6 +513,9 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
   const [savingSuggestions, setSavingSuggestions] = useState(false)
   const [suggestionError, setSuggestionError] = useState<unknown>(null)
   const [suggestionSuccessCount, setSuggestionSuccessCount] = useState<number | null>(null)
+  const [manageError, setManageError] = useState<unknown>(null)
+  const [importError, setImportError] = useState<unknown>(null)
+  const [exportError, setExportError] = useState<unknown>(null)
 
   useEffect(() => {
     const onLineChanged = () => setIsOffline(!navigator.onLine)
@@ -519,6 +661,9 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
       setSuggestionWriteStatus('idle')
       setSuggestionError(null)
       setSuggestionSuccessCount(null)
+      setManageError(null)
+      setImportError(null)
+      setExportError(null)
 
       let hydrated = false
       try {
@@ -952,6 +1097,9 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
       setSuggestionDraft(next)
       setSuggestionError(null)
       setSuggestionSuccessCount(null)
+      setManageError(null)
+      setImportError(null)
+      setExportError(null)
       suggestionLaneRef.current.schedule(
         captured,
         next,
@@ -1151,6 +1299,159 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
     })
   }, [isCurrent, scheduleSuggestionDraft, withActivity])
 
+  const renameDeck = useCallback(
+    (deckId: number, title: string, expectedContentVersion: number): Promise<boolean> => {
+      setManageError(null)
+      return withActivity(setManageError, async (captured, gen) => {
+        if (validatePlainField(title, MAX_TITLE_LENGTH) !== null) {
+          setManageError(new FlashcardValidationError())
+          return false
+        }
+        try {
+          const updated = await renameDeckApi(captured, deckId, {
+            title: title.trim(),
+            expected_content_version: expectedContentVersion,
+          })
+          await updateLocalDeckMetadata(captured, updated)
+          await reloadLocalState(captured, gen)
+          if (!isCurrent(gen)) return false
+          setDecks((prev) =>
+            prev.map((deck) =>
+              deck.id === deckId
+                ? {
+                    ...deck,
+                    title: updated.title,
+                    content_version: updated.content_version,
+                    updated_at: updated.updated_at,
+                  }
+                : deck,
+            ),
+          )
+          return true
+        } catch (error) {
+          if (isCurrent(gen)) {
+            setManageError(error)
+          }
+          return false
+        }
+      })
+    },
+    [isCurrent, reloadLocalState, withActivity],
+  )
+
+  const archiveDeck = useCallback(
+    (deckId: number): Promise<boolean> => {
+      setManageError(null)
+      return withActivity(setManageError, async (captured, gen) => {
+        try {
+          await archiveDeckApi(captured, deckId)
+          await purgeLocalDeck(captured, deckId)
+          await reloadLocalState(captured, gen)
+          if (!isCurrent(gen)) return false
+          setDecks((prev) => prev.filter((deck) => deck.id !== deckId))
+          setTotalDecks((n) => Math.max(0, n - 1))
+          setActiveDeckId((current) => (current === deckId ? null : current))
+          return true
+        } catch (error) {
+          if (isCurrent(gen)) {
+            setManageError(error)
+          }
+          return false
+        }
+      })
+    },
+    [isCurrent, reloadLocalState, withActivity],
+  )
+
+  const archiveCard = useCallback(
+    (cardId: number, deckId: number): Promise<boolean> => {
+      setEditorError(null)
+      setEditorSuccessMessage(null)
+      return withActivity(setEditorError, async (captured, gen) => {
+        try {
+          await archiveCardApi(captured, cardId)
+          const wasDue = await purgeLocalCard(captured, deckId, cardId, now())
+          await reloadLocalState(captured, gen)
+          if (!isCurrent(gen)) return false
+          setDecks((prev) =>
+            prev.map((deck) =>
+              deck.id === deckId
+                ? {
+                    ...deck,
+                    card_count: Math.max(0, deck.card_count - 1),
+                    due_count: wasDue ? Math.max(0, deck.due_count - 1) : deck.due_count,
+                  }
+                : deck,
+            ),
+          )
+          if (editorDraftRef.current.cardId === cardId) {
+            scheduleEditorDraft(emptyCardEditorDraft(deckId), captured, gen)
+          }
+          setEditorSuccessMessage('card_archived')
+          return true
+        } catch (error) {
+          if (isCurrent(gen)) {
+            setEditorError(error)
+          }
+          return false
+        }
+      })
+    },
+    [isCurrent, now, reloadLocalState, scheduleEditorDraft, withActivity],
+  )
+
+  const exportDeck = useCallback(
+    async (deckId: number, format: DeckImportFormat): Promise<DeckExportResult | null> => {
+      setExportError(null)
+      const captured = scopeRef.current
+      const gen = generationRef.current
+      try {
+        return await exportDeckApi(captured, deckId, format)
+      } catch (error) {
+        if (isCurrent(gen)) {
+          setExportError(error)
+        }
+        return null
+      }
+    },
+    [isCurrent],
+  )
+
+  const importDeck = useCallback(
+    async (request: DeckImportRequest): Promise<DeckImportRead | null> => {
+      setImportError(null)
+      let imported: DeckImportRead | null = null
+      await withActivity(setImportError, async (captured, gen) => {
+        try {
+          const result = await importDeckApi(captured, request)
+          if (!isCurrent(gen)) return false
+          imported = result
+          const isNewDeck = !decksRef.current.some((d) => d.id === result.deck.id)
+          setDecks((prev) => [
+            {
+              ...result.deck,
+              card_count: result.imported_count,
+              due_count: result.imported_count,
+            },
+            ...prev.filter((d) => d.id !== result.deck.id),
+          ])
+          if (isNewDeck) {
+            setTotalDecks((n) => n + 1)
+          }
+          setActiveDeckId(result.deck.id)
+          return true
+        } catch (error) {
+          if (isCurrent(gen)) {
+            setImportError(error)
+          }
+          return false
+        }
+      })
+      return imported
+    },
+    [isCurrent, withActivity],
+  )
+
   const studyStatus = useMemo<FlashcardsStudyStatus>(
     () => ({
       activeDeckId,
@@ -1221,6 +1522,9 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
     savingSuggestions,
     suggestionError,
     suggestionSuccessCount,
+    manageError,
+    importError,
+    exportError,
     studyStatus,
     syncStatus,
     editorStatus,
@@ -1229,6 +1533,11 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
     selectDeck,
     downloadDeck,
     removeDownload,
+    renameDeck,
+    archiveDeck,
+    archiveCard,
+    exportDeck,
+    importDeck,
     revealAnswer,
     submitReview,
     syncNow,

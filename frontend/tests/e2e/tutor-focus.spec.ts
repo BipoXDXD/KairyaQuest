@@ -79,6 +79,13 @@ async function fixtures(
       flashcards_reviewed_7d: 0,
       flashcards_retention_rate: null,
     },
+    '/api/progress/analytics': {
+      window_days: 30,
+      timezone: 'America/Sao_Paulo',
+      daily_activity: [],
+      due_forecast_7d: [],
+      deck_retention: [],
+    },
   }
   await page.route('**/api/**', async (route) => {
     const request = route.request()

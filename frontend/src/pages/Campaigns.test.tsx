@@ -8,6 +8,14 @@ import { Campaigns } from './Campaigns'
 import { CAMPAIGNS_HEADING_ID } from './headings'
 
 const semPlano = () => Response.json({ plan: null, streak: 0, days_to_milestone: 7 })
+const analyticsVazio = () =>
+  Response.json({
+    window_days: 30,
+    timezone: 'America/Sao_Paulo',
+    daily_activity: [],
+    due_forecast_7d: [],
+    deck_retention: [],
+  })
 
 describe('Campaigns', () => {
   afterEach(() => {
@@ -15,7 +23,10 @@ describe('Campaigns', () => {
   })
 
   it('anuncia Campanhas no titulo de nivel 1, dentro da secao, focavel por programa', async () => {
-    routeFetch({ 'GET /api/plans/current': semPlano })
+    routeFetch({
+      'GET /api/plans/current': semPlano,
+      'GET /api/progress/analytics?days=30': analyticsVazio,
+    })
 
     renderWithI18n(<Campaigns />)
 
@@ -31,10 +42,14 @@ describe('Campaigns', () => {
     // resposta chega depois do fim do teste e o React avisa "not wrapped in
     // act(...)".
     expect(await screen.findByTestId('trail-no-plan')).toBeInTheDocument()
+    expect(await screen.findByTestId('study-analytics-panel')).toBeInTheDocument()
   })
 
   it('o cabeçalho da área usa a cena de Campanhas', async () => {
-    routeFetch({ 'GET /api/plans/current': semPlano })
+    routeFetch({
+      'GET /api/plans/current': semPlano,
+      'GET /api/progress/analytics?days=30': analyticsVazio,
+    })
 
     renderWithI18n(<Campaigns />)
 
@@ -44,7 +59,10 @@ describe('Campaigns', () => {
   })
 
   it('o texto do hero fica sobre um Panel surface, não sobre a imagem', async () => {
-    routeFetch({ 'GET /api/plans/current': semPlano })
+    routeFetch({
+      'GET /api/plans/current': semPlano,
+      'GET /api/progress/analytics?days=30': analyticsVazio,
+    })
 
     renderWithI18n(<Campaigns />)
 
@@ -55,7 +73,10 @@ describe('Campaigns', () => {
   })
 
   it('o h1 continua sendo o primeiro heading', async () => {
-    routeFetch({ 'GET /api/plans/current': semPlano })
+    routeFetch({
+      'GET /api/plans/current': semPlano,
+      'GET /api/progress/analytics?days=30': analyticsVazio,
+    })
 
     renderWithI18n(<Campaigns />)
 
@@ -64,7 +85,10 @@ describe('Campaigns', () => {
   })
 
   it('em inglês, o título e a nota vêm do catálogo', async () => {
-    routeFetch({ 'GET /api/plans/current': semPlano })
+    routeFetch({
+      'GET /api/plans/current': semPlano,
+      'GET /api/progress/analytics?days=30': analyticsVazio,
+    })
 
     renderWithI18n(<Campaigns />, { locale: 'en' })
 
@@ -73,20 +97,30 @@ describe('Campaigns', () => {
       screen.getByText('The whole week, day by day, and the special mission.'),
     ).toBeInTheDocument()
     expect(await screen.findByTestId('trail-no-plan')).toBeInTheDocument()
+    expect(await screen.findByTestId('study-analytics-empty')).toBeInTheDocument()
   })
 
   it('compoe a trilha de lanternas da semana, abaixo do titulo da area', async () => {
-    routeFetch({ 'GET /api/plans/current': semPlano })
+    routeFetch({
+      'GET /api/plans/current': semPlano,
+      'GET /api/progress/analytics?days=30': analyticsVazio,
+    })
 
     renderWithI18n(<Campaigns />)
 
     expect(await screen.findByTestId('trail-no-plan')).toBeInTheDocument()
     const trilha = screen.getByRole('region', { name: 'Trilha de lanternas da semana' })
     expect(within(screen.getByTestId('campaigns')).getByTestId('campaign-trail')).toBe(trilha)
+    expect(
+      within(screen.getByTestId('campaigns')).getByTestId('study-analytics-panel'),
+    ).toBeVisible()
   })
 
   it('em ingles, o cabecalho sai do catalogo', async () => {
-    routeFetch({ 'GET /api/plans/current': semPlano })
+    routeFetch({
+      'GET /api/plans/current': semPlano,
+      'GET /api/progress/analytics?days=30': analyticsVazio,
+    })
 
     renderWithI18n(<Campaigns />, { locale: 'en' })
 
@@ -103,6 +137,7 @@ describe('Campaigns', () => {
     const fetchMock = routeFetch({
       'GET /api/plans/current': () =>
         Response.json({ plan: null, streak, days_to_milestone: 7 - streak }),
+      'GET /api/progress/analytics?days=30': analyticsVazio,
     })
     const ref = createRef<LanternTrailHandle>()
 

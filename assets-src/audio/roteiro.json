@@ -242,6 +242,18 @@
       "file": "frontend/public/audio/pt-BR/flashcards_done_2.mp3"
     },
     {
+      "id": "deck_imported_1",
+      "locale": "pt-BR",
+      "text": "Baralho pronto na mesa. Quando quiser, começamos a primeira rodada de revisão.",
+      "file": "frontend/public/audio/pt-BR/deck_imported_1.mp3"
+    },
+    {
+      "id": "prefs_saved_1",
+      "locale": "pt-BR",
+      "text": "Preferências guardadas. Vou respeitar seu ritmo e seu horário de descanso.",
+      "file": "frontend/public/audio/pt-BR/prefs_saved_1.mp3"
+    },
+    {
       "id": "greet_morning_1",
       "locale": "en",
       "text": "Good morning. What's today's first step?",
@@ -480,6 +492,18 @@
       "locale": "en",
       "text": "Cards caught up. Tomorrow builds on what you reviewed.",
       "file": "frontend/public/audio/en/flashcards_done_2.mp3"
+    },
+    {
+      "id": "deck_imported_1",
+      "locale": "en",
+      "text": "Deck is ready on the table. Start your first review round anytime.",
+      "file": "frontend/public/audio/en/deck_imported_1.mp3"
+    },
+    {
+      "id": "prefs_saved_1",
+      "locale": "en",
+      "text": "Preferences saved. I will respect your pace and your quiet hours.",
+      "file": "frontend/public/audio/en/prefs_saved_1.mp3"
     }
   ],
   "sfx": [

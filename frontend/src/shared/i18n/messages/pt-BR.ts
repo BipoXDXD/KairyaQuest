@@ -8,6 +8,9 @@
  *   do zero difere), escolhidas por `plural`;
  * - interpolacao `{nome}`; numero e data chegam ja formatados por `Intl.*`.
  */
+import { phase3AnalyticsFlashcardsPtBR } from './phase3AnalyticsFlashcards.pt-BR'
+import { phase3PrefsShellPtBR } from './phase3PrefsShell.pt-BR'
+
 export const ptBR = {
   'shell.locale.label': 'Idioma',
   'shell.locale.ptBR': 'PT, Português (Brasil)',
@@ -58,6 +61,10 @@ export const ptBR = {
   'kairya.lines.focus_resumed_1': 'De volta ao foco. Segue do ponto onde parou.',
   'kairya.lines.flashcards_done_1': 'Revisão concluída. O que ficou firme hoje dura mais.',
   'kairya.lines.flashcards_done_2': 'Cartas em dia. Amanhã você colhe o que revisou.',
+  'kairya.lines.deck_imported_1':
+    'Baralho pronto na mesa. Quando quiser, começamos a primeira rodada de revisão.',
+  'kairya.lines.prefs_saved_1':
+    'Preferências guardadas. Vou respeitar seu ritmo e seu horário de descanso.',
   'kairya.face.neutral': 'Kairya, serena, com as mãos juntas à frente',
   'kairya.face.listening': 'Kairya ouve com a cabeça inclinada e a mão no queixo',
   'kairya.face.thinking': 'Kairya pensa, com os olhos para o alto e os dedos no grampo de jade',
@@ -1294,4 +1301,6 @@ export const ptBR = {
   'auth.security.error.wrongCurrentPassword': 'A senha atual está incorreta.',
   'auth.security.error.rejected':
     'A nova senha não foi aceita. Escolha outra com 15 a 128 caracteres, diferente da atual.',
+  ...phase3AnalyticsFlashcardsPtBR,
+  ...phase3PrefsShellPtBR,
 } as const
