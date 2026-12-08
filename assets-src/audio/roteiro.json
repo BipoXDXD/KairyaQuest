@@ -254,6 +254,36 @@
       "file": "frontend/public/audio/pt-BR/prefs_saved_1.mp3"
     },
     {
+      "id": "subject_unlocked_1",
+      "locale": "pt-BR",
+      "text": "Nova matéria destravada no mapa. O caminho acabou de abrir.",
+      "file": "frontend/public/audio/pt-BR/subject_unlocked_1.mp3"
+    },
+    {
+      "id": "subject_mastered_1",
+      "locale": "pt-BR",
+      "text": "Matéria dominada. Você fechou esse ciclo com firmeza.",
+      "file": "frontend/public/audio/pt-BR/subject_mastered_1.mp3"
+    },
+    {
+      "id": "cosmetic_equipped_1",
+      "locale": "pt-BR",
+      "text": "Novo emblema equipado no dojo. Bela escolha.",
+      "file": "frontend/public/audio/pt-BR/cosmetic_equipped_1.mp3"
+    },
+    {
+      "id": "checkin_prompt_1",
+      "locale": "pt-BR",
+      "text": "Que tal um passo curto agora para retomar o ritmo?",
+      "file": "frontend/public/audio/pt-BR/checkin_prompt_1.mp3"
+    },
+    {
+      "id": "journal_milestone_1",
+      "locale": "pt-BR",
+      "text": "Mais um marco registrado no diário. Dá para ver a evolução.",
+      "file": "frontend/public/audio/pt-BR/journal_milestone_1.mp3"
+    },
+    {
       "id": "greet_morning_1",
       "locale": "en",
       "text": "Good morning. What's today's first step?",
@@ -504,6 +534,36 @@
       "locale": "en",
       "text": "Preferences saved. I will respect your pace and your quiet hours.",
       "file": "frontend/public/audio/en/prefs_saved_1.mp3"
+    },
+    {
+      "id": "subject_unlocked_1",
+      "locale": "en",
+      "text": "New subject unlocked on the map. The path just opened.",
+      "file": "frontend/public/audio/en/subject_unlocked_1.mp3"
+    },
+    {
+      "id": "subject_mastered_1",
+      "locale": "en",
+      "text": "Subject mastered. You closed that cycle with steady work.",
+      "file": "frontend/public/audio/en/subject_mastered_1.mp3"
+    },
+    {
+      "id": "cosmetic_equipped_1",
+      "locale": "en",
+      "text": "New dojo emblem equipped. Good choice.",
+      "file": "frontend/public/audio/en/cosmetic_equipped_1.mp3"
+    },
+    {
+      "id": "checkin_prompt_1",
+      "locale": "en",
+      "text": "How about one short step right now to pick up the pace?",
+      "file": "frontend/public/audio/en/checkin_prompt_1.mp3"
+    },
+    {
+      "id": "journal_milestone_1",
+      "locale": "en",
+      "text": "Another milestone logged in the journal. You can see the progress.",
+      "file": "frontend/public/audio/en/journal_milestone_1.mp3"
     }
   ],
   "sfx": [
@@ -590,6 +650,18 @@
       "prompt": "Gentle warm resonant singing bowl tap with soft wooden overtone, calm",
       "seconds": 1,
       "file": "frontend/public/audio/sfx/focus_chime.mp3"
+    },
+    {
+      "name": "subject_unlock",
+      "prompt": "Gentle crystalline temple chime with a soft parchment scroll unfurling, calm and welcoming RPG study sound",
+      "seconds": 0.9,
+      "file": "frontend/public/audio/sfx/subject_unlock.mp3"
+    },
+    {
+      "name": "cosmetic_equip",
+      "prompt": "Soft wooden and brass seal stamp clicking gently into place with a brief warm chime, quiet RPG dojo interface sound",
+      "seconds": 0.7,
+      "file": "frontend/public/audio/sfx/cosmetic_equip.mp3"
     }
   ]
 }

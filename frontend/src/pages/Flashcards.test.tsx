@@ -10,6 +10,7 @@ import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../shared/types/activity'
 import { requestsTo, routeFetch } from '../test/fetchRoutes'
 import { renderWithI18n } from '../test/i18n'
+import { stubViewport } from '../test/viewport'
 import { Flashcards, type FlashcardsPageProps } from './Flashcards'
 import { FLASHCARDS_HEADING_ID } from './headings'
 
@@ -492,5 +493,32 @@ describe('pages/Flashcards', () => {
 
     const audit = await axe.run(view.container)
     expect(audit.violations).toEqual([])
+  })
+
+  it('mantem ritmo de grade responsiva em desktop e mobile 390x844 com alvos >= 44px e zero violacoes axe', async () => {
+    routeFetch({
+      'GET /api/flashcards/decks': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+    })
+
+    const viewport = stubViewport('mobile')
+    const view = renderWithI18n(<Flashcards scope={scope} />)
+
+    await screen.findByTestId('flashcards-deck-list')
+    await screen.findByText('Nenhum baralho encontrado')
+    const nav = screen.getByRole('navigation', { name: 'Seções de flashcards' })
+    expect(nav).toHaveClass('grid-cols-2', 'sm:flex')
+    for (const tab of within(nav).getAllByRole('button')) {
+      expect(tab).toHaveClass('min-h-11')
+    }
+    expect(screen.getByTestId('flashcards-library-grid')).toHaveClass('lg:grid-cols-12')
+    expect((await axe.run(view.container)).violations).toEqual([])
+
+    act(() => {
+      viewport.setDesktop(true)
+    })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Estudar' }))
+    expect(await screen.findByTestId('flashcards-review-session')).toBeVisible()
+    expect((await axe.run(view.container)).violations).toEqual([])
   })
 })

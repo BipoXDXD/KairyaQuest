@@ -1,7 +1,8 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import axe from 'axe-core'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../test/i18n'
+import { stubViewport } from '../test/viewport'
 import { APP_PATHS } from './routes'
 import type { Area } from './areas'
 import { SideNav } from './SideNav'
@@ -142,4 +143,35 @@ describe('SideNav', () => {
     const audit = await axe.run(view.container)
     expect(audit.violations).toEqual([])
   })
+
+  it('no mobile (390x844), usa cabecalho compacto, atalhos de utilidade e barra inferior de 5 colunas com alvos >= 44px', async () => {
+    stubViewport('mobile')
+    const view = renderWithI18n(
+      <SideNav active="drafts" onNavigate={vi.fn()} dueFlashcardsCount={2} />,
+    )
+
+    const nav = screen.getByTestId('side-nav')
+    expect(nav).toHaveClass('lg:w-64', 'lg:sticky', 'px-3', 'py-2')
+    expect(within(nav).getByText('Sua jornada de estudos')).toHaveClass('hidden', 'lg:block')
+
+    const lists = within(nav).getAllByRole('list')
+    expect(lists).toHaveLength(2)
+    expect(lists[0]).toHaveClass('mobile-bottom-nav', 'grid-cols-5')
+    expect(within(lists[0]!).getAllByRole('link')).toHaveLength(5)
+    expect(lists[1]).toHaveClass('grid-cols-2')
+    expect(within(lists[1]!).getAllByRole('link')).toHaveLength(2)
+
+    for (const link of within(nav).getAllByRole('link')) {
+      expect(link).toHaveClass('min-h-11')
+    }
+    expect(screen.getByTestId('nav-drafts')).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByTestId('nav-flashcards-due')).toHaveTextContent('2')
+
+    const audit = await axe.run(view.container)
+    expect(audit.violations).toEqual([])
+  })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })

@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionStore } from '../features/auth'
@@ -1011,4 +1012,51 @@ describe('AppShell', () => {
     fireEvent.click(goBoard)
     expect(window.location.pathname).toBe(APP_PATHS.headquarters)
   })
+
+  it(
+    'centraliza <main> com max-w-6xl no desktop e preserva responsividade no mobile 390x844 sem violações de acessibilidade',
+    { timeout: 15_000 },
+    async () => {
+      stubPrivateApis()
+      const store = new SessionStore()
+      const desktopView = renderWithI18n(
+        <AppShell scope={scopeA} account={accountA} store={store} workerRegistration={null} />,
+      )
+
+      await screen.findByTestId('missions-empty')
+      await screen.findByTestId('progress-level')
+      const mainDesktop = screen.getByRole('main')
+      expect(mainDesktop).toHaveClass(
+        'area-main',
+        'area-main--fab-clearance',
+        'mx-auto',
+        'max-w-6xl',
+      )
+      expect(mainDesktop.parentElement).toHaveClass('headquarters-layout', 'lg:flex')
+      expect((await axe.run(desktopView.container, { preload: false })).violations).toEqual([])
+
+      const onlineSpy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      act(() => {
+        window.dispatchEvent(new Event('offline'))
+      })
+      expect(await screen.findByTestId('offline-status-banner')).toBeVisible()
+      onlineSpy.mockReturnValue(true)
+      act(() => {
+        window.dispatchEvent(new Event('online'))
+      })
+      await waitFor(() => expect(screen.queryByTestId('offline-status-banner')).toBeNull())
+      onlineSpy.mockRestore()
+      desktopView.unmount()
+
+      stubViewport('mobile')
+      const mobileView = renderWithI18n(
+        <AppShell scope={scopeA} account={accountA} store={store} workerRegistration={null} />,
+      )
+      await screen.findByTestId('missions-empty')
+      await screen.findByTestId('progress-level')
+      const mainMobile = screen.getByRole('main')
+      expect(mainMobile).toHaveClass('area-main', 'area-main--fab-clearance', 'w-full', 'max-w-6xl')
+      expect((await axe.run(mobileView.container, { preload: false })).violations).toEqual([])
+    },
+  )
 })

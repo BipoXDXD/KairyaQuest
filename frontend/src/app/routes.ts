@@ -12,6 +12,8 @@ export const APP_PATHS = {
   forgotPassword: '/account/forgot-password',
   resetPassword: '/account/reset-password',
   sessions: '/account/sessions',
+  privacy: '/privacy',
+  terms: '/terms',
 } as const
 
 export type AppRoute =
@@ -27,6 +29,8 @@ export type AppRoute =
   | Readonly<{ kind: 'forgot-password' }>
   | Readonly<{ kind: 'reset-password' }>
   | Readonly<{ kind: 'sessions' }>
+  | Readonly<{ kind: 'privacy' }>
+  | Readonly<{ kind: 'terms' }>
   | Readonly<{ kind: 'not-found' }>
 
 /**
@@ -61,6 +65,12 @@ export function parseAppRoute(input: string): AppRoute {
       return { kind: 'reset-password' }
     case APP_PATHS.sessions:
       return { kind: 'sessions' }
+    case APP_PATHS.privacy:
+    case '/privacidade':
+      return { kind: 'privacy' }
+    case APP_PATHS.terms:
+    case '/termos':
+      return { kind: 'terms' }
   }
 
   const deckPrefix = `${APP_PATHS.flashcards}/`
@@ -90,4 +100,15 @@ export function safeReturnPath(input: string | null | undefined): string {
     default:
       return APP_PATHS.headquarters
   }
+}
+
+/**
+ * Converte aliases legais em português (`/privacidade`, `/termos`) para o path
+ * canônico em inglês (`/privacy`, `/terms`); retorna `null` nos demais casos.
+ */
+export function canonicalLegalAlias(input: string): string | null {
+  const pathname = input.split(/[?#]/u, 1)[0]
+  if (pathname === '/privacidade') return APP_PATHS.privacy
+  if (pathname === '/termos') return APP_PATHS.terms
+  return null
 }

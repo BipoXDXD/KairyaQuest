@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -102,6 +102,13 @@ describe('Pages: Drafts e AccountPages', () => {
     const login = renderWithI18n(<LoginPage {...baseProps} onAuthenticated={vi.fn()} />)
     expect(screen.getByTestId('login-page')).toBeVisible()
     expect(screen.getByRole('heading', { level: 1, name: 'KairyaQuest' })).toBeVisible()
+    const publicMain = screen.getByRole('main')
+    const publicFooter = within(publicMain).getByRole('navigation', { name: 'Documentos legais' })
+    expect(publicFooter.closest('footer')).not.toBeNull()
+    expect(
+      within(publicFooter).getByRole('link', { name: 'Política de Privacidade' }),
+    ).toBeVisible()
+    expect(within(publicFooter).getByRole('link', { name: 'Termos de Uso' })).toBeVisible()
     expect((await axe.run(login.container)).violations).toEqual([])
     login.unmount()
 
@@ -140,10 +147,27 @@ describe('Pages: Drafts e AccountPages', () => {
 
     const sessions = renderWithI18n(<SessionsPage scope={scopeA} />)
     expect(screen.getByTestId('sessions-page')).toBeVisible()
-    expect(await screen.findByText('Nenhuma sessão encontrada.')).toBeVisible()
-    expect(await screen.findByTestId('coaching-preferences-section')).toBeVisible()
-    expect(await screen.findByTestId('coaching-prefs-form')).toBeVisible()
+    const header = screen
+      .getByRole('heading', { level: 1, name: 'Conta e sessões' })
+      .closest('header')
+    expect(header).toHaveClass('area-hero', 'area-hero--account')
+    const tabProfile = screen.getByTestId('account-tab-profile')
+    const tabCoaching = screen.getByTestId('account-tab-coaching')
+    const tabCosmetics = screen.getByTestId('account-tab-cosmetics')
+    const tabSessions = screen.getByTestId('account-tab-sessions')
+    expect(tabProfile).toHaveAttribute('aria-selected', 'true')
+    expect(tabProfile).toHaveClass('min-h-11')
+    expect(tabCoaching).toHaveAttribute('aria-selected', 'false')
+    expect(tabCosmetics).toHaveAttribute('aria-selected', 'false')
+    expect(tabSessions).toHaveAttribute('aria-selected', 'false')
+    expect(requestsTo(fetchMock, 'GET /api/auth/sessions')).toHaveLength(0)
+
+    const sessionsFooter = within(screen.getByTestId('sessions-page')).getByRole('navigation', {
+      name: 'Documentos legais',
+    })
+    expect(sessionsFooter.closest('footer')).not.toBeNull()
     expect((await axe.run(sessions.container)).violations).toEqual([])
+
     fireEvent.change(screen.getByTestId('security-current-password'), {
       target: { value: 'CurrentPassForte!1' },
     })
@@ -153,7 +177,48 @@ describe('Pages: Drafts e AccountPages', () => {
     await act(async () => {
       fireEvent.submit(screen.getByTestId('auth-password-change-form'))
     })
-    expect(requestsTo(fetchMock, 'GET /api/auth/sessions').length).toBeGreaterThanOrEqual(2)
+
+    // Navegacao por clique nas abas
+    fireEvent.click(tabCoaching)
+    expect(tabCoaching).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByTestId('coaching-preferences-section')).toBeVisible()
+    expect(await screen.findByTestId('coaching-prefs-form')).toBeVisible()
+
+    fireEvent.click(tabCosmetics)
+    expect(tabCosmetics).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByTestId('dojo-cosmetics-panel')).toBeVisible()
+    expect(await screen.findByTestId('cosmetics-current-loadout')).toBeVisible()
+
+    fireEvent.click(tabSessions)
+    expect(tabSessions).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('Nenhuma sessão encontrada.')).toBeVisible()
+    expect(requestsTo(fetchMock, 'GET /api/auth/sessions')).toHaveLength(1)
+
+    // Navegacao por teclado (Home, ArrowRight, ArrowLeft wrap, End, tecla ignorada)
+    fireEvent.keyDown(tabSessions, { key: 'Home' })
+    expect(tabProfile).toHaveAttribute('aria-selected', 'true')
+    expect(tabProfile).toHaveFocus()
+
+    fireEvent.keyDown(tabProfile, { key: 'ArrowRight' })
+    expect(tabCoaching).toHaveAttribute('aria-selected', 'true')
+    expect(tabCoaching).toHaveFocus()
+
+    fireEvent.keyDown(tabCoaching, { key: 'ArrowLeft' })
+    expect(tabProfile).toHaveAttribute('aria-selected', 'true')
+    expect(tabProfile).toHaveFocus()
+
+    fireEvent.keyDown(tabProfile, { key: 'ArrowLeft' })
+    expect(tabSessions).toHaveAttribute('aria-selected', 'true')
+    expect(tabSessions).toHaveFocus()
+    expect(await screen.findByText('Nenhuma sessão encontrada.')).toBeVisible()
+
+    fireEvent.keyDown(tabSessions, { key: 'End' })
+    expect(tabSessions).toHaveAttribute('aria-selected', 'true')
+
+    fireEvent.keyDown(tabSessions, { key: 'Escape' })
+    expect(tabSessions).toHaveAttribute('aria-selected', 'true')
+
+    expect((await axe.run(sessions.container)).violations).toEqual([])
     setSessionContext({ scope: null, csrfToken: null })
     sessions.unmount()
 

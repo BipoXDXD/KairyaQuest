@@ -323,12 +323,14 @@ function ScopedCreateMissionForm({
           {t(open ? 'missions.create.close' : 'missions.create.open')}
         </Button>
 
-        <StatusLine
-          tone={createdNotice ? 'success' : 'neutral'}
-          data-testid="create-mission-status"
-        >
-          {createdNotice ? t('missions.create.success') : ''}
-        </StatusLine>
+        <div className={createdNotice ? undefined : 'sr-only'}>
+          <StatusLine
+            tone={createdNotice ? 'success' : 'neutral'}
+            data-testid="create-mission-status"
+          >
+            {createdNotice ? t('missions.create.success') : ''}
+          </StatusLine>
+        </div>
       </div>
 
       {draftLoading && (

@@ -18,6 +18,10 @@ import { phase4SubjectsPtBR } from './phase4Subjects.pt-BR'
 import { phase5PwaMobilePtBR } from './phase5PwaMobile.pt-BR'
 import { phase5TutorToolsPtBR } from './phase5TutorTools.pt-BR'
 import { phase6AuthDesktopPtBR } from './phase6AuthDesktop.pt-BR'
+import { phase7AccountCampaignsPtBR } from './phase7AccountCampaigns.pt-BR'
+import { phase7AreasPtBR } from './phase7Areas.pt-BR'
+import { phase7LegalPtBR } from './phase7Legal.pt-BR'
+import { phase7ShellHqPtBR } from './phase7ShellHq.pt-BR'
 
 export const ptBR = {
   'shell.locale.label': 'Idioma',
@@ -73,6 +77,11 @@ export const ptBR = {
     'Baralho pronto na mesa. Quando quiser, começamos a primeira rodada de revisão.',
   'kairya.lines.prefs_saved_1':
     'Preferências guardadas. Vou respeitar seu ritmo e seu horário de descanso.',
+  'kairya.lines.subject_unlocked_1': 'Nova matéria destravada no mapa. O caminho acabou de abrir.',
+  'kairya.lines.subject_mastered_1': 'Matéria dominada. Você fechou esse ciclo com firmeza.',
+  'kairya.lines.cosmetic_equipped_1': 'Novo emblema equipado no dojo. Bela escolha.',
+  'kairya.lines.checkin_prompt_1': 'Que tal um passo curto agora para retomar o ritmo?',
+  'kairya.lines.journal_milestone_1': 'Mais um marco registrado no diário. Dá para ver a evolução.',
   'kairya.face.neutral': 'Kairya, serena, com as mãos juntas à frente',
   'kairya.face.listening': 'Kairya ouve com a cabeça inclinada e a mão no queixo',
   'kairya.face.thinking': 'Kairya pensa, com os olhos para o alto e os dedos no grampo de jade',
@@ -1319,4 +1328,8 @@ export const ptBR = {
   ...phase5PwaMobilePtBR,
   ...phase5TutorToolsPtBR,
   ...phase6AuthDesktopPtBR,
+  ...phase7LegalPtBR,
+  ...phase7ShellHqPtBR,
+  ...phase7AccountCampaignsPtBR,
+  ...phase7AreasPtBR,
 } as const

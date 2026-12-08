@@ -11,7 +11,9 @@ import { requestsTo, routeFetch } from '../test/fetchRoutes'
 import { renderWithI18n } from '../test/i18n'
 import { stubViewport } from '../test/viewport'
 import { AccountGate } from './AccountGate'
+import { navigate } from './navigationStore'
 import { APP_PATHS } from './routes'
+import { ACCOUNT_HEADING_ID, HEADQUARTERS_HEADING_ID, LEGAL_HEADING_ID } from '../pages/headings'
 
 const scopeA: SessionScope = {
   accountId: '11111111-1111-4111-8111-111111111111',
@@ -537,6 +539,7 @@ describe('AccountGate', () => {
 
     fireEvent.click(screen.getByTestId('nav-sessions'))
     expect(await screen.findByTestId('sessions-page')).toBeVisible()
+    fireEvent.click(screen.getByTestId('account-tab-sessions'))
     await db.withRevocationTransaction(async (tx) => {
       await requestResult(
         tx.objectStore('pending_revocations').put(
@@ -761,5 +764,76 @@ describe('AccountGate', () => {
       resolveDelayedLogin(scopeA)
     })
     expect(window.location.pathname).toBe(APP_PATHS.login)
+  })
+
+  it('normaliza aliases legais /privacidade e /termos para anonimo sem redirecionar ao login nem chamar PATCH /api/me', async () => {
+    const fetchMock = routeFetch({
+      'GET /api/me': () => new Response('nope', { status: 401 }),
+    })
+
+    window.history.replaceState(null, '', '/privacidade')
+    const store = new SessionStore(() => Promise.resolve(db))
+    const view = renderWithI18n(<AccountGate store={store} workerRegistration={null} />)
+
+    expect(await screen.findByTestId('privacy-page')).toBeVisible()
+    await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.privacy))
+    expect(screen.queryByTestId('login-page')).toBeNull()
+
+    // Trocar idioma na pagina legal anonima nao dispara PATCH /api/me
+    fireEvent.click(screen.getByRole('button', { name: 'EN, English' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible()
+    expect(requestsTo(fetchMock, 'PATCH /api/me')).toHaveLength(0)
+
+    // Navegar para /terms foca LEGAL_HEADING_ID
+    fireEvent.click(screen.getByRole('link', { name: 'Terms of Use' }))
+    expect(await screen.findByTestId('terms-page')).toBeVisible()
+    expect(window.location.pathname).toBe(APP_PATHS.terms)
+    expect(document.activeElement?.id).toBe(LEGAL_HEADING_ID)
+
+    // Voltar ao login foca ACCOUNT_HEADING_ID
+    fireEvent.click(screen.getByRole('link', { name: 'Back to sign in' }))
+    expect(await screen.findByTestId('login-page')).toBeVisible()
+    expect(window.location.pathname).toBe(APP_PATHS.login)
+    expect(document.activeElement?.id).toBe(ACCOUNT_HEADING_ID)
+    view.unmount()
+
+    // Alias /termos normaliza para /terms
+    window.history.replaceState(null, '', '/termos')
+    const storeTerms = new SessionStore(() => Promise.resolve(db))
+    renderWithI18n(<AccountGate store={storeTerms} workerRegistration={null} />)
+    expect(await screen.findByTestId('terms-page')).toBeVisible()
+    await waitFor(() => expect(window.location.pathname).toBe(APP_PATHS.terms))
+  })
+
+  it('mantem sessao autenticada ao visitar /privacy e /terms e retorna ao aplicativo com foco no QG', async () => {
+    stubAuthedRoutes()
+    const store = new SessionStore(() => Promise.resolve(db))
+    await store.bootstrap()
+
+    window.history.replaceState(null, '', APP_PATHS.headquarters)
+    renderWithI18n(<AccountGate store={store} workerRegistration={null} />)
+    expect(await screen.findByTestId('headquarters')).toBeVisible()
+
+    // Navega para /privacy mantendo sessao autenticada
+    act(() => {
+      navigate(APP_PATHS.privacy)
+    })
+    expect(await screen.findByTestId('privacy-page')).toBeVisible()
+    expect(store.getSnapshot().status).toBe('authenticated')
+    expect(screen.getByRole('link', { name: 'Voltar ao aplicativo' })).toHaveAttribute(
+      'href',
+      APP_PATHS.headquarters,
+    )
+
+    // Navega para /terms mantendo sessao e retorna ao QG
+    fireEvent.click(screen.getByRole('link', { name: 'Termos de Uso' }))
+    expect(await screen.findByTestId('terms-page')).toBeVisible()
+    expect(store.getSnapshot().status).toBe('authenticated')
+
+    fireEvent.click(screen.getByRole('link', { name: 'Voltar ao aplicativo' }))
+    expect(await screen.findByTestId('headquarters')).toBeVisible()
+    expect(window.location.pathname).toBe(APP_PATHS.headquarters)
+    expect(document.activeElement?.id).toBe(HEADQUARTERS_HEADING_ID)
+    expect(store.getSnapshot().status).toBe('authenticated')
   })
 })

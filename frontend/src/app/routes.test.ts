@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseAppRoute, safeReturnPath } from './routes'
+import { canonicalLegalAlias, parseAppRoute, safeReturnPath } from './routes'
 
 describe('parseAppRoute', () => {
   it.each([
@@ -19,6 +19,10 @@ describe('parseAppRoute', () => {
     ['/account/forgot-password', { kind: 'forgot-password' }],
     ['/account/reset-password', { kind: 'reset-password' }],
     ['/account/sessions', { kind: 'sessions' }],
+    ['/privacy', { kind: 'privacy' }],
+    ['/privacidade', { kind: 'privacy' }],
+    ['/terms', { kind: 'terms' }],
+    ['/termos', { kind: 'terms' }],
     ['/flashcards/42?view=study#card', { kind: 'flashcards', deckId: 42 }],
     ['/account/verify-email#token=test-only', { kind: 'verify-email' }],
   ])('reconhece a URL direta %s sem incluir query ou fragmento na rota', (input, expected) => {
@@ -100,6 +104,10 @@ describe('safeReturnPath', () => {
     '/account/forgot-password',
     '/account/reset-password',
     '/account/sessions',
+    '/privacy',
+    '/privacidade',
+    '/terms',
+    '/termos',
     'https://example.com/campaigns',
     'http://localhost:3000/campaigns',
     '//example.com/campaigns',
@@ -125,5 +133,15 @@ describe('safeReturnPath', () => {
     '\t/campaigns',
   ])('troca retorno inválido, de acesso ou com dados pela área inicial: %j', (input) => {
     expect(safeReturnPath(input)).toBe('/headquarters')
+  })
+})
+
+describe('canonicalLegalAlias', () => {
+  it('resolve /privacidade e /termos para os paths canônicos em inglês', () => {
+    expect(canonicalLegalAlias('/privacidade')).toBe('/privacy')
+    expect(canonicalLegalAlias('/privacidade?lang=en')).toBe('/privacy')
+    expect(canonicalLegalAlias('/termos')).toBe('/terms')
+    expect(canonicalLegalAlias('/privacy')).toBeNull()
+    expect(canonicalLegalAlias('/headquarters')).toBeNull()
   })
 })

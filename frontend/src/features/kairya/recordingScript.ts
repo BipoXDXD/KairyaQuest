@@ -68,6 +68,16 @@ export const SFX_GUIDE: Readonly<Record<SfxName, { prompt: string; seconds: numb
     prompt: 'Gentle warm resonant singing bowl tap with soft wooden overtone, calm',
     seconds: 1,
   },
+  subject_unlock: {
+    prompt:
+      'Gentle crystalline temple chime with a soft parchment scroll unfurling, calm and welcoming RPG study sound',
+    seconds: 0.9,
+  },
+  cosmetic_equip: {
+    prompt:
+      'Soft wooden and brass seal stamp clicking gently into place with a brief warm chime, quiet RPG dojo interface sound',
+    seconds: 0.7,
+  },
 }
 
 export interface LineEntry {

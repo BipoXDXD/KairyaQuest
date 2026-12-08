@@ -1,12 +1,15 @@
 import { useState, type ReactElement } from 'react'
+import { useKairya } from '../features/kairya'
 import { SubjectForm, SubjectTree, useSubjects, type SubjectRead } from '../features/subjects'
+import { useAudio } from '../shared/audio/useAudio'
 import { LoadFailureMessage } from '../shared/i18n/LoadFailureMessage'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useT } from '../shared/i18n/useT'
 import { formatSnapshotTime } from '../shared/storage/snapshotCache'
 import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort } from '../shared/types/activity'
-import { Button, EmptyState, Panel, Skeleton, StatusLine } from '../shared/ui'
+import { ART, Button, Panel, Skeleton, StatusLine } from '../shared/ui'
+import { AreaHero } from './AreaHero'
 import { SUBJECTS_HEADING_ID } from './headings'
 
 export interface SubjectsPageProps {
@@ -25,6 +28,8 @@ export function Subjects({
 }: SubjectsPageProps = {}): ReactElement {
   const t = useT()
   const { locale } = useLocale()
+  const { playSfx } = useAudio()
+  const { dispatch } = useKairya()
   const subjects = useSubjects({ scope, activity, readOnly })
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<SubjectRead | null>(null)
@@ -77,12 +82,21 @@ export function Subjects({
       case 'empty':
         return (
           <Panel elevation="surface">
-            <EmptyState
-              art="missions"
-              title={t('subjects.empty.title')}
-              body={t('subjects.empty.body')}
+            <div
               data-testid="subjects-empty"
-              action={
+              className="flex flex-col items-center gap-4 text-center"
+            >
+              <img
+                src={ART.empty.subjects}
+                alt={t('subjects.empty.artAlt')}
+                width={160}
+                height={160}
+                loading="lazy"
+                className="size-40 rounded-ui border border-border-subtle object-cover"
+              />
+              <h2 className="text-xl text-text-primary">{t('subjects.empty.title')}</h2>
+              <p className="max-w-prose text-text-muted">{t('subjects.empty.body')}</p>
+              <div>
                 <Button
                   variant="primary"
                   disabled={formDisabled}
@@ -91,8 +105,8 @@ export function Subjects({
                 >
                   {t('subjects.empty.cta')}
                 </Button>
-              }
-            />
+              </div>
+            </div>
           </Panel>
         )
 
@@ -105,7 +119,14 @@ export function Subjects({
             disabled={formDisabled}
             onEdit={openEdit}
             onArchive={subjects.archiveSubject}
-            onSetMastery={subjects.setMasteryState}
+            onSetMastery={async (subjectId, masteryState) => {
+              const ok = await subjects.setMasteryState(subjectId, masteryState)
+              if (ok && masteryState === 'mastered') {
+                playSfx('subject_unlock')
+                dispatch({ type: 'say', topic: 'subjectMastered' })
+              }
+              return ok
+            }}
             onSetPrerequisites={subjects.setPrerequisites}
             onAddLink={subjects.addLink}
             onRemoveLink={subjects.removeLink}
@@ -115,102 +136,99 @@ export function Subjects({
   }
 
   return (
-    <section data-testid="subjects-page" className="flex min-w-0 flex-col gap-6">
-      <header>
-        <Panel elevation="surface">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h1
-                id={SUBJECTS_HEADING_ID}
-                tabIndex={-1}
-                className="rounded-ui text-2xl text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:text-3xl"
-              >
-                {t('subjects.page.title')}
-              </h1>
-              <p className="mt-2 text-sm text-text-muted">{t('subjects.page.subtitle')}</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                data-testid="subjects-refresh"
-                onClick={() => void subjects.refresh()}
-              >
-                {t('subjects.actions.refresh')}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={formDisabled}
-                data-testid="subjects-new-button"
-                onClick={openCreate}
-              >
-                {t('subjects.actions.add')}
-              </Button>
-            </div>
-          </div>
-        </Panel>
-      </header>
+    <section data-testid="subjects-page" className="min-w-0">
+      <AreaHero
+        scene="subjects"
+        headingId={SUBJECTS_HEADING_ID}
+        title={t('subjects.page.title')}
+        note={t('subjects.page.subtitle')}
+      />
 
-      {subjects.snapshotSyncedAt !== null && (
-        <StatusLine tone="neutral" data-testid="offline-snapshot-badge">
-          {t('shell.offlineSnapshot.badge', {
-            time: formatSnapshotTime(subjects.snapshotSyncedAt, locale),
-          })}
-        </StatusLine>
-      )}
+      <div className="flex min-w-0 flex-col gap-6">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <Button
+            variant="secondary"
+            data-testid="subjects-refresh"
+            onClick={() => void subjects.refresh()}
+          >
+            {t('subjects.actions.refresh')}
+          </Button>
+          <Button
+            variant={subjects.state.status === 'loaded' ? 'primary' : 'secondary'}
+            disabled={formDisabled}
+            data-testid="subjects-new-button"
+            onClick={openCreate}
+          >
+            {t('subjects.actions.add')}
+          </Button>
+        </div>
 
-      {subjects.isOffline && (
-        <StatusLine tone="neutral" data-testid="subjects-offline-banner">
-          {t('subjects.status.offline')}
-        </StatusLine>
-      )}
+        {subjects.snapshotSyncedAt !== null && (
+          <StatusLine tone="neutral" data-testid="offline-snapshot-badge">
+            {t('shell.offlineSnapshot.badge', {
+              time: formatSnapshotTime(subjects.snapshotSyncedAt, locale),
+            })}
+          </StatusLine>
+        )}
 
-      {!subjects.isOffline && subjects.frozen && (
-        <StatusLine tone="neutral" data-testid="subjects-readonly-banner">
-          {t('subjects.status.readOnly')}
-        </StatusLine>
-      )}
+        {subjects.isOffline && (
+          <StatusLine tone="neutral" data-testid="subjects-offline-banner">
+            {t('subjects.status.offline')}
+          </StatusLine>
+        )}
 
-      {subjects.mutationErrorKey !== null && (
-        <p
-          role="alert"
-          data-testid="subjects-mutation-error"
-          className="mb-4 rounded-ui border border-feedback-danger bg-bg-surface px-4 py-3 text-sm text-feedback-danger"
-        >
-          {t(subjects.mutationErrorKey)}
-        </p>
-      )}
+        {!subjects.isOffline && subjects.frozen && (
+          <StatusLine tone="neutral" data-testid="subjects-readonly-banner">
+            {t('subjects.status.readOnly')}
+          </StatusLine>
+        )}
 
-      {creating && (
-        <SubjectForm
-          mode="create"
-          submitting={subjects.mutating}
-          disabled={formDisabled}
-          onCancel={() => setCreating(false)}
-          onSubmit={async (values) => {
-            const ok = await subjects.createSubject(values)
-            if (ok) setCreating(false)
-            return ok
-          }}
-        />
-      )}
+        {subjects.mutationErrorKey !== null && (
+          <p
+            role="alert"
+            data-testid="subjects-mutation-error"
+            className="mb-4 rounded-ui border border-feedback-danger bg-bg-surface px-4 py-3 text-sm text-feedback-danger"
+          >
+            {t(subjects.mutationErrorKey)}
+          </p>
+        )}
 
-      {editing !== null && (
-        <SubjectForm
-          key={editing.id}
-          mode="edit"
-          initialSubject={editing}
-          submitting={subjects.mutating}
-          disabled={formDisabled}
-          onCancel={() => setEditing(null)}
-          onSubmit={async (values) => {
-            const ok = await subjects.updateSubject(editing.id, values)
-            if (ok) setEditing(null)
-            return ok
-          }}
-        />
-      )}
+        {creating && (
+          <SubjectForm
+            mode="create"
+            submitting={subjects.mutating}
+            disabled={formDisabled}
+            onCancel={() => setCreating(false)}
+            onSubmit={async (values) => {
+              const ok = await subjects.createSubject(values)
+              if (ok) {
+                setCreating(false)
+                playSfx('subject_unlock')
+                dispatch({ type: 'say', topic: 'subjectUnlocked' })
+              }
+              return ok
+            }}
+          />
+        )}
 
-      {renderContent()}
+        {editing !== null && (
+          <SubjectForm
+            key={editing.id}
+            mode="edit"
+            initialSubject={editing}
+            submitting={subjects.mutating}
+            disabled={formDisabled}
+            onCancel={() => setEditing(null)}
+            onSubmit={async (values) => {
+              const ok = await subjects.updateSubject(editing.id, values)
+              if (ok) setEditing(null)
+              return ok
+            }}
+          />
+        )}
+
+        {renderContent()}
+      </div>
     </section>
   )
 }

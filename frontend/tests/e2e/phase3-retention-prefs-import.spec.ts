@@ -45,6 +45,7 @@ test('preferências de cobrança da Kairya (/sessions): intensidade, pausa sem p
     await loginThroughUI(page, account)
 
     await page.getByTestId('nav-sessions').click()
+    await page.getByTestId('account-tab-coaching').click()
     const prefsSection = page.getByTestId('coaching-preferences-section')
     await expect(prefsSection).toBeVisible()
     await expect(prefsSection.getByTestId('coaching-prefs-form')).toBeVisible()
@@ -79,6 +80,7 @@ test('preferências de cobrança da Kairya (/sessions): intensidade, pausa sem p
     await expect(page.getByTestId('kairya-bubble-anchor')).toContainText(/Preferências guardadas/)
 
     await page.reload()
+    await page.getByTestId('account-tab-coaching').click()
     const reloadedPrefs = page.getByTestId('coaching-preferences-section')
     await expect(reloadedPrefs.getByTestId('coaching-prefs-form')).toBeVisible()
     await expect(reloadedPrefs.getByTestId('coaching-prefs-intensity-firm')).toHaveAttribute(
@@ -320,6 +322,7 @@ test('mobile 390x844 sem overflow horizontal e com 0 violações axe em Campanha
     await expectNoAxeViolations(page)
 
     await page.getByTestId('nav-sessions').click()
+    await page.getByTestId('account-tab-coaching').click()
     await expect(page.getByTestId('coaching-preferences-section')).toBeVisible()
     await expect(page.getByTestId('coaching-prefs-form')).toBeVisible()
     await expectNoHorizontalOverflow(page)

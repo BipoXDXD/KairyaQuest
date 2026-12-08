@@ -7,12 +7,14 @@ import {
   type ReactElement,
   type Ref,
 } from 'react'
+import { useAudio } from '../../shared/audio/useAudio'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { LoadFailureMessage } from '../../shared/i18n/LoadFailureMessage'
 import { useT, type Translate } from '../../shared/i18n/useT'
 import type { SessionScope } from '../../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../../shared/types/activity'
 import { Badge, Button, Panel, Skeleton, StatusLine } from '../../shared/ui'
+import { useKairya } from '../kairya'
 import { CosmeticEmblem } from './CosmeticEmblem'
 import {
   isCosmeticRequirementKey,
@@ -141,8 +143,12 @@ function CosmeticCard({
       <div className="flex items-start gap-3">
         {item.kind === 'emblem' && (
           <span
-            className={`inline-flex shrink-0 items-center justify-center rounded-ui border border-border-subtle bg-bg-raised p-2 ${
-              item.unlocked ? 'text-action-primary' : 'text-text-muted'
+            className={`inline-flex shrink-0 items-center justify-center rounded-ui border p-2 ${
+              item.equipped
+                ? 'border-action-primary bg-bg-surface text-action-primary shadow-glow-lantern'
+                : item.unlocked
+                  ? 'border-border-strong bg-bg-raised text-action-primary'
+                  : 'border-border-subtle bg-bg-raised text-text-muted opacity-60'
             }`}
           >
             <CosmeticEmblem code={item.code} size="lg" />
@@ -217,8 +223,8 @@ function CurrentLoadoutSummary({ cosmetics }: { cosmetics: CosmeticsRead }): Rea
             className="flex items-center gap-2 font-bold text-text-primary"
           >
             {cosmetics.equipped_emblem_code !== null && (
-              <span className="text-action-primary">
-                <CosmeticEmblem code={cosmetics.equipped_emblem_code} size="sm" />
+              <span className="inline-flex shrink-0 items-center justify-center rounded-ui border border-action-primary bg-bg-surface p-1 text-action-primary shadow-glow-lantern">
+                <CosmeticEmblem code={cosmetics.equipped_emblem_code} size="md" />
               </span>
             )}
             <span>{equippedEmblemName}</span>
@@ -412,6 +418,8 @@ export function DojoCosmeticsPanel({
   ref,
 }: DojoCosmeticsPanelProps): ReactElement {
   const t = useT()
+  const { playSfx } = useAudio()
+  const { dispatch } = useKairya()
   const headingId = useId()
   const activitySnapshot = useSyncExternalStore(activity.subscribe, activity.getSnapshot)
   const [offline, setOffline] = useState(() => !navigator.onLine)
@@ -435,16 +443,24 @@ export function DojoCosmeticsPanel({
   function handleToggle(item: CosmeticItem): void {
     const release = activity.tryStart()
     if (release === null) return
+    const equipping = !item.equipped
     const payload: CosmeticsUpdate =
       item.kind === 'title'
-        ? { equipped_title_code: item.equipped ? null : (item.code as TitleCode) }
-        : { equipped_emblem_code: item.equipped ? null : (item.code as EmblemCode) }
+        ? { equipped_title_code: equipping ? (item.code as TitleCode) : null }
+        : { equipped_emblem_code: equipping ? (item.code as EmblemCode) : null }
 
     setPendingCode(item.code)
-    void equip(payload, scope).finally(() => {
-      release()
-      setPendingCode(null)
-    })
+    void equip(payload, scope)
+      .then((ok) => {
+        if (ok && equipping) {
+          playSfx('cosmetic_equip')
+          dispatch({ type: 'say', topic: 'cosmeticEquipped' })
+        }
+      })
+      .finally(() => {
+        release()
+        setPendingCode(null)
+      })
   }
 
   return (

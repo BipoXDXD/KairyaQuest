@@ -386,6 +386,9 @@ describe('hub local de rascunhos', () => {
     })
     expect(screen.getByText(/You are offline/)).toBeInTheDocument()
     await screen.findByText('No drafts are available for this account.')
+    expect(
+      screen.getByAltText('Clean study tray with folded blank cards and a jade paperweight'),
+    ).toHaveAttribute('src', '/art/empty/drafts.webp')
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     fireEvent(window, new Event('online'))
     expect(screen.queryByText(/You are offline/)).not.toBeInTheDocument()
@@ -856,6 +859,11 @@ describe('hub local de rascunhos', () => {
   it('filtra rascunhos por tipo, limpa filtro e passa axe nos estados vazio e filtrado', async () => {
     const view = renderWithI18n(<DraftsHub scope={scope} onOpen={() => undefined} />)
     expect(await screen.findByText('Sem rascunhos salvos')).toBeVisible()
+    const emptyArt = screen.getByAltText(
+      'Bandeja de estudo limpa com papéis dobrados e peso de jade',
+    )
+    expect(emptyArt).toHaveAttribute('src', '/art/empty/drafts.webp')
+    expect(emptyArt).toHaveClass('rounded-ui', 'border', 'border-border-subtle')
     expect(screen.queryByTestId('drafts-filter-bar')).toBeNull()
     expect((await axe.run(view.container)).violations).toEqual([])
 

@@ -1,6 +1,6 @@
 import { audioSrc, type AudioSrc } from './audioSrc'
 
-/** Os 14 efeitos curtos, na ordem da spec §9 + M1.2. */
+/** Os 16 efeitos curtos, na ordem da spec §9 + M1.2 + Fase 7. */
 export const SFX_NAMES = [
   'mission_done',
   'xp_tick',
@@ -16,6 +16,8 @@ export const SFX_NAMES = [
   'panel_open',
   'card_flip',
   'focus_chime',
+  'subject_unlock',
+  'cosmetic_equip',
 ] as const
 
 export type SfxName = (typeof SFX_NAMES)[number]

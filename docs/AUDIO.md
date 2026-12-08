@@ -37,7 +37,8 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 | Restante  | `eleven_v4` | Kairya EN | 10/11/2026 | as outras 34                                                          | 1 por fala         | 1.844     |
 | M1.2      | `eleven_v4` | Kairya EN | 06/12/2026 | `focus_paused_1`, `focus_resumed_1`, `flashcards_done_1`, `flashcards_done_2` | 1 por fala | 251       |
 | F3        | `eleven_v4` | Kairya EN | 06/12/2026 | `deck_imported_1`, `prefs_saved_1`                                            | 1 por fala | 149       |
-| **Total** |             |           |            | **42**                                                                        |            | **2.414** |
+| Fase 7    | `eleven_v4` | Kairya EN | 08/12/2026 | `subject_unlocked_1`, `subject_mastered_1`, `cosmetic_equipped_1`, `checkin_prompt_1`, `journal_milestone_1` | 1 por fala | 315       |
+| **Total** |             |           |            | **47**                                                                        |            | **2.729** |
 
 - **Texto:** o de `kairya.lines.<id>` no catálogo EN, com a tag de direção
   `[warmly]` no início, que combina com a §6 de `docs/kairya/voz.md`. A tag
@@ -52,6 +53,7 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
   44,1 kHz, mp3 CBR de 64 kbps, aparo das bordas).
 - **Arquivos:** `frontend/public/audio/en/<id>.mp3`, um por `LineId`.
 - **Lote F3 (06/12/2026, `eleven_v4`, `[warmly]`):** `deck_imported_1` (gen `IOnIti1mdvgmA6ZcKzsZ`, flow `SzpzTOZ07SWS3EOJT4wH`, 75 cr, 4,18 s / 33.436 bytes após `encode-audio.sh` com `trim`); `prefs_saved_1` (gen `dDqyLi8srdRzBHbPZEbo`, flow `I0gUsDNbDByA2mQXMAEh`, 74 cr, 4,55 s / 36.362 bytes após `encode-audio.sh` com `trim`).
+- **Lote Fase 7 (08/12/2026, `eleven_v4`, `[warmly]`):** `subject_unlocked_1` (gen `RoXbqOVMWBab7dSZDOtU`, flow `GGLghoWvW0Ncb05kaYFn`, 63 cr, 29.048 bytes), `subject_mastered_1` (gen `1gAnKtT5pqZjUV91JHSp`, flow `PEjTuyvCpAniuT6boDLW`, 66 cr, 35.526 bytes), `cosmetic_equipped_1` (gen `waPVJkvuSXUFA5nlHawg`, flow `mJMLhAk5v3BejwHVZQrJ`, 47 cr, 24.659 bytes), `checkin_prompt_1` (gen `zBaAcvMUfqRTJGL74cOh`, flow `dJCoC5iaSwwZm7y57nzc`, 64 cr, 29.884 bytes), `journal_milestone_1` (gen `0GKSkj6TWh25D5OI0iGO`, flow `13qkhWIO40p4Y6jfFRu1`, 75 cr, 32.391 bytes).
 - **Escuta do dono:** pendente, uma amostra por categoria.
 
 ### 2.2 Falas PT
@@ -62,7 +64,8 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 | Restante  | `eleven_v4` | Kairya PT | 10/11/2026 | as outras 34                                                          | 1 por fala | 1.820     |
 | M1.2      | `eleven_v4` | Kairya PT | 06/12/2026 | `focus_paused_1`, `focus_resumed_1`, `flashcards_done_1`, `flashcards_done_2` | 1 por fala | 232       |
 | F3        | `eleven_v4` | Kairya PT | 06/12/2026 | `deck_imported_1`, `prefs_saved_1`                                            | 1 por fala | 170       |
-| **Total** |             |           |            | **42**                                                                        |            | **2.314** |
+| Fase 7    | `eleven_v4` | Kairya PT | 08/12/2026 | `subject_unlocked_1`, `subject_mastered_1`, `cosmetic_equipped_1`, `checkin_prompt_1`, `journal_milestone_1` | 1 por fala | 326       |
+| **Total** |             |           |            | **47**                                                                        |            | **2.640** |
 
 - **Texto:** o de `kairya.lines.<id>` no catálogo PT, com uma tag de direção no
   início. `[excited]` nas comemorações (`mission_done_*`,
@@ -83,6 +86,7 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 - **Pós-processo:** `scripts/encode-audio.sh`, como no EN.
 - **Arquivos:** `frontend/public/audio/pt-BR/<id>.mp3`, um por `LineId`.
 - **Lote F3 (06/12/2026, `eleven_v4`, `[warmly]`):** `deck_imported_1` (gen `DLXjpgso1bMqHP6p3bLi`, flow `fYp8Izud6raC1JhxTTAs`, 87 cr, 4,83 s / 38.661 bytes após `encode-audio.sh` com `trim`); `prefs_saved_1` (gen `Z1yGMbym2glELGDz0KXn`, flow `tWnPrAHUWmT8GibKHmK2`, 83 cr, 5,22 s / 41.795 bytes após `encode-audio.sh` com `trim`).
+- **Lote Fase 7 (08/12/2026, `eleven_v4`, `[warmly]` / `[excited]` em `subject_mastered_1`):** `subject_unlocked_1` (gen `m3IKOxgy2ADJnGs4HAvb`, flow `rkBVyqYEXfB7iDOpayiO`, 68 cr, 40.542 bytes), `subject_mastered_1` (gen `jEZXpJqFlkvNpv7bA4D0`, flow `hCxEvBW6sHL2Cg8bURi2`, 63 cr, 34.063 bytes), `cosmetic_equipped_1` (gen `eKYYgjLlHAIyiHHDLvsJ`, flow `8Toy9PHLGHAwqTfHvj82`, 53 cr, 27.794 bytes), `checkin_prompt_1` (gen `yeqoh79iAe2VDPX73ZwU`, flow `KoiDvuvswl764GN3KUze`, 59 cr, 24.868 bytes), `journal_milestone_1` (gen `82zWsl4FonyKYxkTftld`, flow `1V7ODLh5xw3sGimK310T`, 68 cr, 34.481 bytes).
 - **Escuta do dono:** feita em 10/11/2026, uma amostra por categoria. As 36
   falas PT foram aprovadas.
 
@@ -93,7 +97,8 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 | Medição   | `eleven_text_to_sound_v2` | 11/11/2026 | `mission_done`             | 2 (A e B)    | 34       |
 | Restante  | `eleven_text_to_sound_v2` | 11/11/2026 | os outros 11               | 2 por efeito | 374      |
 | M1.2      | `eleven_text_to_sound_v2` | 06/12/2026 | `card_flip`, `focus_chime` | 2 por efeito | 68       |
-| **Total** |                           |            | **14**                     |              | **476**  |
+| Fase 7    | `eleven_text_to_sound_v2` | 08/12/2026 | `subject_unlock`, `cosmetic_equip` | 2 por efeito | 68 |
+| **Total** |                           |            | **16**                     |              | **544**  |
 
 Um arquivo por linha (o teste `sfx.assets.test.ts` confere que cada efeito está aqui):
 
@@ -113,6 +118,8 @@ Um arquivo por linha (o teste `sfx.assets.test.ts` confere que cada efeito está
 | frontend/public/audio/sfx/panel_open.mp3            | panel_open            | Soft sliding paper door opening, gentle wooden glide, quiet                              | 0.8             | eleven_text_to_sound_v2 | 11/11/2026 | 34                     | B        |
 | frontend/public/audio/sfx/card_flip.mp3             | card_flip             | Soft crisp paper index card turning over on a wooden desk, quiet                         | 0.5             | eleven_text_to_sound_v2 | 06/12/2026 | 34                     | A        |
 | frontend/public/audio/sfx/focus_chime.mp3           | focus_chime           | Gentle warm resonant singing bowl tap with soft wooden overtone, calm                   | 1.0             | eleven_text_to_sound_v2 | 06/12/2026 | 34                     | B        |
+| frontend/public/audio/sfx/subject_unlock.mp3        | subject_unlock        | Gentle crystalline temple chime with a soft parchment scroll unfurling, calm and welcoming RPG study sound | 0.9 | eleven_text_to_sound_v2 | 08/12/2026 | 34 | A |
+| frontend/public/audio/sfx/cosmetic_equip.mp3        | cosmetic_equip        | Soft wooden and brass seal stamp clicking gently into place with a brief warm chime, quiet RPG dojo interface sound | 0.7 | eleven_text_to_sound_v2 | 08/12/2026 | 34 | B |
 
 - **Prompt:** o de `SFX_GUIDE` em `frontend/src/features/kairya/recordingScript.ts`.
   O modelo não aceita duração: a do guia é alvo, e o aparo vem no pós-processo.
@@ -131,7 +138,7 @@ Um arquivo por linha (o teste `sfx.assets.test.ts` confere que cada efeito está
 - **Prompt de `soft_error`:** a troca proposta no D22 do plano de fechamento
   não foi aplicada, porque o efeito já tinha sido gerado com o prompt original.
   A variação A passou na QA e soa suave.
-- **Tamanho:** de 2.089 a 16.300 bytes por efeito, 106.868 no total. O teste
+- **Tamanho:** de 2.089 a 16.300 bytes por efeito, 141.975 no total. O teste
   `frontend/src/shared/audio/sfx.assets.test.ts` prende o teto de 20.000 bytes
   por efeito e de 4.000.000 para todo o áudio do app.
 - **Arquivos:** `frontend/public/audio/sfx/<nome>.mp3`, um por `SfxName`.
@@ -154,6 +161,6 @@ conquista, depois o efeito do tipo da missão (`lantern_lit` na diária,
 
 | Item     | Créditos |
 | -------- | -------- |
-| Falas EN | 2.414    |
-| Falas PT | 2.314    |
-| Efeitos  | 476      |
+| Falas EN | 2.729    |
+| Falas PT | 2.640    |
+| Efeitos  | 544      |

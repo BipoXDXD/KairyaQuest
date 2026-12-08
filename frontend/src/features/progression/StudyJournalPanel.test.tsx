@@ -6,8 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setSessionContext } from '../../shared/api/sessionContext'
 import { openLocalDatabase } from '../../shared/storage/localDatabase'
 import type { SessionScope } from '../../shared/types/account'
+import { fakeAudio, memoryStorage, type FakeAudio } from '../../test/audioDoubles'
 import { pendingUntilAborted, requestsTo, routeFetch } from '../../test/fetchRoutes'
+import { flushPendingEffects } from '../../test/flushEffects'
 import { renderWithI18n } from '../../test/i18n'
+import { KairyaBubble } from '../kairya'
 import type { JournalPage } from './journalApi'
 import { StudyJournalPanel, type StudyJournalPanelHandle } from './StudyJournalPanel'
 
@@ -257,6 +260,9 @@ describe('StudyJournalPanel', () => {
 
     fireEvent.click(retry)
     expect(await screen.findByTestId('journal-empty')).toBeVisible()
+    expect(
+      screen.getByAltText('Diário de crônicas fechado com fita jade sobre mesa de estudo'),
+    ).toHaveAttribute('src', '/art/empty/journal.webp')
     expect((await axe.run(errorView.container)).violations).toEqual([])
 
     act(() => {
@@ -431,5 +437,137 @@ describe('StudyJournalPanel', () => {
     expect((await axe.run(offline.container)).violations).toEqual([])
     setSessionContext({ scope: null, csrfToken: null })
     db.close()
+  })
+
+  it('fala journalMilestone apenas ao carregar novo marco apos a montagem, sem spam na carga inicial nem em filtros/paginacao', async () => {
+    let call = 0
+    routeFetch({
+      'GET /api/progress/journal?kind=all&days=30&limit=20': () => {
+        call++
+        if (call <= 3) {
+          return Response.json(pageAll30)
+        }
+        return Response.json({
+          ...pageAll30,
+          items: [
+            {
+              id: 'achievement:seven_moons',
+              kind: 'achievement',
+              occurred_at: '2026-12-07T18:00:00Z',
+              civil_date: '2026-12-07',
+              title: 'Sete Luas',
+              subtitle: 'Complete 7 dias seguidos.',
+              xp_delta: null,
+              metadata: { code: 'seven_moons' },
+            },
+            ...pageAll30.items,
+          ],
+        })
+      },
+      'GET /api/progress/journal?kind=all&days=30&limit=20&cursor=page-2': () =>
+        Response.json({
+          timezone: 'America/Sao_Paulo',
+          days: 30,
+          kind: 'all',
+          items: [
+            {
+              id: 'mission:older',
+              kind: 'mission',
+              occurred_at: '2026-11-29T15:00:00Z',
+              civil_date: '2026-11-29',
+              title: 'Missao antiga',
+              subtitle: 'diaria',
+              xp_delta: 20,
+              metadata: { mission_type: 'diaria' },
+            },
+          ],
+          next_cursor: null,
+        }),
+      'GET /api/progress/journal?kind=achievement&days=30&limit=20': () =>
+        Response.json({
+          timezone: 'America/Sao_Paulo',
+          days: 30,
+          kind: 'achievement',
+          items: [
+            {
+              id: 'achievement:filter_only',
+              kind: 'achievement',
+              occurred_at: '2026-12-02T15:00:00Z',
+              civil_date: '2026-12-02',
+              title: 'Conquista filtrada',
+              subtitle: 'Filtro',
+              xp_delta: null,
+              metadata: { code: 'filter_only' },
+            },
+          ],
+          next_cursor: null,
+        }),
+    })
+
+    const elements: FakeAudio[] = []
+    const ref = createRef<StudyJournalPanelHandle>()
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <StudyJournalPanel ref={ref} />
+      </>,
+      {
+        audio: {
+          storage: memoryStorage({
+            'kairyaquest.soundInvite': '1',
+            'kairyaquest.sound': JSON.stringify({ voice: true, sfx: true }),
+          }),
+          createElement: () => {
+            const element = fakeAudio()
+            elements.push(element)
+            return element
+          },
+        },
+      },
+    )
+
+    // Montagem inicial nao dispara fala
+    await screen.findByTestId('journal-timeline')
+    flushPendingEffects()
+    expect(elements).toHaveLength(0)
+
+    // Paginacao (loadMore) nao dispara fala
+    fireEvent.click(screen.getByTestId('journal-load-more'))
+    await screen.findByText('Missao antiga')
+    flushPendingEffects()
+    expect(elements).toHaveLength(0)
+
+    // Trocar filtro e voltar nao dispara fala
+    fireEvent.click(screen.getByTestId('journal-filter-kind-achievement'))
+    await screen.findByText('Conquista filtrada')
+    fireEvent.click(screen.getByTestId('journal-filter-kind-all'))
+    await screen.findByText('Foco curto')
+    flushPendingEffects()
+    expect(elements).toHaveLength(0)
+
+    // Refresh sem novo marco nao dispara fala
+    act(() => {
+      ref.current?.refresh()
+    })
+    await waitFor(() => expect(call).toBe(3))
+    flushPendingEffects()
+    expect(elements).toHaveLength(0)
+
+    // Refresh com novo marco dispara journalMilestone uma unica vez
+    act(() => {
+      ref.current?.refresh()
+    })
+    await screen.findByText('Sete Luas')
+    await waitFor(() => {
+      expect(elements.map((el) => el.src)).toEqual(['/audio/pt-BR/journal_milestone_1.mp3'])
+    })
+
+    // Novo refresh com os mesmos itens nao repete a fala
+    act(() => {
+      ref.current?.refresh()
+    })
+    await waitFor(() => expect(call).toBe(5))
+    flushPendingEffects()
+    expect(elements).toHaveLength(1)
   })
 })

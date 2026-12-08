@@ -22,6 +22,11 @@ export type SayTopic =
   | 'flashcardsDone'
   | 'deckImported'
   | 'prefsSaved'
+  | 'subjectUnlocked'
+  | 'subjectMastered'
+  | 'cosmeticEquipped'
+  | 'checkinPrompt'
+  | 'journalMilestone'
 
 /**
  * O detalhe que só a legenda mostra. Números e nomes ficam fora da fala

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Badge, Button, ConfirmDialog, EmptyState, Panel, Skeleton } from '../../shared/ui'
+import { ART, Badge, Button, ConfirmDialog, Panel, Skeleton } from '../../shared/ui'
 import { useT } from '../../shared/i18n/useT'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useLocale } from '../../shared/i18n/useLocale'
@@ -371,12 +371,21 @@ function ScopedDraftsHub({ scope, onOpen, readOnly = false, tryStartAction }: Dr
                 </div>
               )}
               {data.drafts.length === 0 ? (
-                <EmptyState
-                  art="plan"
-                  headingLevel={3}
-                  title={t('drafts.emptyTitle')}
-                  body={t('drafts.empty')}
-                />
+                <div
+                  data-testid="drafts-empty"
+                  className="flex flex-col items-center gap-4 text-center"
+                >
+                  <img
+                    src={ART.empty.drafts}
+                    alt={t('drafts.empty.artAlt')}
+                    width={160}
+                    height={160}
+                    loading="lazy"
+                    className="size-40 rounded-ui border border-border-subtle object-cover"
+                  />
+                  <h3 className="text-xl text-text-primary">{t('drafts.emptyTitle')}</h3>
+                  <p className="max-w-prose text-text-muted">{t('drafts.empty')}</p>
+                </div>
               ) : visibleDrafts.length === 0 ? (
                 <div className="flex flex-col items-start gap-3 rounded-ui border border-border-subtle bg-bg-raised p-4">
                   <p className="text-text-muted">{t('drafts.filter.empty')}</p>

@@ -14,7 +14,7 @@ describe.each(LOCALES)('falas gravadas em %s', (locale) => {
   const expected = LINE_IDS.map((id) => inPublic(lineSrc(locale, id)))
 
   test('toda fala tem o seu mp3 em public/', () => {
-    expect(expected).toHaveLength(42)
+    expect(expected).toHaveLength(47)
     expect(expected.filter((p) => !sourceExists(p))).toEqual([])
   })
 

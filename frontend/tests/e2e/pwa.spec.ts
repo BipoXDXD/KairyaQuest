@@ -129,6 +129,7 @@ test('cadastro/verificação/reset por e-mail loopback, cookie __Host-, logout o
     await expect(staleTabA.getByTestId('campaigns')).toBeVisible()
 
     await page.getByTestId('nav-sessions').click()
+    await page.getByTestId('account-tab-sessions').click()
     const sessionsPanel = page.getByTestId('auth-session-list')
     await expect(sessionsPanel).toBeVisible()
     await expectNoAxeViolations(page)
@@ -314,6 +315,7 @@ test('cache HTTP private no-store A/B, zero /api/* no Cache Storage e spoof de X
 
     await loginThroughUI(page, accountA)
     await page.getByTestId('nav-sessions').click()
+    await page.getByTestId('account-tab-sessions').click()
     await expect(page.getByTestId('auth-session-list')).toBeVisible()
 
     // Sair de A e entrar em B para verificar cabecalhos nos dois usuarios.

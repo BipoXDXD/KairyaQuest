@@ -79,6 +79,46 @@
       url('/art/scenes/flashcards.webp');
   }
 
+  .area-hero--subjects {
+    background-image:
+      linear-gradient(
+        90deg,
+        color-mix(in oklab, var(--ink-950) 90%, transparent),
+        color-mix(in oklab, var(--ink-950) 20%, transparent)
+      ),
+      url('/art/scenes/subjects.webp');
+  }
+
+  .area-hero--journal {
+    background-image:
+      linear-gradient(
+        90deg,
+        color-mix(in oklab, var(--ink-950) 90%, transparent),
+        color-mix(in oklab, var(--ink-950) 20%, transparent)
+      ),
+      url('/art/scenes/journal.webp');
+  }
+
+  .area-hero--drafts {
+    background-image:
+      linear-gradient(
+        90deg,
+        color-mix(in oklab, var(--ink-950) 90%, transparent),
+        color-mix(in oklab, var(--ink-950) 20%, transparent)
+      ),
+      url('/art/scenes/drafts.webp');
+  }
+
+  .area-hero--account {
+    background-image:
+      linear-gradient(
+        90deg,
+        color-mix(in oklab, var(--ink-950) 90%, transparent),
+        color-mix(in oklab, var(--ink-950) 20%, transparent)
+      ),
+      url('/art/scenes/account.webp');
+  }
+
   /* Folga sob o conteúdo do Quartel-General abaixo do lg, onde o botão fixo
      "Falar com a Kairya" ocupa os 80 px de baixo da tela (retrato de 40 px +
      py-3 = 64 px de altura, mais bottom-4). 96 px deixam 16 px livres no fim
@@ -92,10 +132,10 @@
 
 /* Estes controles fixos não recebem o padding da área segura do body.
    O seletor usa o contrato do controle existente, sem alterar a feature.
-   Fica acima da barra inferior mobile (64px + safe-area) sem sobrepor. */
+   Fica acima da barra inferior mobile (~80px quando o rótulo quebra + safe-area) sem sobrepor. */
 .rpg-tutor .fixed:has(> button[aria-controls='tutor-sheet']) {
   right: calc(var(--spacing) * 4 + env(safe-area-inset-right, 0px));
-  bottom: calc(var(--spacing) * 20 + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--spacing) * 24 + env(safe-area-inset-bottom, 0px));
 }
 
 @media (max-width: 1023px) {

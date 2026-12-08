@@ -104,7 +104,7 @@ export function Flashcards({
   ]
 
   return (
-    <section data-testid="flashcards" className="flex min-w-0 flex-col gap-6">
+    <section data-testid="flashcards" className="min-w-0">
       <AreaHero
         scene="flashcards"
         headingId={FLASHCARDS_HEADING_ID}
@@ -112,152 +112,167 @@ export function Flashcards({
         note={t('flashcards.page.subtitle')}
       />
 
-      {state.frozen && (
-        <p
-          role="alert"
-          className="rounded-ui border border-border-strong bg-bg-raised p-3 text-sm text-feedback-danger"
-        >
-          {t('flashcards.page.frozen')}
-        </p>
-      )}
-
-      <SyncStatus
-        isOffline={state.isOffline}
-        pendingCount={state.outbox.length}
-        conflicts={state.conflicts}
-        receiptCount={state.receipts.length}
-        syncing={state.syncing}
-        syncError={state.syncError}
-        lastSummary={state.lastSyncSummary}
-        frozen={state.frozen}
-        onSync={() => void state.syncNow()}
-        onDiscardConflict={(opId) => void state.discardConflict(opId)}
-      />
-
-      <nav
-        aria-label={t('flashcards.page.tabs.label')}
-        className="flex flex-wrap gap-2 rounded-ui border border-border-subtle bg-bg-surface p-2"
-      >
-        {(
-          [
-            ['library', 'flashcards.page.tabs.library'],
-            ['study', 'flashcards.page.tabs.study'],
-            ['editor', 'flashcards.page.tabs.editor'],
-            ['suggestions', 'flashcards.page.tabs.suggestions'],
-          ] as const
-        ).map(([id, key]) => (
-          <Button
-            key={id}
-            variant={section === id ? 'primary' : 'secondary'}
-            aria-pressed={section === id}
-            onClick={() => setSection(id)}
+      <div className="flex min-w-0 flex-col gap-6">
+        {state.frozen && (
+          <p
+            role="alert"
+            className="rounded-ui border border-border-strong bg-bg-raised p-3 text-sm text-feedback-danger"
           >
-            {t(key)}
-          </Button>
-        ))}
-      </nav>
+            {t('flashcards.page.frozen')}
+          </p>
+        )}
 
-      {section === 'library' && (
-        <div className="flex flex-col gap-6">
-          <DeckList
-            decks={state.decks}
-            downloadedDecks={state.downloadedDecks}
-            nextCursor={state.nextCursor}
-            loading={state.loadingDecks}
-            loadingMore={state.loadingMoreDecks}
-            downloadingDeckId={state.downloadingDeckId}
-            lastDownloadedDeckId={state.lastDownloadedDeckId}
-            error={state.decksError}
-            downloadError={state.downloadError}
-            manageError={state.manageError}
-            isOffline={state.isOffline}
-            frozen={state.frozen}
-            onRefresh={() => void state.refreshDecks()}
-            onLoadMore={() => void state.loadMoreDecks()}
-            onStudy={(deckId) => {
-              state.selectDeck(deckId)
-              setSection('study')
-            }}
-            onDownload={(deckId) => void state.downloadDeck(deckId)}
-            onRemoveDownload={(deckId) => void state.removeDownload(deckId)}
-            onCreateDeck={() => {
-              state.startCreateDeck()
-              setSection('editor')
-            }}
-            onCreateCard={(deckId) => {
-              state.startCreateCard(deckId)
-              setSection('editor')
-            }}
-            onEditCard={(card) => {
-              state.startEditCard(card)
-              setSection('editor')
-            }}
-            onRenameDeck={(deckId, title, version) => state.renameDeck(deckId, title, version)}
-            onArchiveDeck={(deckId) => state.archiveDeck(deckId)}
-          />
-          <DeckImportExportPanel
-            decks={deckOptions}
-            isOffline={state.isOffline}
-            frozen={state.frozen}
-            importError={state.importError}
-            onExport={(deckId, format) => state.exportDeck(deckId, format)}
-            onImport={(request) => state.importDeck(request)}
-          />
-        </div>
-      )}
-
-      {section === 'study' && (
-        <ReviewSession
-          activeDeckId={state.activeDeckId}
-          activeDeck={state.activeDeck}
-          dueCards={state.dueCards}
-          currentCard={state.currentCard}
-          revealed={state.revealed}
-          recording={state.recordingReview}
-          error={state.reviewError}
-          frozen={state.frozen}
-          onReveal={state.revealAnswer}
-          onAnswer={state.submitReview}
-          onDownloadDeck={(deckId) => void state.downloadDeck(deckId)}
-          onBackToDecks={() => setSection('library')}
-        />
-      )}
-
-      {section === 'editor' && (
-        <CardEditor
-          draft={state.editorDraft}
-          decks={deckOptions}
-          writeStatus={state.editorWriteStatus}
-          submitting={state.editorSubmitting}
-          error={state.editorError}
-          successMessage={state.editorSuccessMessage}
+        <SyncStatus
           isOffline={state.isOffline}
+          pendingCount={state.outbox.length}
+          conflicts={state.conflicts}
+          receiptCount={state.receipts.length}
+          syncing={state.syncing}
+          syncError={state.syncError}
+          lastSummary={state.lastSyncSummary}
           frozen={state.frozen}
-          onChange={(patch) => state.updateEditorDraft(patch)}
-          onModeCreateDeck={() => state.startCreateDeck()}
-          onModeCreateCard={(deckId) => state.startCreateCard(deckId)}
-          onSubmit={state.submitEditor}
-          onArchiveCard={(cardId, deckId) => state.archiveCard(cardId, deckId)}
+          onSync={() => void state.syncNow()}
+          onDiscardConflict={(opId) => void state.discardConflict(opId)}
         />
-      )}
 
-      {section === 'suggestions' && (
-        <SuggestionEditor
-          draft={state.suggestionDraft}
-          decks={deckOptions}
-          writeStatus={state.suggestionWriteStatus}
-          generating={state.generatingSuggestions}
-          saving={state.savingSuggestions}
-          error={state.suggestionError}
-          successCount={state.suggestionSuccessCount}
-          frozen={state.frozen}
-          onChange={(patch) => state.updateSuggestionDraft(patch)}
-          onUpdateCandidate={(id, patch) => state.updateCandidate(id, patch)}
-          onRemoveCandidate={(id) => state.removeCandidate(id)}
-          onGenerate={state.generateSuggestions}
-          onSaveSelected={state.saveSelectedSuggestions}
-        />
-      )}
+        <nav
+          aria-label={t('flashcards.page.tabs.label')}
+          className="grid grid-cols-2 gap-2 rounded-ui border border-border-subtle bg-bg-surface p-2 sm:flex sm:flex-wrap"
+        >
+          {(
+            [
+              ['library', 'flashcards.page.tabs.library'],
+              ['study', 'flashcards.page.tabs.study'],
+              ['editor', 'flashcards.page.tabs.editor'],
+              ['suggestions', 'flashcards.page.tabs.suggestions'],
+            ] as const
+          ).map(([id, key]) => (
+            <Button
+              key={id}
+              variant={section === id ? 'primary' : 'secondary'}
+              aria-pressed={section === id}
+              onClick={() => setSection(id)}
+            >
+              {t(key)}
+            </Button>
+          ))}
+        </nav>
+
+        {section === 'library' && (
+          <div
+            data-testid="flashcards-library-grid"
+            className="flex min-w-0 flex-col gap-6 lg:grid lg:grid-cols-12 lg:items-start"
+          >
+            <div className="min-w-0 lg:col-span-8">
+              <DeckList
+                decks={state.decks}
+                downloadedDecks={state.downloadedDecks}
+                nextCursor={state.nextCursor}
+                loading={state.loadingDecks}
+                loadingMore={state.loadingMoreDecks}
+                downloadingDeckId={state.downloadingDeckId}
+                lastDownloadedDeckId={state.lastDownloadedDeckId}
+                error={state.decksError}
+                downloadError={state.downloadError}
+                manageError={state.manageError}
+                isOffline={state.isOffline}
+                frozen={state.frozen}
+                onRefresh={() => void state.refreshDecks()}
+                onLoadMore={() => void state.loadMoreDecks()}
+                onStudy={(deckId) => {
+                  state.selectDeck(deckId)
+                  setSection('study')
+                }}
+                onDownload={(deckId) => void state.downloadDeck(deckId)}
+                onRemoveDownload={(deckId) => void state.removeDownload(deckId)}
+                onCreateDeck={() => {
+                  state.startCreateDeck()
+                  setSection('editor')
+                }}
+                onCreateCard={(deckId) => {
+                  state.startCreateCard(deckId)
+                  setSection('editor')
+                }}
+                onEditCard={(card) => {
+                  state.startEditCard(card)
+                  setSection('editor')
+                }}
+                onRenameDeck={(deckId, title, version) => state.renameDeck(deckId, title, version)}
+                onArchiveDeck={(deckId) => state.archiveDeck(deckId)}
+              />
+            </div>
+            <div className="min-w-0 lg:col-span-4">
+              <DeckImportExportPanel
+                decks={deckOptions}
+                isOffline={state.isOffline}
+                frozen={state.frozen}
+                importError={state.importError}
+                onExport={(deckId, format) => state.exportDeck(deckId, format)}
+                onImport={(request) => state.importDeck(request)}
+              />
+            </div>
+          </div>
+        )}
+
+        {section === 'study' && (
+          <div className="mx-auto w-full max-w-4xl min-w-0">
+            <ReviewSession
+              activeDeckId={state.activeDeckId}
+              activeDeck={state.activeDeck}
+              dueCards={state.dueCards}
+              currentCard={state.currentCard}
+              revealed={state.revealed}
+              recording={state.recordingReview}
+              error={state.reviewError}
+              frozen={state.frozen}
+              onReveal={state.revealAnswer}
+              onAnswer={state.submitReview}
+              onDownloadDeck={(deckId) => void state.downloadDeck(deckId)}
+              onBackToDecks={() => setSection('library')}
+            />
+          </div>
+        )}
+
+        {section === 'editor' && (
+          <div className="mx-auto w-full max-w-3xl min-w-0">
+            <CardEditor
+              draft={state.editorDraft}
+              decks={deckOptions}
+              writeStatus={state.editorWriteStatus}
+              submitting={state.editorSubmitting}
+              error={state.editorError}
+              successMessage={state.editorSuccessMessage}
+              isOffline={state.isOffline}
+              frozen={state.frozen}
+              onChange={(patch) => state.updateEditorDraft(patch)}
+              onModeCreateDeck={() => state.startCreateDeck()}
+              onModeCreateCard={(deckId) => state.startCreateCard(deckId)}
+              onSubmit={state.submitEditor}
+              onArchiveCard={(cardId, deckId) => state.archiveCard(cardId, deckId)}
+            />
+          </div>
+        )}
+
+        {section === 'suggestions' && (
+          <div className="mx-auto w-full max-w-3xl min-w-0">
+            <SuggestionEditor
+              draft={state.suggestionDraft}
+              decks={deckOptions}
+              writeStatus={state.suggestionWriteStatus}
+              generating={state.generatingSuggestions}
+              saving={state.savingSuggestions}
+              error={state.suggestionError}
+              successCount={state.suggestionSuccessCount}
+              frozen={state.frozen}
+              onChange={(patch) => state.updateSuggestionDraft(patch)}
+              onUpdateCandidate={(id, patch) => state.updateCandidate(id, patch)}
+              onRemoveCandidate={(id) => state.removeCandidate(id)}
+              onGenerate={state.generateSuggestions}
+              onSaveSelected={state.saveSelectedSuggestions}
+            />
+          </div>
+        )}
+      </div>
     </section>
   )
 }

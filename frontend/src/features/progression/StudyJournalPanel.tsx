@@ -1,11 +1,12 @@
-import { useImperativeHandle, type ReactElement, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, type ReactElement, type Ref } from 'react'
 import { LoadFailureMessage } from '../../shared/i18n/LoadFailureMessage'
 import { plural } from '../../shared/i18n/plural'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT, type Translate } from '../../shared/i18n/useT'
 import { formatSnapshotTime } from '../../shared/storage/snapshotCache'
 import type { SessionScope } from '../../shared/types/account'
-import { Badge, Button, EmptyState, Panel, StatusLine, type BadgeTone } from '../../shared/ui'
+import { ART, Badge, Button, Panel, StatusLine, type BadgeTone } from '../../shared/ui'
+import { useKairya } from '../kairya'
 import type { JournalEntry, JournalFilterKind, JournalKind, JournalWindowDays } from './journalApi'
 import { useStudyJournal, type StudyJournalState } from './useStudyJournal'
 
@@ -368,13 +369,18 @@ function JournalContent({
     case 'empty':
       return (
         <>
-          <EmptyState
-            art="missions"
-            headingLevel={3}
-            data-testid="journal-empty"
-            title={t('journal.empty.title')}
-            body={t('journal.empty.body')}
-          />
+          <div data-testid="journal-empty" className="flex flex-col items-center gap-4 text-center">
+            <img
+              src={ART.empty.journal}
+              alt={t('journal.empty.artAlt')}
+              width={160}
+              height={160}
+              loading="lazy"
+              className="size-40 rounded-ui border border-border-subtle object-cover"
+            />
+            <h3 className="text-xl text-text-primary">{t('journal.empty.title')}</h3>
+            <p className="max-w-prose text-text-muted">{t('journal.empty.body')}</p>
+          </div>
           {state.refreshFailed && <StaleBanner onReload={onReload} />}
         </>
       )
@@ -409,9 +415,49 @@ export function StudyJournalPanel({
 } = {}): ReactElement {
   const t = useT()
   const { locale } = useLocale()
+  const { dispatch } = useKairya()
   const { kind, setKind, days, setDays, state, snapshotSyncedAt, reload, refresh, loadMore } =
     useStudyJournal('all', 30, scope)
   useImperativeHandle(ref, () => ({ refresh }), [refresh])
+
+  const milestoneTracker = useRef<{
+    initialized: boolean
+    filterKey: string
+    seenIds: Set<string>
+  }>({
+    initialized: false,
+    filterKey: `${kind}:${days}`,
+    seenIds: new Set(),
+  })
+
+  useEffect(() => {
+    const tracker = milestoneTracker.current
+    const currentFilterKey = `${kind}:${days}`
+    if (state.status === 'loading' || state.status === 'error') {
+      return
+    }
+    if (state.status === 'empty') {
+      tracker.initialized = true
+      tracker.filterKey = currentFilterKey
+      return
+    }
+    const filterChanged = tracker.filterKey !== currentFilterKey
+    if (!tracker.initialized || filterChanged || snapshotSyncedAt !== null) {
+      tracker.initialized = true
+      tracker.filterKey = currentFilterKey
+      for (const item of state.items) {
+        tracker.seenIds.add(item.id)
+      }
+      return
+    }
+    const newest = state.items[0]
+    if (!tracker.seenIds.has(newest.id)) {
+      dispatch({ type: 'say', topic: 'journalMilestone' })
+    }
+    for (const item of state.items) {
+      tracker.seenIds.add(item.id)
+    }
+  }, [days, dispatch, kind, snapshotSyncedAt, state])
 
   return (
     <Panel as="section" aria-labelledby="study-journal-heading" data-testid="study-journal-panel">

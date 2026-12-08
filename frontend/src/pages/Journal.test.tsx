@@ -37,9 +37,15 @@ describe('Journal page', () => {
     expect(heading).toHaveTextContent('Diário — linha do tempo de estudos')
     expect(heading).toHaveAttribute('id', JOURNAL_HEADING_ID)
     expect(heading).toHaveAttribute('tabindex', '-1')
+    expect(heading.closest('header')).toHaveClass('area-hero', 'area-hero--journal')
 
     expect(await screen.findByTestId('study-journal-panel')).toBeVisible()
     expect(await screen.findByTestId('journal-empty')).toBeVisible()
+    const emptyArt = screen.getByAltText(
+      'Diário de crônicas fechado com fita jade sobre mesa de estudo',
+    )
+    expect(emptyArt).toHaveAttribute('src', '/art/empty/journal.webp')
+    expect(emptyArt).toHaveClass('rounded-ui', 'border', 'border-border-subtle')
     expect((await axe.run(view.container)).violations).toEqual([])
   })
 

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { dispatchPendingRevocations, sessionStore, type SessionStore } from '../features/auth'
 import {
   ForgotPasswordPage,
@@ -7,7 +8,8 @@ import {
   ResetPasswordPage,
   VerifyEmailPage,
 } from '../pages/AccountPages'
-import { ACCOUNT_HEADING_ID } from '../pages/headings'
+import { PrivacyPolicyPage, TermsOfUsePage } from '../pages/LegalPages'
+import { ACCOUNT_HEADING_ID, HEADQUARTERS_HEADING_ID, LEGAL_HEADING_ID } from '../pages/headings'
 import type { WorkerRegistrationResult } from '../pwa/registerWorker'
 import { ApiError } from '../shared/api/client'
 import { ServerLocaleSync } from '../shared/i18n/ServerLocaleSync'
@@ -15,7 +17,13 @@ import { useT } from '../shared/i18n/useT'
 import { LocalStorageError } from '../shared/storage/types'
 import { Button, LanguageSwitcher, Panel } from '../shared/ui'
 import { navigate } from './navigationStore'
-import { APP_PATHS, safeReturnPath, type AppRoute } from './routes'
+import {
+  APP_PATHS,
+  canonicalLegalAlias,
+  parseAppRoute,
+  safeReturnPath,
+  type AppRoute,
+} from './routes'
 import { useAppRoute } from './useAppRoute'
 
 const LazyAppShell = lazy(() => import('./AppShell').then((m) => ({ default: m.AppShell })))
@@ -34,6 +42,10 @@ function isAuthRoute(route: AppRoute): boolean {
     route.kind === 'forgot-password' ||
     route.kind === 'reset-password'
   )
+}
+
+function isLegalRoute(route: AppRoute): boolean {
+  return route.kind === 'privacy' || route.kind === 'terms'
 }
 
 function isUnauthenticatedError(error: unknown): boolean {
@@ -125,7 +137,7 @@ export function AccountGate({
     }
   }, [store])
 
-  const publicRoute = isAuthRoute(route)
+  const publicRoute = isAuthRoute(route) || isLegalRoute(route)
   const waitingInitialBootstrap = !bootstrapped && session.status === 'anonymous'
   const authenticated =
     (session.status === 'authenticated' || session.status === 'offline') && session.scope !== null
@@ -133,6 +145,13 @@ export function AccountGate({
     !waitingInitialBootstrap &&
     (session.status === 'anonymous' ||
       (session.status === 'error' && isUnauthenticatedError(session.error)))
+
+  useEffect(() => {
+    const canonical = canonicalLegalAlias(window.location.pathname)
+    if (canonical !== null) {
+      navigate(canonical, { replace: true })
+    }
+  }, [route])
 
   useEffect(() => {
     let cancelled = false
@@ -154,6 +173,19 @@ export function AccountGate({
   const navigatePublic = (path: string) => {
     navigate(path)
     document.getElementById(ACCOUNT_HEADING_ID)?.focus()
+  }
+
+  const navigateLegal = (path: string) => {
+    flushSync(() => {
+      navigate(path)
+    })
+    const targetRoute = parseAppRoute(path)
+    const headingId = isLegalRoute(targetRoute)
+      ? LEGAL_HEADING_ID
+      : targetRoute.kind === 'headquarters'
+        ? HEADQUARTERS_HEADING_ID
+        : ACCOUNT_HEADING_ID
+    document.getElementById(headingId)?.focus()
   }
 
   const publicProps = {
@@ -178,6 +210,12 @@ export function AccountGate({
     </div>
   )
 
+  if (route.kind === 'privacy') {
+    return <PrivacyPolicyPage authenticated={authenticated} onNavigate={navigateLegal} />
+  }
+  if (route.kind === 'terms') {
+    return <TermsOfUsePage authenticated={authenticated} onNavigate={navigateLegal} />
+  }
   if (route.kind === 'register' && !authenticated) return <RegisterPage {...publicProps} />
   if (route.kind === 'verify-email') return <VerifyEmailPage {...publicProps} />
   if (route.kind === 'forgot-password') return <ForgotPasswordPage {...publicProps} />
