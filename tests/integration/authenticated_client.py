@@ -29,7 +29,7 @@ from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.models import User
 
 ORIGIN = "https://testserver"
-PASSWORD = "frase longa exclusiva dos testes de legado"
+PASSWORD = "LegadoClienteForte!1"
 _legacy_engine: Engine | None = None
 _session_ids: list[UUID] = []
 

@@ -28,7 +28,7 @@ from kairyaquest.modules.users.auth_models import (
 from kairyaquest.modules.users.models import User
 
 AGORA = datetime(2026, 12, 4, 15, tzinfo=UTC)
-SENHA = "uma frase extensa de estudo"
+SENHA = "CredencialEstudoForte!1"
 
 
 def test_primeiro_cadastro_real_nao_recebe_legado(session: Session) -> None:
@@ -81,7 +81,7 @@ def test_primeiro_cadastro_real_nao_recebe_legado(session: Session) -> None:
 def test_cadastro_equivalente_nao_troca_senha(session: Session) -> None:
     for email, senha in [
         ("Pessoa@EXAMPLE.ORG", SENHA),
-        ("pessoa@example.org", "outra senha extensa"),
+        ("pessoa@example.org", "OutraSenhaExtensa!2"),
     ]:
         service.register_account(
             session,
@@ -92,7 +92,7 @@ def test_cadastro_equivalente_nao_troca_senha(session: Session) -> None:
         )
     cred = session.scalars(select(UserCredential)).one()
     assert crypto.verify_password(SENHA, cred.password_hash)
-    assert not crypto.verify_password("outra senha extensa", cred.password_hash)
+    assert not crypto.verify_password("OutraSenhaExtensa!2", cred.password_hash)
     assert len(session.scalars(select(EmailIntention)).all()) == 1
 
 
@@ -121,7 +121,7 @@ def test_confirmacao_consumo_unico_e_finalidade(session: Session) -> None:
         service.reset_password(
             session,
             token=token,
-            password="nova frase longa de estudo",
+            password="NovaCredencialForte!2",
             clock=lambda: AGORA,
         )
     assert cred.security_generation == 1
@@ -180,7 +180,7 @@ def test_reset_troca_senha_revoga_sessoes_e_invalida_geracao(session: Session) -
     )
     assert first is not None and second is not None
     session.refresh(sessao)
-    new_password = "nova frase longa de estudo"
+    new_password = "NovaCredencialForte!2"
     service.reset_password(
         session, token=first, password=new_password, clock=lambda: AGORA
     )
@@ -492,7 +492,7 @@ def test_dois_resets_concorrentes_so_tem_um_vencedor(
                 service.reset_password(
                     request,
                     token=other,
-                    password="senha perdedora extensa",
+                    password="SenhaPerdedoraForte!2",
                     clock=lambda: AGORA,
                 )
             except errors.InvalidAuthTokenError:
@@ -509,7 +509,7 @@ def test_dois_resets_concorrentes_so_tem_um_vencedor(
             service.reset_password(
                 owner,
                 token=token,
-                password="senha vencedora extensa",
+                password="SenhaVencedoraForte!3",
                 clock=lambda: AGORA,
             )
             start.set()
@@ -523,7 +523,7 @@ def test_dois_resets_concorrentes_so_tem_um_vencedor(
         cred = check.get(UserCredential, conta_commitada)
         assert cred is not None
         assert cred.security_generation == 2
-        assert crypto.verify_password("senha vencedora extensa", cred.password_hash)
+        assert crypto.verify_password("SenhaVencedoraForte!3", cred.password_hash)
         assert check.scalars(select(AuthSession)).one().revoked_at == AGORA
         assert (
             len(
@@ -718,7 +718,7 @@ def test_rollback_reverte_reset_e_revogacao_juntos(session: Session) -> None:
         service.reset_password(
             session,
             token=token,
-            password="nova frase longa de estudo",
+            password="NovaCredencialForte!2",
             clock=lambda: AGORA,
         )
         raise RuntimeError("commit do chamador nao aconteceu")

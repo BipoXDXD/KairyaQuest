@@ -227,7 +227,7 @@ export function AccountGate({
       >
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="font-display text-2xl text-text-primary">{t('shell.brand.name')}</h1>
-          <LanguageSwitcher />
+          <LanguageSwitcher persistToServer={false} />
         </header>
         <Panel>
           <div className="flex flex-col items-start gap-4">

@@ -15,8 +15,11 @@ import {
   MIN_PASSWORD_LENGTH,
   authErrorKey,
   displayNameValidationKey,
+  isAsciiPrintableNoSpace,
   passwordValidationKey,
 } from './authUi'
+import { PasswordField } from './PasswordField'
+import { PasswordRequirements } from './PasswordRequirements'
 import type { SessionStore } from './sessionStore'
 
 export interface ProfileSecuritySectionProps {
@@ -51,6 +54,9 @@ function profileErrorKey(error: unknown): MessageKey {
 
 function passwordErrorKey(error: unknown): MessageKey {
   if (error instanceof ApiError) {
+    if (error.status === 400 && error.code === 'password_not_configured') {
+      return 'auth.security.error.passwordlessAccount'
+    }
     if (
       error.status === 401 ||
       error.status === 403 ||
@@ -127,7 +133,11 @@ function ScopedProfileSecuritySection({
     profileAttempted && displayNameIssue !== null ? t(displayNameIssue) : undefined
 
   const currentPasswordIssue: MessageKey | null =
-    currentPassword === '' ? 'auth.validation.currentPasswordRequired' : null
+    currentPassword === ''
+      ? 'auth.validation.currentPasswordRequired'
+      : !isAsciiPrintableNoSpace(currentPassword)
+        ? 'auth.validation.passwordInvalidChars'
+        : null
   const newPasswordIssue: MessageKey | null =
     passwordValidationKey(newPassword) ??
     (newPassword === currentPassword ? 'auth.validation.passwordSameAsCurrent' : null)
@@ -275,12 +285,14 @@ function ScopedProfileSecuritySection({
               </p>
             )}
 
-            <StatusLine
-              tone={profileSaved ? 'success' : 'neutral'}
-              data-testid="profile-save-status"
-            >
-              {profileSaved ? t('auth.profile.saved') : ''}
-            </StatusLine>
+            <div className={profileSaved ? undefined : 'sr-only'}>
+              <StatusLine
+                tone={profileSaved ? 'success' : 'neutral'}
+                data-testid="profile-save-status"
+              >
+                {profileSaved ? t('auth.profile.saved') : ''}
+              </StatusLine>
+            </div>
 
             <div className="flex flex-wrap gap-3">
               <Button
@@ -316,41 +328,40 @@ function ScopedProfileSecuritySection({
             onSubmit={(event) => void handlePasswordSubmit(event)}
             className="flex flex-col gap-4"
           >
-            <Field label={t('auth.field.currentPassword')} error={currentPasswordFieldError}>
-              {(control) => (
-                <input
-                  {...control}
-                  type="password"
-                  autoComplete="current-password"
-                  disabled={controlsDisabled || savingPassword}
-                  data-testid="security-current-password"
-                  value={currentPassword}
-                  onChange={(event) => {
-                    setCurrentPassword(event.target.value)
-                    setPasswordFailureKey(null)
-                  }}
-                />
-              )}
-            </Field>
+            <PasswordField
+              label={t('auth.field.currentPassword')}
+              autoComplete="current-password"
+              maxLength={MAX_PASSWORD_LENGTH}
+              disabled={controlsDisabled || savingPassword}
+              data-testid="security-current-password"
+              value={currentPassword}
+              onChange={(next) => {
+                setCurrentPassword(next)
+                setPasswordFailureKey(null)
+              }}
+              error={currentPasswordFieldError}
+            />
 
-            <Field label={t('auth.field.newPassword')} error={newPasswordFieldError}>
-              {(control) => (
-                <input
-                  {...control}
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={MIN_PASSWORD_LENGTH}
-                  maxLength={MAX_PASSWORD_LENGTH}
-                  disabled={controlsDisabled || savingPassword}
-                  data-testid="security-new-password"
-                  value={newPassword}
-                  onChange={(event) => {
-                    setNewPassword(event.target.value)
-                    setPasswordFailureKey(null)
-                  }}
-                />
-              )}
-            </Field>
+            <div className="flex flex-col gap-2">
+              <PasswordField
+                label={t('auth.field.newPassword')}
+                autoComplete="new-password"
+                minLength={MIN_PASSWORD_LENGTH}
+                maxLength={MAX_PASSWORD_LENGTH}
+                disabled={controlsDisabled || savingPassword}
+                data-testid="security-new-password"
+                value={newPassword}
+                onChange={(next) => {
+                  setNewPassword(next)
+                  setPasswordFailureKey(null)
+                }}
+                error={newPasswordFieldError}
+              />
+              <PasswordRequirements
+                password={newPassword}
+                data-testid="security-password-requirements"
+              />
+            </div>
 
             {passwordFailureKey !== null && (
               <p
@@ -362,12 +373,14 @@ function ScopedProfileSecuritySection({
               </p>
             )}
 
-            <StatusLine
-              tone={revokedStatus !== null ? 'success' : 'neutral'}
-              data-testid="security-password-status"
-            >
-              {revokedStatus !== null ? t(revokedStatus.key, { count: revokedStatus.count }) : ''}
-            </StatusLine>
+            <div className={revokedStatus !== null ? undefined : 'sr-only'}>
+              <StatusLine
+                tone={revokedStatus !== null ? 'success' : 'neutral'}
+                data-testid="security-password-status"
+              >
+                {revokedStatus !== null ? t(revokedStatus.key, { count: revokedStatus.count }) : ''}
+              </StatusLine>
+            </div>
 
             <div className="flex flex-wrap gap-3">
               <Button

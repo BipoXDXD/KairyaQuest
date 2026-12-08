@@ -78,7 +78,7 @@ from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.models import User
 
 ORIGIN = "https://study.example.org"
-PASSWORD = "uma frase longa exclusiva para testes de sugestoes"
+PASSWORD = "SugestoesForte!1"
 NOW = datetime(2026, 12, 5, 20, 0, tzinfo=UTC)
 OPEN_POLICY = AIPolicy(
     user_daily_requests=10,

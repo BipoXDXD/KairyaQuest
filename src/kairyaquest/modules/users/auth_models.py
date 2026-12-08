@@ -18,10 +18,15 @@ from sqlalchemy.orm import Mapped, mapped_column
 import kairyaquest.modules.users.models  # noqa: F401
 from kairyaquest.core.base import Base
 from kairyaquest.core.texto_de_enum import TextoDeEnum
-from kairyaquest.modules.users.auth_domain import AuthTokenPurpose, EmailIntentionState
+from kairyaquest.modules.users.auth_domain import (
+    AuthTokenPurpose,
+    EmailIntentionState,
+    OAuthProvider,
+)
 
 _PURPOSES = ", ".join(f"'{p.value}'" for p in AuthTokenPurpose)
 _EMAIL_STATES = ", ".join(f"'{s.value}'" for s in EmailIntentionState)
+_OAUTH_PROVIDERS = ", ".join(f"'{p.value}'" for p in OAuthProvider)
 
 
 class UserCredential(Base):
@@ -32,7 +37,7 @@ class UserCredential(Base):
     )
     canonical_email: Mapped[str] = mapped_column(Text)
     delivery_email: Mapped[str] = mapped_column(Text)
-    password_hash: Mapped[str] = mapped_column(Text)
+    password_hash: Mapped[str | None] = mapped_column(Text, default=None)
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
@@ -181,4 +186,33 @@ class EmailIntention(Base):
         ),
         Index("ix_email_intentions_dispatch", "state", "available_at"),
         Index("ix_email_intentions_user_id_purpose", "user_id", "purpose"),
+    )
+
+
+class UserOAuthIdentity(Base):
+    __tablename__ = "user_oauth_identities"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    provider: Mapped[OAuthProvider] = mapped_column(TextoDeEnum(OAuthProvider))
+    provider_subject: Mapped[str] = mapped_column(Text)
+    email: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "provider_subject",
+            name="uq_user_oauth_identities_provider_subject",
+        ),
+        UniqueConstraint(
+            "user_id",
+            "provider",
+            name="uq_user_oauth_identities_user_provider",
+        ),
+        CheckConstraint(
+            f"provider IN ({_OAUTH_PROVIDERS})",
+            name="ck_user_oauth_identities_provider",
+        ),
+        Index("ix_user_oauth_identities_user_id", "user_id"),
     )

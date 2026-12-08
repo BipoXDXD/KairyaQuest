@@ -111,6 +111,9 @@ def test_env_example_declara_defaults_fechados_auth_e_email() -> None:
         "KAIRYAQUEST_AUTH_LOGIN_ORIGIN_PER_MINUTE": "30",
         "KAIRYAQUEST_AUTH_REQUEST_EMAIL_PER_HOUR": "3",
         "KAIRYAQUEST_AUTH_REQUEST_ORIGIN_PER_HOUR": "20",
+        "KAIRYAQUEST_AUTH_GOOGLE_ENABLED": "false",
+        "KAIRYAQUEST_AUTH_GOOGLE_CLIENT_ID": "",
+        "KAIRYAQUEST_AUTH_GOOGLE_CLIENT_SECRET": "",
     }
 
 

@@ -50,7 +50,7 @@ from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.models import User
 
 ORIGIN = "https://study.example.org"
-PASSWORD = "uma frase longa exclusiva para testes crud e portabilidade"
+PASSWORD = "CrudPortabilidadeForte!1"
 NOW = datetime(2026, 12, 6, 14, 0, tzinfo=UTC)
 CARD_1 = {"question": "O que e pilha?", "answer": "LIFO", "subject": "ED"}
 CARD_2 = {"question": "O que e fila?", "answer": "FIFO", "subject": "ED"}

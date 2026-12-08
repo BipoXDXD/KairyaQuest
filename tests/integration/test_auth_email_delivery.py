@@ -41,7 +41,7 @@ from kairyaquest.modules.users.email_delivery import DeliveryResult, EmailMessag
 from kairyaquest.modules.users.models import User
 
 NOW = datetime(2026, 12, 4, 15, tzinfo=UTC)
-PASSWORD = "uma frase extensa de estudo"
+PASSWORD = "EmailEntregaForte!1"
 
 
 @pytest.fixture(autouse=True)
@@ -369,7 +369,7 @@ def test_queda_apos_envio_preserva_custo_e_retoma_lease_sem_duplicar_reset(
         auth_service.reset_password(
             session,
             token=sent[0],
-            password="nova frase extensa de estudo",
+            password="NovaSenhaEmailForte!2",
             clock=lambda: NOW,
         )
         session.commit()
@@ -378,12 +378,12 @@ def test_queda_apos_envio_preserva_custo_e_retoma_lease_sem_duplicar_reset(
             auth_service.reset_password(
                 session,
                 token=sent[1],
-                password="outra frase extensa de estudo",
+                password="OutraSenhaEmailForte!3",
                 clock=lambda: NOW,
             )
         credential = session.get(UserCredential, user_id)
         assert credential is not None and credential.security_generation == 2
-        assert verify_password("nova frase extensa de estudo", credential.password_hash)
+        assert verify_password("NovaSenhaEmailForte!2", credential.password_hash)
 
 
 def test_falhas_tem_retry_limitado_e_nao_estendem_validade_da_intencao(
@@ -485,7 +485,7 @@ def test_releitura_antes_do_http_recusa_reset_que_mudou_geracao(
                 auth_service.reset_password(
                     session,
                     token=token,
-                    password="nova frase extensa de estudo",
+                    password="NovaSenhaEmailForte!2",
                     clock=lambda: NOW,
                 )
                 session.commit()

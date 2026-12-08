@@ -106,9 +106,14 @@ describe('Pages: Drafts e AccountPages', () => {
     login.unmount()
 
     const reg = renderWithI18n(
-      <RegisterPage loginHref={baseProps.loginHref} onNavigate={onNavigate} />,
+      <RegisterPage
+        returnPath="/journal"
+        loginHref={baseProps.loginHref}
+        onNavigate={onNavigate}
+      />,
     )
     expect(screen.getByTestId('register-page')).toBeVisible()
+    expect(screen.getByTestId('auth-desktop-showcase')).toBeInTheDocument()
     reg.unmount()
 
     const ver = renderWithI18n(
@@ -140,10 +145,10 @@ describe('Pages: Drafts e AccountPages', () => {
     expect(await screen.findByTestId('coaching-prefs-form')).toBeVisible()
     expect((await axe.run(sessions.container)).violations).toEqual([])
     fireEvent.change(screen.getByTestId('security-current-password'), {
-      target: { value: 'current-password-15' },
+      target: { value: 'CurrentPassForte!1' },
     })
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'new-password-15-chars' },
+      target: { value: 'NewPassForte!1' },
     })
     await act(async () => {
       fireEvent.submit(screen.getByTestId('auth-password-change-form'))

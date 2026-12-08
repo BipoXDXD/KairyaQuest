@@ -61,7 +61,7 @@ from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.models import User
 
 ORIGIN = "https://study.example.org"
-PASSWORD = "frase longa exclusiva para testes de materias"
+PASSWORD = "MateriasForte!1"
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
 
 

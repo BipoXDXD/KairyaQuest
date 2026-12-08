@@ -79,7 +79,7 @@ def _autenticar_usuario(
             user_id=user.id,
             canonical_email=email,
             delivery_email=email,
-            password_hash=hash_password("frase longa de check-in proativo"),
+            password_hash=hash_password("CheckinForte!1"),
             email_verified_at=MEIO_DIA_SP,
             security_generation=1,
             created_at=MEIO_DIA_SP,
@@ -90,7 +90,7 @@ def _autenticar_usuario(
     _row, raw, _rev = create_session(
         session,
         email=email,
-        password="frase longa de check-in proativo",
+        password="CheckinForte!1",
         config=auth_config,
         clock=relogio,
     )

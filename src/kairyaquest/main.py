@@ -928,6 +928,19 @@ def _invalid_auth_token(
     )
 
 
+@app.exception_handler(auth_errors.PasswordNotConfiguredError)
+def _password_not_configured(
+    request: Request, exc: auth_errors.PasswordNotConfiguredError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=400,
+        content={
+            "detail": "conta sem senha local configurada",
+            "code": "password_not_configured",
+        },
+    )
+
+
 @app.exception_handler(auth_errors.AuthenticationRateLimitError)
 def _auth_rate_limited(
     request: Request, exc: auth_errors.AuthenticationRateLimitError

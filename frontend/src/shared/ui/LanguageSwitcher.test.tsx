@@ -231,4 +231,17 @@ describe('LanguageSwitcher', () => {
     expect(screen.getByRole('status').parentElement).toHaveClass('sr-only')
     expect(setLocale).toHaveBeenCalledTimes(2)
   })
+
+  it('quando persistToServer é false, repassa a opção para setLocale', async () => {
+    const setLocale = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+    render(
+      <I18nContext value={{ locale: 'pt-BR', setLocale }}>
+        <LanguageSwitcher persistToServer={false} />
+      </I18nContext>,
+    )
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'EN, English' }))
+    })
+    expect(setLocale).toHaveBeenCalledWith('en', { persistToServer: false })
+  })
 })

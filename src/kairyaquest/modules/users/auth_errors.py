@@ -1,6 +1,10 @@
 """Recusas de autenticação, traduzidas por HTTP somente na fronteira."""
 
+from typing import Literal
+
 from kairyaquest.core.errors import DomainError
+
+GoogleOAuthReason = Literal["failed", "cancelled", "unavailable"]
 
 
 class InvalidAuthTokenError(DomainError):
@@ -31,3 +35,15 @@ class SessionChangedError(DomainError):
 
 class SessionNotFoundError(DomainError):
     """Sessão inexistente ou alheia indistinguíveis."""
+
+
+class GoogleOAuthError(DomainError):
+    """Falha no fluxo OAuth Google traduzida para redirecionamento seguro."""
+
+    def __init__(self, reason: GoogleOAuthReason = "failed") -> None:
+        super().__init__("falha na autenticacao com Google")
+        self.reason: GoogleOAuthReason = reason
+
+
+class PasswordNotConfiguredError(DomainError):
+    """Conta criada sem senha local (ex.: Google OAuth)."""

@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 import kairyaquest.main as main_module
 from integration.auth_do_e2e import (
     LoopbackEmailStore,
+    LoopbackGoogleOAuthClient,
     create_loopback_email_worker,
     roteador_de_auth_do_e2e,
 )
@@ -152,9 +153,18 @@ def _start_loopback_email_worker(
 
 relogio_e2e = RelogioDoE2E()
 email_store_e2e = LoopbackEmailStore()
+google_oauth_e2e = LoopbackGoogleOAuthClient()
+google_oauth_e2e.reset()
+app_de_producao.state.google_oauth_client = google_oauth_e2e
 fake_email_enabled = os.environ.get("KAIRYAQUEST_E2E_FAKE_EMAIL") == "1"
 if fake_email_enabled:
     vars(main_module)["start_email_worker"] = _start_loopback_email_worker
+
+
+def _resetar_e2e() -> None:
+    email_store_e2e.clear()
+    google_oauth_e2e.reset()
+
 
 app = montar_app_do_e2e(
     app_de_producao,
@@ -162,8 +172,11 @@ app = montar_app_do_e2e(
     falso_url=_url_do_falso(),
     roteadores_extras=[
         roteador_de_auth_do_e2e(
-            relogio_e2e, email_store_e2e, fake_email_enabled=fake_email_enabled
+            relogio_e2e,
+            email_store_e2e,
+            fake_email_enabled=fake_email_enabled,
+            google_oauth=google_oauth_e2e,
         )
     ],
-    ao_resetar=email_store_e2e.clear,
+    ao_resetar=_resetar_e2e,
 )

@@ -17,6 +17,7 @@ import { phase4ShellPtBR } from './phase4Shell.pt-BR'
 import { phase4SubjectsPtBR } from './phase4Subjects.pt-BR'
 import { phase5PwaMobilePtBR } from './phase5PwaMobile.pt-BR'
 import { phase5TutorToolsPtBR } from './phase5TutorTools.pt-BR'
+import { phase6AuthDesktopPtBR } from './phase6AuthDesktop.pt-BR'
 
 export const ptBR = {
   'shell.locale.label': 'Idioma',
@@ -1110,7 +1111,7 @@ export const ptBR = {
   'auth.field.displayName': 'Nome de exibição',
   'auth.validation.emailRequired': 'Informe seu e-mail.',
   'auth.validation.passwordRequired': 'Informe sua senha.',
-  'auth.validation.passwordTooShort': 'A senha deve ter pelo menos 15 caracteres.',
+  'auth.validation.passwordTooShort': 'A senha deve ter pelo menos 8 caracteres.',
   'auth.validation.passwordTooLong': 'A senha deve ter no máximo 128 caracteres.',
   'auth.validation.displayNameRequired': 'Informe como deseja ser chamado.',
   'auth.error.invalidCredentials': 'E-mail ou senha inválidos.',
@@ -1307,7 +1308,7 @@ export const ptBR = {
   'auth.security.changed.other': 'Senha alterada e {count} outras sessões encerradas.',
   'auth.security.error.wrongCurrentPassword': 'A senha atual está incorreta.',
   'auth.security.error.rejected':
-    'A nova senha não foi aceita. Escolha outra com 15 a 128 caracteres, diferente da atual.',
+    'A nova senha não foi aceita. Use 8 a 128 caracteres ASCII com maiúscula, número e símbolo, diferente da atual.',
   ...phase3AnalyticsFlashcardsPtBR,
   ...phase3PrefsShellPtBR,
   ...phase4ShellPtBR,
@@ -1317,4 +1318,5 @@ export const ptBR = {
   ...phase4CosmeticsPtBR,
   ...phase5PwaMobilePtBR,
   ...phase5TutorToolsPtBR,
+  ...phase6AuthDesktopPtBR,
 } as const

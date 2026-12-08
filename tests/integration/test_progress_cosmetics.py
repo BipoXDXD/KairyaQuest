@@ -273,7 +273,7 @@ def test_isolamento_entre_usuarios(client: TestClient, session: Session) -> None
             user_id=outro.id,
             canonical_email="outro-cosmetics@example.org",
             delivery_email="outro-cosmetics@example.org",
-            password_hash=hash_password("frase longa exclusiva cosmeticos"),
+            password_hash=hash_password("CosmeticosForte!1"),
             email_verified_at=AGORA,
             security_generation=1,
             created_at=AGORA,
@@ -285,7 +285,7 @@ def test_isolamento_entre_usuarios(client: TestClient, session: Session) -> None
     _row, raw, _rev = create_session(
         session,
         email="outro-cosmetics@example.org",
-        password="frase longa exclusiva cosmeticos",
+        password="CosmeticosForte!1",
         config=auth_config,
         clock=lambda: AGORA,
     )

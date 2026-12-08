@@ -24,6 +24,7 @@ from kairyaquest.modules.users.auth_domain import (
 from kairyaquest.modules.users.auth_errors import (
     AuthenticationRequiredError,
     InvalidAuthTokenError,
+    PasswordNotConfiguredError,
 )
 from kairyaquest.modules.users.auth_models import (
     AuthSession,
@@ -294,8 +295,11 @@ def change_password(
         or current_session is None
         or current_session.user_id != account.user_id
         or current_session.revoked_at is not None
-        or not verify_password(current_password, credential.password_hash)
     ):
+        raise AuthenticationRequiredError
+    if credential.password_hash is None:
+        raise PasswordNotConfiguredError
+    if not verify_password(current_password, credential.password_hash):
         raise AuthenticationRequiredError
     now = clock()
     credential.password_hash = hash_password(new_password)

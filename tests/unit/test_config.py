@@ -569,3 +569,45 @@ def test_configuracao_smtp_recusa_booleano_branco_e_controle(
     (falha,) = erro.value.errors()
     assert falha["loc"] == (campo,)
     assert "input_value" not in str(erro.value)
+
+
+def test_configuracao_google_oauth_faz_trim_e_oculta_secret(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = _settings_do_arquivo(
+        monkeypatch,
+        tmp_path,
+        "KAIRYAQUEST_AUTH_GOOGLE_ENABLED=true\n"
+        "KAIRYAQUEST_AUTH_GOOGLE_CLIENT_ID=  123-abc.apps.googleusercontent.com  \n"
+        "KAIRYAQUEST_AUTH_GOOGLE_CLIENT_SECRET=google-oauth-secret-teste\n",
+    )
+    assert settings.auth_google_enabled is True
+    assert settings.auth_google_client_id == "123-abc.apps.googleusercontent.com"
+    assert settings.auth_google_client_secret is not None
+    assert (
+        settings.auth_google_client_secret.get_secret_value()
+        == "google-oauth-secret-teste"
+    )
+    assert "google-oauth-secret-teste" not in repr(settings)
+    assert "google-oauth-secret-teste" not in str(settings)
+
+
+@pytest.mark.parametrize(
+    ("variavel", "campo", "valor"),
+    [
+        ("KAIRYAQUEST_AUTH_GOOGLE_CLIENT_ID", "auth_google_client_id", '"   "'),
+        ("KAIRYAQUEST_AUTH_GOOGLE_CLIENT_SECRET", "auth_google_client_secret", '"   "'),
+    ],
+)
+def test_configuracao_google_oauth_recusa_valores_em_branco(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    variavel: str,
+    campo: str,
+    valor: str,
+) -> None:
+    with pytest.raises(ValidationError) as erro:
+        _settings_do_arquivo(monkeypatch, tmp_path, f"{variavel}={valor}\n")
+    (falha,) = erro.value.errors()
+    assert falha["loc"] == (campo,)
+    assert "input_value" not in str(erro.value)

@@ -403,7 +403,7 @@ test('cache HTTP private no-store A/B, zero /api/* no Cache Storage e spoof de X
         },
         body: JSON.stringify({
           email: `spoof-${String(i)}@e2e.example.org`,
-          password: 'wrong-password-15-chars',
+          password: 'WrongPassword!1',
         }),
       })
       statuses.push(attempt.status)

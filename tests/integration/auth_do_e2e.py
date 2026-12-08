@@ -6,6 +6,7 @@ import os
 import re
 import threading
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 from uuid import uuid4
 
@@ -25,6 +26,8 @@ from kairyaquest.modules.users.auth_crypto import (
 )
 from kairyaquest.modules.users.auth_csrf import issue_csrf
 from kairyaquest.modules.users.auth_domain import AccountState
+from kairyaquest.modules.users.auth_errors import GoogleOAuthError, GoogleOAuthReason
+from kairyaquest.modules.users.auth_google import GoogleUserIdentity
 from kairyaquest.modules.users.auth_models import AuthRateBucket, UserCredential
 from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.email_delivery import (
@@ -40,9 +43,10 @@ from kairyaquest.modules.users.models import User
 ROTA_DE_EMAILS = "/_e2e/emails"
 ROTA_DE_CONTAS = "/_e2e/accounts"
 ROTA_DE_LIMITES = "/_e2e/rate-limits"
+ROTA_DE_GOOGLE_OAUTH = "/_e2e/google-oauth"
 
 DEFAULT_LEGACY_EMAIL = "legacy@e2e.example.org"
-DEFAULT_E2E_PASSWORD = "e2e-synthetic-password-only-15-chars"
+DEFAULT_E2E_PASSWORD = "E2eSyntheticPassword!1"
 
 _TOKEN_RE = re.compile(r"#token=([A-Za-z0-9_-]+)")
 
@@ -151,6 +155,74 @@ class SeedAccountResponse(BaseModel):
     csrf_token: str | None
 
 
+class GoogleOAuthConfigRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    subject: str = "e2e-google-subject"
+    email: str = "google.e2e@example.org"
+    display_name: str = "Estudante Google"
+    email_verified: bool = True
+    fail_reason: Literal["failed", "cancelled", "unavailable"] | None = None
+
+
+class LoopbackGoogleOAuthClient:
+    """Stub loopback resetável para o fluxo Google OAuth PKCE nos testes E2E."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._identity = GoogleUserIdentity(
+            subject="e2e-google-subject",
+            email="google.e2e@example.org",
+            display_name="Estudante Google",
+            email_verified=True,
+        )
+        self._fail_reason: GoogleOAuthReason | None = None
+
+    def configure(self, req: GoogleOAuthConfigRequest) -> None:
+        with self._lock:
+            self._identity = GoogleUserIdentity(
+                subject=req.subject,
+                email=req.email,
+                display_name=req.display_name,
+                email_verified=req.email_verified,
+            )
+            self._fail_reason = req.fail_reason
+        if req.enabled:
+            os.environ["KAIRYAQUEST_AUTH_GOOGLE_ENABLED"] = "true"
+            os.environ["KAIRYAQUEST_AUTH_GOOGLE_CLIENT_ID"] = "e2e-google-client-id"
+            os.environ["KAIRYAQUEST_AUTH_GOOGLE_CLIENT_SECRET"] = (
+                "e2e-google-client-secret"
+            )
+        else:
+            self.reset()
+
+    def reset(self) -> None:
+        os.environ["KAIRYAQUEST_AUTH_GOOGLE_ENABLED"] = "false"
+        os.environ.pop("KAIRYAQUEST_AUTH_GOOGLE_CLIENT_ID", None)
+        os.environ.pop("KAIRYAQUEST_AUTH_GOOGLE_CLIENT_SECRET", None)
+        with self._lock:
+            self._fail_reason = None
+
+    def exchange_and_verify(
+        self,
+        *,
+        code: str,
+        code_verifier: str,
+        expected_nonce: str,
+        redirect_uri: str,
+        client_id: str,
+        client_secret: str,
+        now: datetime,
+    ) -> GoogleUserIdentity:
+        with self._lock:
+            fail_reason = self._fail_reason
+            identity = self._identity
+        if fail_reason is not None:
+            raise GoogleOAuthError(fail_reason)
+        return identity
+
+
 def _ensure_legacy_user(
     session: Session,
     *,
@@ -251,6 +323,7 @@ def roteador_de_auth_do_e2e(
     email_store: LoopbackEmailStore,
     *,
     fake_email_enabled: bool,
+    google_oauth: LoopbackGoogleOAuthClient | None = None,
 ) -> APIRouter:
     """Rotas exclusivamente E2E em `/_e2e/*` para seeding e inbox sintetica."""
     router = APIRouter()
@@ -355,5 +428,17 @@ def roteador_de_auth_do_e2e(
             session.execute(delete(AuthRateBucket))
             session.commit()
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    if google_oauth is not None:
+
+        @router.put(ROTA_DE_GOOGLE_OAUTH, status_code=status.HTTP_204_NO_CONTENT)
+        def configurar_google_oauth(body: GoogleOAuthConfigRequest) -> Response:
+            google_oauth.configure(body)
+            return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+        @router.delete(ROTA_DE_GOOGLE_OAUTH, status_code=status.HTTP_204_NO_CONTENT)
+        def limpar_google_oauth() -> Response:
+            google_oauth.reset()
+            return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return router

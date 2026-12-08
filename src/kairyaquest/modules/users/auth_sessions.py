@@ -33,6 +33,31 @@ _DUMMY_PASSWORD_HASH = (
 )
 
 
+def issue_session_for_user(
+    session: Session,
+    *,
+    user_id: int,
+    credential_generation: int,
+    config: ConfiguracaoDeAuth,
+    clock: Clock,
+) -> tuple[AuthSession, str, str]:
+    now = clock()
+    raw, revocation = generate_token(), generate_token()
+    result = AuthSession(
+        user_id=user_id,
+        auth_secret_hash=token_digest(raw),
+        revocation_secret_hash=token_digest(revocation),
+        credential_generation=credential_generation,
+        created_at=now,
+        last_seen_at=now,
+        idle_expires_at=now + timedelta(seconds=config.auth_session_idle_seconds),
+        expires_at=now + timedelta(seconds=config.auth_session_absolute_seconds),
+    )
+    session.add(result)
+    session.flush()
+    return result, raw, revocation
+
+
 def create_session(
     session: Session,
     *,
@@ -49,7 +74,11 @@ def create_session(
         .execution_options(populate_existing=True)
     )
     # A verificação tem o mesmo custo e os mesmos parâmetros em ambos os caminhos.
-    encoded = credential.password_hash if credential else _DUMMY_PASSWORD_HASH
+    encoded = (
+        credential.password_hash
+        if credential is not None and credential.password_hash is not None
+        else _DUMMY_PASSWORD_HASH
+    )
     valid = verify_password(password, encoded)
     user = (
         session.get(User, credential.user_id, populate_existing=True)
@@ -59,26 +88,19 @@ def create_session(
     if (
         not valid
         or credential is None
+        or credential.password_hash is None
         or user is None
         or user.state != AccountState.ACTIVE
         or credential.email_verified_at is None
     ):
         raise AuthenticationRequiredError
-    now = clock()
-    raw, revocation = generate_token(), generate_token()
-    result = AuthSession(
+    return issue_session_for_user(
+        session,
         user_id=user.id,
-        auth_secret_hash=token_digest(raw),
-        revocation_secret_hash=token_digest(revocation),
         credential_generation=credential.security_generation,
-        created_at=now,
-        last_seen_at=now,
-        idle_expires_at=now + timedelta(seconds=config.auth_session_idle_seconds),
-        expires_at=now + timedelta(seconds=config.auth_session_absolute_seconds),
+        config=config,
+        clock=clock,
     )
-    session.add(result)
-    session.flush()
-    return result, raw, revocation
 
 
 def authenticate_session(

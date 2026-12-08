@@ -4,13 +4,45 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from kairyaquest.core.validation import TextoPersistivel
-from kairyaquest.modules.users.auth_crypto import normalize_email
+from kairyaquest.modules.users.auth_crypto import (
+    MAX_PASSWORD_LENGTH,
+    MIN_PASSWORD_LENGTH,
+    normalize_email,
+    validate_login_password,
+    validate_new_password,
+)
 from kairyaquest.modules.users.schemas import MeRead as ProfileRead
 
-Password = Annotated[str, Field(strict=True, min_length=15, max_length=128, repr=False)]
+LoginPassword = Annotated[
+    str,
+    Field(
+        strict=True,
+        min_length=MIN_PASSWORD_LENGTH,
+        max_length=MAX_PASSWORD_LENGTH,
+        repr=False,
+    ),
+    AfterValidator(validate_login_password),
+]
+NewPassword = Annotated[
+    str,
+    Field(
+        strict=True,
+        min_length=MIN_PASSWORD_LENGTH,
+        max_length=MAX_PASSWORD_LENGTH,
+        repr=False,
+    ),
+    AfterValidator(validate_new_password),
+]
 Token = Annotated[str, Field(strict=True, min_length=1, max_length=128, repr=False)]
 
 
@@ -28,7 +60,7 @@ class EmailRequest(AuthInput):
 
 
 class RegisterAccount(EmailRequest):
-    password: Password
+    password: NewPassword
     display_name: TextoPersistivel = Field(strict=True, min_length=1, max_length=120)
 
     @field_validator("display_name")
@@ -40,7 +72,7 @@ class RegisterAccount(EmailRequest):
 
 
 class LoginAccount(EmailRequest):
-    password: Password
+    password: LoginPassword
 
 
 class ConfirmEmail(AuthInput):
@@ -48,12 +80,12 @@ class ConfirmEmail(AuthInput):
 
 
 class ResetPassword(ConfirmEmail):
-    password: Password
+    password: NewPassword
 
 
 class ChangePassword(AuthInput):
-    current_password: Password
-    new_password: Password
+    current_password: LoginPassword
+    new_password: NewPassword
 
     @model_validator(mode="after")
     def _nova_senha_diferente(self) -> ChangePassword:
@@ -116,3 +148,7 @@ class SessionRead(BaseModel):
 
 class SessionsRead(BaseModel):
     sessions: list[SessionRead]
+
+
+class AuthProvidersRead(BaseModel):
+    google: bool

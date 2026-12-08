@@ -32,7 +32,7 @@ from kairyaquest.modules.users.models import User
 
 NOW = datetime(2026, 12, 5, 12, tzinfo=UTC)
 ORIGIN = "https://study.example.org"
-PASSWORD = "uma frase longa exclusiva de teste"
+PASSWORD = "AutorizacaoForte!1"
 COOKIE = "__Host-kairyaquest-session"
 OPERATION = "8919239c-e994-438c-923f-a7ad43c37426"
 MISSION = {

@@ -22,8 +22,8 @@ from kairyaquest.modules.users.models import User
 
 AGORA = datetime(2026, 12, 6, 15, 0, tzinfo=UTC)
 ORIGEM = "https://study.example.org"
-SENHA_ATUAL = "frase longa inicial da conta"
-NOVA_SENHA = "frase longa renovada da conta"
+SENHA_ATUAL = "SenhaAtualForte!1"
+NOVA_SENHA = "NovaSenhaForte!2"
 
 
 class Relogio:
@@ -264,7 +264,7 @@ def test_troca_de_senha_atualiza_hash_rotaciona_geracao_e_revoga_outras_sessoes(
         csrf_pub = outra_1.get("/api/auth/csrf").json()["csrf_token"]
         r_token = outra_1.post(
             "/api/auth/password-reset/confirm",
-            json={"token": token_antigo, "password": "outra frase muito longa"},
+            json={"token": token_antigo, "password": "OutraSenhaForte!3"},
             headers={"Origin": ORIGEM, "X-CSRF-Token": csrf_pub},
         )
         assert r_token.status_code == 400
@@ -338,7 +338,7 @@ def test_troca_de_senha_recusa_senha_atual_errada_igual_curta_csrf_e_rate_limit(
             r_err = c.post(
                 "/api/auth/password/change",
                 json={
-                    "current_password": "senha atual errada longa",
+                    "current_password": "SenhaAtualErrada!1",
                     "new_password": NOVA_SENHA,
                 },
             )

@@ -40,7 +40,7 @@ from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.models import User
 
 ORIGIN = "https://study.example.org"
-PASSWORD = "uma frase longa exclusiva de concorrencia flashcards"
+PASSWORD = "ConcorrenciaForte!1"
 NOW = datetime(2026, 12, 5, 18, 0, tzinfo=UTC)
 CARD_A = {"question": "Q1", "answer": "A1", "subject": "ED"}
 CARD_B = {"question": "Q2", "answer": "A2", "subject": "ED"}

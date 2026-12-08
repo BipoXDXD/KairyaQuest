@@ -112,15 +112,19 @@ class ConfiguracaoDeEmail(ConfiguracaoDeLog):
             raise ValueError("chave de e-mail vazia")
         return value
 
-    @field_validator("email_smtp_host", "email_smtp_username")
-    @classmethod
-    def _smtp_texto_valido(cls, value: str | None) -> str | None:
+    @staticmethod
+    def _validar_texto_sem_controle(value: str | None, mensagem: str) -> str | None:
         if value is None:
             return None
         limpo = value.strip()
         if not limpo or any(ch in limpo for ch in ("\r", "\n", "\x00")):
-            raise ValueError("configuracao SMTP invalida")
+            raise ValueError(mensagem)
         return limpo
+
+    @field_validator("email_smtp_host", "email_smtp_username")
+    @classmethod
+    def _smtp_texto_valido(cls, value: str | None) -> str | None:
+        return cls._validar_texto_sem_controle(value, "configuracao SMTP invalida")
 
     @field_validator("email_public_base_url")
     @classmethod
@@ -144,6 +148,9 @@ class ConfiguracaoDeAuth(ConfiguracaoDeEmail):
     auth_csrf_secret: SecretStr | None = None
     auth_abuse_secret: SecretStr | None = None
     auth_trusted_proxy_ips: tuple[str, ...] = ()
+    auth_google_enabled: bool = False
+    auth_google_client_id: str | None = None
+    auth_google_client_secret: SecretStr | None = None
     auth_session_idle_seconds: InteiroPositivo = 604800
     auth_session_absolute_seconds: InteiroPositivo = 2592000
     auth_offline_seconds: InteiroPositivo = 86400
@@ -152,6 +159,16 @@ class ConfiguracaoDeAuth(ConfiguracaoDeEmail):
     auth_login_origin_per_minute: InteiroPositivo = 30
     auth_request_email_per_hour: InteiroPositivo = 3
     auth_request_origin_per_hour: InteiroPositivo = 20
+
+    @field_validator("auth_google_client_id")
+    @classmethod
+    def _auth_google_client_id(cls, value: str | None) -> str | None:
+        return cls._validar_texto_sem_controle(value, "configuracao de auth invalida")
+
+    @field_validator("auth_google_client_secret")
+    @classmethod
+    def _auth_google_client_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        return cls._chave_nao_branca(value)
 
     @field_validator("auth_csrf_secret", "auth_abuse_secret")
     @classmethod

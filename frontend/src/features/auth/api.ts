@@ -19,6 +19,7 @@ export type LoginInput = { email: string; password: string }
 export type RegisterInput = LoginInput & { display_name: string }
 export type ProfileRead = { display_name: string; locale: 'pt-BR' | 'en' | null }
 export type PasswordChangeInput = { current_password: string; new_password: string }
+export type AuthProvidersRead = { google: boolean }
 export type PasswordChangeRead = { status: 'ok'; revoked_sessions: number; csrf_token: string }
 type AcceptedRead = { status: 'accepted' }
 type OkRead = { status: 'ok' }
@@ -94,6 +95,11 @@ const publicOptions = (csrfToken: string): PostOptions => ({
 })
 export async function getCsrf(): Promise<string> {
   return text(object(await requestJson('/auth/csrf', undefined, { auth: 'bootstrap' })).csrf_token)
+}
+export async function getAuthProviders(): Promise<AuthProvidersRead> {
+  const data = object(await requestJson('/auth/providers', undefined, { auth: 'bootstrap' }))
+  if (typeof data.google !== 'boolean') return invalid()
+  return { google: data.google }
 }
 /** Somente o bootstrap explícito descobre a identidade sem X-Session-ID. */
 export async function getMe(): Promise<MeRead> {

@@ -25,7 +25,7 @@ from kairyaquest.modules.users.auth_models import (
 from kairyaquest.modules.users.models import User
 
 NOW = datetime(2026, 12, 5, 12, tzinfo=UTC)
-PASSWORD = "uma frase longa e exclusiva"
+PASSWORD = "SessaoEstudoForte!1"
 ORIGIN = "https://study.example.org"
 COOKIE = "__Host-kairyaquest-session"
 PRE_COOKIE = "__Host-kairyaquest-preauth"
@@ -395,7 +395,7 @@ def test_reset_http_revoga_todas_sessoes_sem_login_automatico(
     response = mutation(
         client,
         "password-reset/confirm",
-        {"token": token, "password": "outra frase longa e exclusiva"},
+        {"token": token, "password": "OutraSessaoForte!2"},
     )
     assert response.status_code == 200
     assert client.get("/api/me").status_code == 401
@@ -417,7 +417,7 @@ def test_abuso_login_persistido_mesmo_com_credencial_errada(
             mutation(
                 client,
                 "login",
-                {"email": "person@example.org", "password": "senha incorreta extensa"},
+                {"email": "person@example.org", "password": "SenhaIncorretaForte!1"},
             ).status_code
             == 401
         )
@@ -936,7 +936,7 @@ def test_login_tem_uma_verificacao_kdf_real_por_tentativa(
     monkeypatch.setattr(PasswordHasher, "hash", observe_hash)
     monkeypatch.setattr(PasswordHasher, "verify", observe_verify)
     email = "unknown@example.org" if kind == "unknown" else "person@example.org"
-    password = "outra frase longa incorreta" if kind == "wrong" else PASSWORD
+    password = "OutraSenhaIncorretaForte!2" if kind == "wrong" else PASSWORD
     response = mutation(client, "login", {"email": email, "password": password})
     assert response.status_code == (200 if kind == "valid" else 401)
     if kind != "valid":
