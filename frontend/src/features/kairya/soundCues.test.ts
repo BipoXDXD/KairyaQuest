@@ -68,7 +68,7 @@ const OPENING_CASES: [LineId, number | null, SfxName | null][] = [
   ['mission_done_1', 3, null],
 ]
 
-/** Ligados direto nos componentes (LanternTrail, TutorPanel, FocusTimer, Flashcards), sem função pura. */
+/** Ligados direto nos componentes (LanternTrail, TutorPanel, FocusTimer, Flashcards, Subjects e DojoCosmeticsPanel), sem função pura. */
 const PAGE_WIRED: readonly SfxName[] = [
   'proposal_arrived',
   'panel_open',
@@ -76,6 +76,8 @@ const PAGE_WIRED: readonly SfxName[] = [
   'trail_step',
   'card_flip',
   'focus_chime',
+  'subject_unlock',
+  'cosmetic_equip',
 ]
 
 describe('sfxForCompletion', () => {

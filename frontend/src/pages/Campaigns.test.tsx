@@ -1,5 +1,6 @@
 import { createRef } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
+import axe from 'axe-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LanternTrailHandle } from '../features/campaigns'
 import { requestsTo, routeFetch } from '../test/fetchRoutes'
@@ -155,5 +156,30 @@ describe('Campaigns', () => {
       expect(screen.getByTestId('trail-streak')).toHaveTextContent('Sequência: 1 dia seguido')
     })
     expect(requestsTo(fetchMock, 'GET /api/plans/current')).toHaveLength(2)
+  })
+
+  it('organiza trilha (7 cols) e analytics (5 cols) em grid desktop 12 cols e passa axe', async () => {
+    routeFetch({
+      'GET /api/plans/current': semPlano,
+      'GET /api/progress/analytics?days=30': analyticsVazio,
+    })
+
+    const view = renderWithI18n(<Campaigns />)
+    expect(await screen.findByTestId('trail-no-plan')).toBeInTheDocument()
+    expect(await screen.findByTestId('study-analytics-empty')).toBeInTheDocument()
+
+    const trail = screen.getByTestId('campaign-trail')
+    const analytics = screen.getByTestId('study-analytics-panel')
+    expect(trail.parentElement).toHaveClass('min-w-0', 'lg:col-span-7')
+    expect(analytics.parentElement).toHaveClass('min-w-0', 'lg:col-span-5')
+    expect(trail.parentElement?.parentElement).toHaveClass(
+      'flex',
+      'flex-col',
+      'gap-6',
+      'lg:grid',
+      'lg:grid-cols-12',
+      'lg:items-start',
+    )
+    expect((await axe.run(view.container)).violations).toEqual([])
   })
 })

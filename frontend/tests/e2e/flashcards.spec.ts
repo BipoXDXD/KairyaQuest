@@ -397,6 +397,7 @@ test('isolamento A/B, duas abas, atualização de download preservando fila pend
 
     // Sair da Conta A e entrar na Conta B no mesmo navegador: dados de A nao aparecem sob B.
     await tab1.getByTestId('nav-sessions').click()
+    await tab1.getByTestId('account-tab-sessions').click()
     const sessionsPage = tab1.getByTestId('auth-session-list')
     await expect(sessionsPage).toBeVisible()
     await sessionsPage.getByRole('button', { name: 'Sair deste aparelho' }).click()

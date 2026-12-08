@@ -17,15 +17,15 @@ const isVisible = (p: string) => !p.split('/').at(-1)?.startsWith('.')
 const expected = SFX_NAMES.map((name) => inPublic(sfxSrc(name)))
 
 describe('efeitos sonoros', () => {
-  test('há 14 efeitos esperados, sem repetição', () => {
-    expect(new Set(expected).size).toBe(14)
+  test('há 16 efeitos esperados, sem repetição', () => {
+    expect(new Set(expected).size).toBe(16)
   })
 
   test('todo efeito tem o seu mp3 em public/', () => {
     expect(expected.filter((p) => !sourceExists(p))).toEqual([])
   })
 
-  test('não há mp3 fora dos 14 nem arquivo de outro tipo', () => {
+  test('não há mp3 fora dos 16 nem arquivo de outro tipo', () => {
     expect(listSources('public/audio/sfx/*').filter(isVisible)).toEqual([...expected].sort())
   })
 

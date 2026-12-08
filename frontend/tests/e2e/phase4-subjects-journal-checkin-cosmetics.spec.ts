@@ -103,6 +103,7 @@ test('matérias DAG + bloqueio/ciclo/vínculo/arquivo, diário, check-in proativ
 
     // 2. Cosméticos em /account/sessions: equipar título e emblema desbloqueados e verificar selo no QG
     await page.getByTestId('nav-sessions').click()
+    await page.getByTestId('account-tab-cosmetics').click()
     const cosmeticsPanel = page.getByTestId('dojo-cosmetics-panel')
     await expect(cosmeticsPanel).toBeVisible()
     await expect(cosmeticsPanel.getByTestId('cosmetic-action-title_scholar')).toBeDisabled()
@@ -125,6 +126,7 @@ test('matérias DAG + bloqueio/ciclo/vínculo/arquivo, diário, check-in proativ
     await expect(cosmeticsPanel.getByTestId('cosmetics-save-status')).toBeVisible()
 
     // Pausar lembretes e validar check-in suprimido na API
+    await page.getByTestId('account-tab-coaching').click()
     await page.getByTestId('coaching-prefs-pause-toggle').check()
     const savePrefsPromise = page.waitForResponse(
       (res) =>

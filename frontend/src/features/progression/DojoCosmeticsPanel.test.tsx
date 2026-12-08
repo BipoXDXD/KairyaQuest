@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setSessionContext } from '../../shared/api/sessionContext'
 import type { SessionScope } from '../../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../../shared/types/activity'
+import { fakeAudio, memoryStorage, type FakeAudio } from '../../test/audioDoubles'
 import { jsonBody, requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { renderWithI18n } from '../../test/i18n'
+import { KairyaBubble } from '../kairya'
 import { EMBLEM_CODES, TITLE_CODES, type CosmeticsRead } from './cosmeticsApi'
 import {
   DojoCosmeticsPanel,
@@ -317,6 +319,83 @@ describe('DojoCosmeticsPanel', () => {
     expect(screen.getByTestId('cosmetics-save-status')).toHaveTextContent(
       'Loadout do dojo atualizado.',
     )
+  })
+
+  it('toca cosmetic_equip e emite fala cosmeticEquipped somente ao equipar com sucesso', async () => {
+    const elements: FakeAudio[] = []
+    let failEquip = false
+    let current = makeCosmetics()
+    routeFetch({
+      'GET /api/progress/cosmetics': () => Response.json(current),
+      'PATCH /api/progress/cosmetics': (init) => {
+        if (failEquip) {
+          return Response.json({ code: 'cosmetico_bloqueado', detail: 'locked' }, { status: 409 })
+        }
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          equipped_title_code?: string | null
+          equipped_emblem_code?: string | null
+        }
+        current = makeCosmetics({
+          equippedTitle:
+            'equipped_title_code' in body
+              ? (body.equipped_title_code ?? null)
+              : current.equipped_title_code,
+          equippedEmblem:
+            'equipped_emblem_code' in body
+              ? (body.equipped_emblem_code ?? null)
+              : current.equipped_emblem_code,
+        })
+        return Response.json(current)
+      },
+    })
+
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <DojoCosmeticsPanel scope={scope} />
+      </>,
+      {
+        audio: {
+          storage: memoryStorage({
+            'kairyaquest.sound': '{"voice":true,"sfx":true}',
+            'kairyaquest.soundInvite': '1',
+          }),
+          createElement: () => {
+            const el = fakeAudio()
+            elements.push(el)
+            return el
+          },
+        },
+      },
+    )
+
+    await screen.findByTestId('cosmetics-current-loadout')
+
+    // Falha ao equipar: nao toca SFX nem fala
+    failEquip = true
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('cosmetic-action-emblem_lantern_seed'))
+    })
+    expect(elements).toHaveLength(0)
+
+    // Equipar emblema com sucesso: toca cosmetic_equip e fala cosmeticEquipped
+    failEquip = false
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('cosmetic-action-emblem_lantern_seed'))
+    })
+    expect(screen.getByText('Novo emblema equipado no dojo. Bela escolha.')).toBeVisible()
+    const srcsAfterEquip = elements.map((el) => el.src)
+    expect(srcsAfterEquip.some((s) => s.endsWith('/audio/sfx/cosmetic_equip.mp3'))).toBe(true)
+    expect(srcsAfterEquip.some((s) => s.endsWith('/audio/pt-BR/cosmetic_equipped_1.mp3'))).toBe(
+      true,
+    )
+
+    // Desequipar: nao toca novo cosmetic_equip
+    const countBeforeUnequip = elements.length
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('cosmetic-action-emblem_lantern_seed'))
+    })
+    expect(elements).toHaveLength(countBeforeUnequip)
   })
 })
 

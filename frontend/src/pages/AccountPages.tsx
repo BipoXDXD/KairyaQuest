@@ -1,24 +1,57 @@
-import { useRef, type ReactNode } from 'react'
+import {
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
 import {
   CoachingPreferencesSection,
+  LegalFooterLinks,
   LoginForm,
   PasswordReset,
   ProfileSecuritySection,
   RegisterForm,
   SessionList,
-  type SessionListHandle,
   VerifyEmail,
   type SessionStore,
 } from '../features/auth'
 import { DojoCosmeticsPanel } from '../features/progression'
+import type { MessageKey } from '../shared/i18n/catalog'
 import { useT } from '../shared/i18n/useT'
 import type { MeRead, SessionScope } from '../shared/types/account'
 import type { ActivityPort } from '../shared/types/activity'
 import { ART, LanguageSwitcher, Panel } from '../shared/ui'
 import { shouldInterceptLinkClick } from '../shared/ui/linkNavigation'
+import { AreaHero } from './AreaHero'
 import { ACCOUNT_HEADING_ID, NOT_FOUND_HEADING_ID, SESSIONS_HEADING_ID } from './headings'
 
 const HERO_PILLAR_KEYS = ['auth.hero.pillar1', 'auth.hero.pillar2', 'auth.hero.pillar3'] as const
+
+type AccountTabId = 'profile' | 'coaching' | 'cosmetics' | 'sessions'
+
+const ACCOUNT_TABS: readonly { id: AccountTabId; labelKey: MessageKey }[] = [
+  { id: 'profile', labelKey: 'auth.sessions.tabs.profile' },
+  { id: 'coaching', labelKey: 'auth.sessions.tabs.coaching' },
+  { id: 'cosmetics', labelKey: 'auth.sessions.tabs.cosmetics' },
+  { id: 'sessions', labelKey: 'auth.sessions.tabs.sessions' },
+]
+
+function nextTabIndex(key: string, currentIndex: number, count: number): number | null {
+  switch (key) {
+    case 'ArrowRight':
+      return (currentIndex + 1) % count
+    case 'ArrowLeft':
+      return (currentIndex - 1 + count) % count
+    case 'Home':
+      return 0
+    case 'End':
+      return count - 1
+    default:
+      return null
+  }
+}
 
 function PublicAuthLayout({ children, testId }: { children: ReactNode; testId: string }) {
   const t = useT()
@@ -51,6 +84,9 @@ function PublicAuthLayout({ children, testId }: { children: ReactNode; testId: s
           <LanguageSwitcher persistToServer={false} />
         </header>
         {children}
+        <footer className="border-t border-border-subtle pt-4">
+          <LegalFooterLinks />
+        </footer>
       </main>
 
       <aside
@@ -234,41 +270,120 @@ export function SessionsPage({
   onLoggedOut,
 }: SessionsPageProps) {
   const t = useT()
-  const sessionListRef = useRef<SessionListHandle>(null)
+  const tabsBaseId = useId()
+  const [activeTab, setActiveTab] = useState<AccountTabId>('profile')
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  function tabId(id: AccountTabId): string {
+    return `${tabsBaseId}-tab-${id}`
+  }
+
+  function panelId(id: AccountTabId): string {
+    return `${tabsBaseId}-panel-${id}`
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number): void {
+    const nextIndex = nextTabIndex(event.key, currentIndex, ACCOUNT_TABS.length)
+    if (nextIndex === null) return
+    event.preventDefault()
+    setActiveTab(ACCOUNT_TABS[nextIndex].id)
+    tabRefs.current[nextIndex]!.focus()
+  }
+
+  function renderPanelContent(id: AccountTabId): ReactElement {
+    switch (id) {
+      case 'profile':
+        return (
+          <ProfileSecuritySection
+            scope={scope}
+            account={account}
+            activity={activity}
+            store={store}
+            readOnly={readOnly}
+          />
+        )
+      case 'coaching':
+        return <CoachingPreferencesSection scope={scope} activity={activity} readOnly={readOnly} />
+      case 'cosmetics':
+        return <DojoCosmeticsPanel scope={scope} activity={activity} readOnly={readOnly} />
+      case 'sessions':
+        return (
+          <SessionList
+            scope={scope}
+            account={account}
+            offlineReady={offlineReady}
+            activity={activity}
+            store={store}
+            readOnly={readOnly}
+            onLoggedOut={onLoggedOut}
+          />
+        )
+    }
+  }
+
   return (
-    <section data-testid="sessions-page" className="flex min-w-0 flex-col gap-6">
-      <header>
-        <Panel elevation="surface">
-          <h1
-            id={SESSIONS_HEADING_ID}
-            tabIndex={-1}
-            className="rounded-ui text-2xl text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:text-3xl"
-          >
-            {t('auth.sessions.pageTitle')}
-          </h1>
-          <p className="mt-2 text-sm text-text-muted">{t('auth.sessions.pageSubtitle')}</p>
-        </Panel>
-      </header>
-      <ProfileSecuritySection
-        scope={scope}
-        account={account}
-        activity={activity}
-        store={store}
-        readOnly={readOnly}
-        onPasswordChanged={() => sessionListRef.current?.reload()}
+    <section data-testid="sessions-page" className="flex min-w-0 flex-col">
+      <AreaHero
+        scene="account"
+        headingId={SESSIONS_HEADING_ID}
+        title={t('auth.sessions.pageTitle')}
+        note={t('auth.sessions.pageSubtitle')}
       />
-      <CoachingPreferencesSection scope={scope} activity={activity} readOnly={readOnly} />
-      <DojoCosmeticsPanel scope={scope} activity={activity} readOnly={readOnly} />
-      <SessionList
-        ref={sessionListRef}
-        scope={scope}
-        account={account}
-        offlineReady={offlineReady}
-        activity={activity}
-        store={store}
-        readOnly={readOnly}
-        onLoggedOut={onLoggedOut}
-      />
+      <div className="flex min-w-0 flex-col gap-6">
+        <div
+          role="tablist"
+          aria-label={t('auth.sessions.tabs.label')}
+          className="flex flex-wrap gap-2 rounded-ui border border-border-subtle bg-bg-surface p-2"
+        >
+          {ACCOUNT_TABS.map((tab, index) => {
+            const selected = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[index] = el
+                }}
+                type="button"
+                role="tab"
+                id={tabId(tab.id)}
+                data-testid={`account-tab-${tab.id}`}
+                aria-selected={selected}
+                aria-controls={panelId(tab.id)}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+                className={`min-h-11 rounded-ui border px-4 py-2 font-body text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
+                  selected
+                    ? 'border-action-primary bg-bg-raised font-bold text-text-primary shadow-glow-lantern'
+                    : 'border-transparent bg-transparent text-text-muted hover:border-border-subtle hover:bg-bg-raised hover:text-text-primary'
+                }`}
+              >
+                {t(tab.labelKey)}
+              </button>
+            )
+          })}
+        </div>
+
+        {ACCOUNT_TABS.map((tab) => {
+          const selected = activeTab === tab.id
+          return (
+            <div
+              key={tab.id}
+              role="tabpanel"
+              id={panelId(tab.id)}
+              aria-labelledby={tabId(tab.id)}
+              hidden={!selected}
+              className="min-w-0"
+            >
+              {selected ? renderPanelContent(tab.id) : null}
+            </div>
+          )
+        })}
+
+        <footer className="border-t border-border-subtle pt-4">
+          <LegalFooterLinks />
+        </footer>
+      </div>
     </section>
   )
 }

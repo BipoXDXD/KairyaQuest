@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { audioSrc } from './audioSrc'
 import { SFX_NAMES, sfxSrc } from './sfx'
 
-test('há os 14 efeitos esperados, na ordem da spec e M1.2', () =>
+test('há os 16 efeitos esperados, na ordem da spec, M1.2 e Fase 7', () =>
   expect(SFX_NAMES).toEqual([
     'mission_done',
     'xp_tick',
@@ -18,6 +18,8 @@ test('há os 14 efeitos esperados, na ordem da spec e M1.2', () =>
     'panel_open',
     'card_flip',
     'focus_chime',
+    'subject_unlock',
+    'cosmetic_equip',
   ]))
 
 test('sfxSrc aponta para /audio/sfx', () =>

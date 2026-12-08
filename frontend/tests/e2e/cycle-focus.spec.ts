@@ -167,16 +167,19 @@ for (const noPlan of [false, true]) {
     await expect(heading).toBeFocused()
     await page.keyboard.press('Tab')
     if (noPlan) {
-      // A #142 pôs a entrada do formulário do plano sob o aviso de sem plano;
-      // depois vem o resumo colapsável da oferta de instalação (P2) antes do
-      // painel da Kairya.
+      // Coluna de acao (week-plan-open -> create-mission-toggle) precede a coluna
+      // de status (Conquistas -> study-summary-window-7d/30d) e a oferta de instalacao (P2).
       await expect(page.getByTestId('week-plan-open')).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByTestId('create-mission-toggle')).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(
+        page.locator('details > summary').filter({ hasText: 'Conquistas' }),
+      ).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(page.getByTestId('study-summary-window-7d')).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(page.getByTestId('study-summary-window-30d')).toBeFocused()
-      await page.keyboard.press('Tab')
-      await expect(page.getByTestId('create-mission-toggle')).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(page.getByTestId('pwa-install-dismiss')).toBeFocused()
       await page.keyboard.press('Tab')

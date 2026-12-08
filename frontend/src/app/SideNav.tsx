@@ -14,7 +14,7 @@ interface SideNavProps {
 const ITEM_CLASS =
   'flex min-h-11 min-w-0 w-full flex-col items-center justify-center gap-1 rounded-ui border-t-2 px-1 py-1 text-center font-body text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:flex-row lg:justify-start lg:gap-2 lg:border-t-0 lg:border-l-4 lg:px-3 lg:py-2 lg:text-left lg:text-base'
 const UTILITY_ITEM_CLASS =
-  'flex min-h-11 min-w-0 w-full flex-row items-center justify-center gap-2 rounded-ui border-l-4 px-3 py-2 text-left font-body text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:justify-start lg:text-base'
+  'flex min-h-11 min-w-0 w-full flex-row items-center justify-center gap-2 rounded-ui border-t-2 px-2 py-1 text-left font-body text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:justify-start lg:border-t-0 lg:border-l-4 lg:px-3 lg:py-2 lg:text-base'
 const CURRENT_CLASS = 'border-action-primary bg-bg-raised font-bold text-text-primary'
 const OTHER_CLASS = 'border-transparent text-text-muted hover:bg-bg-raised hover:text-text-primary'
 
@@ -121,14 +121,16 @@ export function SideNav({ active, onNavigate, dueFlashcardsCount = 0 }: SideNavP
     <nav
       aria-label={t('shell.nav.label')}
       data-testid="side-nav"
-      className="border-b border-border-subtle bg-bg-surface px-4 py-3 lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0 lg:py-6"
+      className="border-b border-border-subtle bg-bg-surface px-3 py-2 lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0 lg:px-4 lg:py-6"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 lg:mb-6 lg:flex-col lg:items-start">
-        <div>
-          <p className="font-display text-xl text-text-primary">{t('shell.brand.name')}</p>
-          <p className="text-sm text-text-muted">{t('shell.brand.tagline')}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 lg:mb-6 lg:flex-col lg:items-start lg:gap-3">
+        <div className="min-w-0">
+          <p className="truncate font-display text-lg text-text-primary lg:text-xl">
+            {t('shell.brand.name')}
+          </p>
+          <p className="hidden text-sm text-text-muted lg:block">{t('shell.brand.tagline')}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <LanguageSwitcher />
           <SoundControls />
         </div>
@@ -136,7 +138,7 @@ export function SideNav({ active, onNavigate, dueFlashcardsCount = 0 }: SideNavP
       <ul className="mobile-bottom-nav grid grid-cols-5 gap-1 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:border-t max-lg:border-border-subtle max-lg:bg-bg-surface max-lg:px-2 max-lg:pt-2 lg:flex lg:flex-col lg:gap-2">
         {primaryAreas.map((area) => renderAreaLink(area, ITEM_CLASS))}
       </ul>
-      <ul className="mt-2 grid grid-cols-2 gap-2 lg:flex lg:flex-col lg:gap-2">
+      <ul className="mt-2 grid grid-cols-2 gap-2 lg:mt-4 lg:flex lg:flex-col lg:gap-2">
         {utilityAreas.map((area) => renderAreaLink(area, UTILITY_ITEM_CLASS))}
       </ul>
     </nav>

@@ -7,6 +7,10 @@ const SCENE_CLASS: Record<AreaScene, string> = {
   hq: 'area-hero--hq',
   campaigns: 'area-hero--campaigns',
   flashcards: 'area-hero--flashcards',
+  subjects: 'area-hero--subjects',
+  journal: 'area-hero--journal',
+  drafts: 'area-hero--drafts',
+  account: 'area-hero--account',
 }
 
 interface AreaHeroProps {

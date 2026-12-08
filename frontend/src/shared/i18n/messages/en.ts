@@ -9,6 +9,10 @@ import { phase4SubjectsEn } from './phase4Subjects.en'
 import { phase5PwaMobileEn } from './phase5PwaMobile.en'
 import { phase5TutorToolsEn } from './phase5TutorTools.en'
 import { phase6AuthDesktopEn } from './phase6AuthDesktop.en'
+import { phase7AccountCampaignsEn } from './phase7AccountCampaigns.en'
+import { phase7AreasEn } from './phase7Areas.en'
+import { phase7LegalEn } from './phase7Legal.en'
+import { phase7ShellHqEn } from './phase7ShellHq.en'
 
 /**
  * As mesmas chaves de `ptBR`; o `satisfies` reprova chave faltando ou sobrando.
@@ -68,6 +72,12 @@ export const en = {
   'kairya.lines.deck_imported_1':
     'Deck is ready on the table. Start your first review round anytime.',
   'kairya.lines.prefs_saved_1': 'Preferences saved. I will respect your pace and your quiet hours.',
+  'kairya.lines.subject_unlocked_1': 'New subject unlocked on the map. The path just opened.',
+  'kairya.lines.subject_mastered_1': 'Subject mastered. You closed that cycle with steady work.',
+  'kairya.lines.cosmetic_equipped_1': 'New dojo emblem equipped. Good choice.',
+  'kairya.lines.checkin_prompt_1': 'How about one short step right now to pick up the pace?',
+  'kairya.lines.journal_milestone_1':
+    'Another milestone logged in the journal. You can see the progress.',
   'kairya.face.neutral': 'Kairya, calm, hands joined in front',
   'kairya.face.listening': 'Kairya listens, head tilted, hand on her chin',
   'kairya.face.thinking': 'Kairya thinks, eyes up, fingers on her jade clip',
@@ -1337,4 +1347,8 @@ export const en = {
   ...phase5PwaMobileEn,
   ...phase5TutorToolsEn,
   ...phase6AuthDesktopEn,
+  ...phase7LegalEn,
+  ...phase7ShellHqEn,
+  ...phase7AccountCampaignsEn,
+  ...phase7AreasEn,
 } as const satisfies Messages

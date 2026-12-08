@@ -3,6 +3,7 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { SessionStore } from '../features/auth'
+import { KairyaBubble } from '../features/kairya'
 import type { MessageRead } from '../features/tutoring'
 import type { Mission } from '../shared/types/mission'
 import type { MissionCompletion } from '../shared/types/reward'
@@ -12,6 +13,7 @@ import { flushPendingEffects } from '../test/flushEffects'
 import { renderWithI18n } from '../test/i18n'
 import { sseFrame, streamResponse } from '../test/sse'
 import { stubViewport } from '../test/viewport'
+import { Headquarters } from './Headquarters'
 
 const avulsa: Mission = {
   id: 21,
@@ -189,6 +191,131 @@ describe('Headquarters -- a jornada com o som desligado', () => {
     // e "nenhum elemento" passaria vazio. Descarregue-os antes de afirmar.
     flushPendingEffects()
 
+    expect(elements).toHaveLength(0)
+  })
+})
+
+describe('Headquarters -- voz no check-in da Kairya', () => {
+  function stubActiveCheckIn() {
+    stubViewport('desktop')
+    routeFetch({
+      'GET /api/cycle': () =>
+        Response.json({
+          today: '2026-09-23',
+          mission: null,
+          streak: 0,
+          days_to_milestone: 7,
+          special: null,
+          late_daily: null,
+        }),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/progress': () =>
+        Response.json({
+          xp_total: 20,
+          level: 1,
+          level_floor_xp: 0,
+          next_level_xp: 100,
+          achievements: [],
+        }),
+      'GET /api/progress/summary': () =>
+        Response.json({
+          focus_seconds_7d: 0,
+          focus_seconds_30d: 0,
+          missions_completed_7d: 0,
+          missions_completed_30d: 0,
+          streak: 0,
+          flashcards_due: 0,
+          flashcards_reviewed_7d: 0,
+          flashcards_retention_rate: null,
+        }),
+      'GET /api/progress/cosmetics': () =>
+        Response.json({
+          equipped_title_code: null,
+          equipped_emblem_code: null,
+          titles: [],
+          emblems: [],
+          updated_at: null,
+        }),
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'active',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: ['pending_daily'],
+          pending_daily: true,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: 'talk_to_kairya',
+        }),
+    })
+  }
+
+  it('ao clicar em falar com a Kairya no check-in com voz ligada, dispara checkinPrompt e toca a fala', async () => {
+    stubActiveCheckIn()
+    const onTalkToKairya = vi.fn()
+    const elements: FakeAudio[] = []
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters onTalkToKairya={onTalkToKairya} />
+      </>,
+      {
+        audio: {
+          storage: memoryStorage({
+            'kairyaquest.sound': '{"voice":true,"sfx":true}',
+            'kairyaquest.soundInvite': '1',
+          }),
+          createElement: () => {
+            const element = fakeAudio()
+            elements.push(element)
+            return element
+          },
+        },
+      },
+    )
+
+    const talkBtn = await screen.findByTestId('kairya-checkin-talk')
+    fireEvent.click(talkBtn)
+    flushPendingEffects()
+
+    expect(onTalkToKairya).toHaveBeenCalledTimes(1)
+    const bubble = await screen.findByRole('figure', { name: 'Kairya' })
+    expect(bubble).toHaveTextContent('Que tal um passo curto agora para retomar o ritmo?')
+    expect(elements).toHaveLength(1)
+    expect(elements[0]?.src).toMatch(/\/audio\/pt-BR\/checkin_prompt_1\.mp3$/)
+    expect(elements[0]?.play).toHaveBeenCalledTimes(1)
+  })
+
+  it('ao clicar em falar com a Kairya no check-in com som desligado, mostra a legenda sem criar audio', async () => {
+    stubActiveCheckIn()
+    const onTalkToKairya = vi.fn()
+    const elements: FakeAudio[] = []
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Headquarters onTalkToKairya={onTalkToKairya} />
+      </>,
+      {
+        audio: {
+          storage: memoryStorage({ 'kairyaquest.soundInvite': '1' }),
+          createElement: () => {
+            const element = fakeAudio()
+            elements.push(element)
+            return element
+          },
+        },
+      },
+    )
+
+    const talkBtn = await screen.findByTestId('kairya-checkin-talk')
+    fireEvent.click(talkBtn)
+    flushPendingEffects()
+
+    expect(onTalkToKairya).toHaveBeenCalledTimes(1)
+    const bubble = await screen.findByRole('figure', { name: 'Kairya' })
+    expect(bubble).toHaveTextContent('Que tal um passo curto agora para retomar o ritmo?')
     expect(elements).toHaveLength(0)
   })
 })

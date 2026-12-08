@@ -341,7 +341,7 @@ export function AppShell({
         dueFlashcardsCount={dueFlashcardsCount}
       />
       <div className="headquarters-layout min-w-0 flex-1 lg:flex">
-        <main className="area-main area-main--fab-clearance mx-auto w-full min-w-0 flex-1 px-4 pt-8 lg:px-6 lg:py-8 xl:p-8">
+        <main className="area-main area-main--fab-clearance mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pt-8 lg:px-6 lg:py-8 xl:p-8">
           {updateSlot.status === 'registered' && (
             <div className="mb-4">
               <UpdateNotice
@@ -499,7 +499,7 @@ export function AppShell({
               <InstallNotice controller={installController} />
             </div>
           )}
-          <div aria-hidden="true" className="h-16 lg:hidden" />
+          <div aria-hidden="true" className="mb-4 h-16 lg:hidden" />
         </main>
 
         <TutorPanel

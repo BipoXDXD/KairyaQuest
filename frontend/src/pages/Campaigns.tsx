@@ -42,15 +42,19 @@ export function Campaigns({
         title={t('campaigns.page.title')}
         note={t('campaigns.page.subtitle')}
       />
-      <div className="flex flex-col gap-6">
-        <LanternTrail
-          ref={ref}
-          onOpenHeadquarters={onOpenHeadquarters}
-          scope={scope}
-          activity={activity}
-          initialResourceKey={initialResourceKey}
-        />
-        <StudyAnalyticsPanel />
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-12 lg:items-start lg:gap-6">
+        <div className="min-w-0 lg:col-span-7">
+          <LanternTrail
+            ref={ref}
+            onOpenHeadquarters={onOpenHeadquarters}
+            scope={scope}
+            activity={activity}
+            initialResourceKey={initialResourceKey}
+          />
+        </div>
+        <div className="min-w-0 lg:col-span-5">
+          <StudyAnalyticsPanel />
+        </div>
       </div>
     </section>
   )

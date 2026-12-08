@@ -15,9 +15,9 @@ import {
 } from './lines'
 
 describe('catálogo de falas da Kairya', () => {
-  it('há exatamente 42 ids, sem repetição', () => {
-    expect(LINE_IDS).toHaveLength(42)
-    expect(new Set(LINE_IDS).size).toBe(42)
+  it('há exatamente 47 ids, sem repetição', () => {
+    expect(LINE_IDS).toHaveLength(47)
+    expect(new Set(LINE_IDS).size).toBe(47)
   })
 
   it.each<[LineGroup, number]>([
@@ -42,6 +42,11 @@ describe('catálogo de falas da Kairya', () => {
     ['flashcardsDone', 2],
     ['deckImported', 1],
     ['prefsSaved', 1],
+    ['subjectUnlocked', 1],
+    ['subjectMastered', 1],
+    ['cosmeticEquipped', 1],
+    ['checkinPrompt', 1],
+    ['journalMilestone', 1],
   ])('o grupo %s tem %d falas (spec §4)', (group, n) => {
     expect(LINE_GROUPS[group]).toHaveLength(n)
   })

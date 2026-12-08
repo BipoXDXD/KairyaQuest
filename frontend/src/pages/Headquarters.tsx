@@ -2,11 +2,13 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type ReactElement,
   type Ref,
 } from 'react'
+import { useKairya } from '../features/kairya'
 import {
   CycleSection,
   type Cycle,
@@ -45,7 +47,7 @@ import {
 import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort } from '../shared/types/activity'
 import type { Mission } from '../shared/types/mission'
-import { ART, Badge, Panel, ProgressBar, StatusLine } from '../shared/ui'
+import { ART, Badge, FocusLanternMedia, Panel, ProgressBar, StatusLine } from '../shared/ui'
 import { AreaHero } from './AreaHero'
 import { HEADQUARTERS_HEADING_ID } from './headings'
 
@@ -309,6 +311,7 @@ export function Headquarters({
   onTalkToKairya?: () => void
 } = {}) {
   const t = useT()
+  const { dispatch } = useKairya()
   const board = useRef<MissionListHandle>(null)
   const progress = useRef<ProgressPanelHandle>(null)
   const studySummary = useRef<StudySummaryPanelHandle>(null)
@@ -420,6 +423,16 @@ export function Headquarters({
     )
     heading?.focus()
   }, [])
+  const handleTalkToKairya = useMemo(
+    () =>
+      onTalkToKairya === undefined
+        ? undefined
+        : () => {
+            dispatch({ type: 'say', topic: 'checkinPrompt' })
+            onTalkToKairya()
+          },
+    [dispatch, onTalkToKairya],
+  )
   useImperativeHandle(ref, () => ({ refresh }), [refresh])
   useEffect(() => {
     // A navegação dentro da mesma aba não emite focus/visibilitychange.
@@ -448,21 +461,38 @@ export function Headquarters({
       {offlineSnapshot !== null ? (
         <OfflineHeadquartersSnapshot snapshot={offlineSnapshot} />
       ) : (
-        <>
-          <ProgressPanel ref={progress} />
-          <CycleSection
-            ref={cycle}
-            scope={scope}
-            activity={activity}
-            onMissionCompleted={refreshProgress}
-          />
-          <KairyaCheckInBanner
-            refreshSignal={checkInRefresh}
-            onOpenMission={focusMission}
-            onOpenFlashcards={onOpenFlashcards}
-            onTalkToKairya={onTalkToKairya}
-          />
-          <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-12 lg:items-start lg:gap-6">
+          <section
+            data-testid="hq-action-column"
+            aria-label={t('headquarters.columns.action')}
+            className="flex min-w-0 flex-col gap-6 lg:col-span-8"
+          >
+            <CycleSection
+              ref={cycle}
+              scope={scope}
+              activity={activity}
+              onMissionCompleted={refreshProgress}
+            />
+            <KairyaCheckInBanner
+              refreshSignal={checkInRefresh}
+              onOpenMission={focusMission}
+              onOpenFlashcards={onOpenFlashcards}
+              onTalkToKairya={handleTalkToKairya}
+            />
+            <MissionList
+              ref={board}
+              scope={scope}
+              activity={activity}
+              onMissionCompleted={refreshProgress}
+            />
+          </section>
+
+          <section
+            data-testid="hq-status-column"
+            aria-label={t('headquarters.columns.status')}
+            className="flex min-w-0 flex-col gap-6 lg:col-span-4"
+          >
+            <ProgressPanel ref={progress} />
             <div data-testid="hq-dojo-banner">
               <Panel elevation="surface">
                 <div className="flex items-center gap-4">
@@ -470,14 +500,7 @@ export function Headquarters({
                     data-testid="hq-dojo-lantern-frame"
                     className="size-16 shrink-0 overflow-hidden rounded-ui border border-border-subtle bg-bg-canvas motion-safe:shadow-glow-lantern"
                   >
-                    <img
-                      src={ART.focus.lanternStill}
-                      alt=""
-                      width={64}
-                      height={64}
-                      loading="lazy"
-                      className="size-full object-cover"
-                    />
+                    <FocusLanternMedia alt={t('headquarters.dojo.lanternAlt')} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <h2 className="font-display text-lg text-text-primary">
@@ -494,14 +517,8 @@ export function Headquarters({
               </Panel>
             </div>
             <StudySummaryPanel ref={studySummary} />
-            <MissionList
-              ref={board}
-              scope={scope}
-              activity={activity}
-              onMissionCompleted={refreshProgress}
-            />
-          </div>
-        </>
+          </section>
+        </div>
       )}
     </section>
   )

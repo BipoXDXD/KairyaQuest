@@ -13,7 +13,7 @@ test('o CSS lido não está vazio', () => {
 })
 
 test('todo caminho de ART existe em public/', () => {
-  expect(artPaths).toHaveLength(16)
+  expect(artPaths).toHaveLength(29)
   expect(artPaths.filter((p) => !sourceExists(inPublic(p)))).toEqual([])
 })
 

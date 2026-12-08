@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveDraft } from '../../shared/storage/draftRepository'
 import { openLocalDatabase, type LocalDatabase } from '../../shared/storage/localDatabase'
@@ -15,6 +16,7 @@ import {
   PasswordReset,
   RegisterForm,
   SessionList,
+  type SessionListHandle,
   SessionStore,
   VerifyEmail,
 } from './index'
@@ -399,8 +401,10 @@ describe('features/auth componentes', () => {
     }
 
     const onLoggedOut = vi.fn()
+    const sessionListRef = createRef<SessionListHandle>()
     const view = renderWithI18n(
       <SessionList
+        ref={sessionListRef}
         scope={activeScope}
         account={accountA}
         offlineReady={true}
@@ -412,6 +416,15 @@ describe('features/auth componentes', () => {
 
     expect(await screen.findByText('Sessão atual')).toBeVisible()
     expect(screen.getByText(/Acesso offline ativo/)).toBeVisible()
+
+    // Recarrega via handle imperativo
+    const initialFetches = requestsTo(fetchMock, 'GET /api/auth/sessions').length
+    await act(async () => {
+      sessionListRef.current?.reload()
+    })
+    await waitFor(() =>
+      expect(requestsTo(fetchMock, 'GET /api/auth/sessions')).toHaveLength(initialFetches + 1),
+    )
 
     // Revogar outra sessao
     await act(async () => {

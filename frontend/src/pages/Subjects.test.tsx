@@ -2,11 +2,14 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { KairyaBubble } from '../features/kairya'
 import type { SubjectRead } from '../features/subjects'
 import { setSessionContext } from '../shared/api/sessionContext'
 import { openLocalDatabase } from '../shared/storage/localDatabase'
 import type { SessionScope } from '../shared/types/account'
+import { fakeAudio, memoryStorage } from '../test/audioDoubles'
 import { routeFetch } from '../test/fetchRoutes'
+import { flushPendingEffects } from '../test/flushEffects'
 import { renderWithI18n } from '../test/i18n'
 import { SUBJECTS_HEADING_ID } from './headings'
 import { Subjects } from './Subjects'
@@ -91,14 +94,21 @@ describe('pages/Subjects', () => {
 
     const view = renderWithI18n(<Subjects scope={scope} />)
     expect(screen.getByTestId('subjects-loading')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('id', SUBJECTS_HEADING_ID)
-    expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('tabindex', '-1')
+    const heading = screen.getByRole('heading', { level: 1 })
+    expect(heading).toHaveAttribute('id', SUBJECTS_HEADING_ID)
+    expect(heading).toHaveAttribute('tabindex', '-1')
+    expect(heading.closest('header')).toHaveClass('area-hero', 'area-hero--subjects')
 
     // Estado de erro -> Tentar novamente -> Vazio
     await screen.findByTestId('subjects-error')
     failLoad = false
     fireEvent.click(screen.getByTestId('subjects-retry'))
     await screen.findByTestId('subjects-empty')
+    const emptyArt = screen.getByAltText(
+      'Pergaminho de habilidades ainda em branco sobre mesa de estudo',
+    )
+    expect(emptyArt).toHaveAttribute('src', '/art/empty/subjects.webp')
+    expect(emptyArt).toHaveClass('rounded-ui', 'border', 'border-border-subtle')
 
     // Abre formulário pelo CTA do estado vazio: primeira tentativa falha, segunda cria
     fireEvent.click(screen.getByTestId('subjects-empty-cta'))
@@ -206,5 +216,137 @@ describe('pages/Subjects', () => {
     expect(screen.getByTestId('subjects-new-button')).toBeDisabled()
     expect((await axe.run(offline.container)).violations).toEqual([])
     db.close()
+  })
+
+  it('toca subject_unlock e falas da Kairya ao desbloquear ou dominar materia, sem tocar em falha ou estudo', async () => {
+    let subjects: SubjectRead[] = []
+    let failCreate = true
+    let failMaster = true
+
+    routeFetch({
+      'GET /api/subjects': () => Response.json(subjects),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+      'POST /api/subjects': () => {
+        if (failCreate) {
+          failCreate = false
+          return Response.json({ detail: 'erro', code: null }, { status: 500 })
+        }
+        const created: SubjectRead = {
+          id: 1,
+          title: 'Estruturas de Dados',
+          description: '',
+          mastery_state: 'not_started',
+          prerequisites: [],
+          blocked_by: [],
+          is_unlocked: true,
+          depth: 0,
+          linked_missions_count: 0,
+          linked_decks_count: 0,
+          links: [],
+          created_at: '2026-12-07T10:00:00Z',
+          updated_at: '2026-12-07T10:00:00Z',
+        }
+        subjects = [created]
+        return Response.json(created, { status: 201 })
+      },
+      'PATCH /api/subjects/1': (init) => {
+        const body =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as { mastery_state?: SubjectRead['mastery_state'] })
+            : {}
+        if (body.mastery_state === 'mastered' && failMaster) {
+          failMaster = false
+          return Response.json({ detail: 'erro', code: null }, { status: 500 })
+        }
+        subjects = [{ ...subjects[0], mastery_state: body.mastery_state ?? 'studying' }]
+        return Response.json(subjects[0])
+      },
+    })
+
+    const played: string[] = []
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Subjects scope={scope} />
+      </>,
+      {
+        audio: {
+          storage: memoryStorage({
+            'kairyaquest.soundInvite': '1',
+            'kairyaquest.sound': JSON.stringify({ voice: true, sfx: true }),
+          }),
+          createElement: () => {
+            const element = fakeAudio()
+            const origPlay = element.play
+            element.play = vi.fn(() => {
+              played.push(element.src)
+              return origPlay()
+            })
+            return element
+          },
+        },
+      },
+    )
+
+    await screen.findByTestId('subjects-empty')
+    fireEvent.click(screen.getByTestId('subjects-empty-cta'))
+    fireEvent.change(screen.getByTestId('subject-title-input'), {
+      target: { value: 'Estruturas de Dados' },
+    })
+
+    // Falha ao criar: nao dispara SFX nem voz
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('subject-form'))
+    })
+    await screen.findByTestId('subjects-mutation-error')
+    flushPendingEffects()
+    expect(played).toHaveLength(0)
+
+    // Criacao bem-sucedida: toca subject_unlock e fala subjectUnlocked
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('subject-form'))
+    })
+    await screen.findByTestId('subject-tree')
+    await waitFor(() => {
+      expect(played).toEqual([
+        '/audio/sfx/subject_unlock.mp3',
+        '/audio/pt-BR/subject_unlocked_1.mp3',
+      ])
+    })
+
+    // Mudar para "Estudando" nao toca subject_unlock nem subjectMastered
+    const beforeStudying = played.length
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('subject-mastery-1-studying'))
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('subject-mastery-badge-1')).toHaveTextContent('Estudando'),
+    )
+    flushPendingEffects()
+    expect(played).toHaveLength(beforeStudying)
+
+    // Falha ao marcar como dominada nao toca SFX nem voz
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('subject-mastery-1-mastered'))
+    })
+    await screen.findByTestId('subjects-mutation-error')
+    flushPendingEffects()
+    expect(played).toHaveLength(beforeStudying)
+
+    // Dominar com sucesso toca subject_unlock e fala subjectMastered
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('subject-mastery-1-mastered'))
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('subject-mastery-badge-1')).toHaveTextContent('Dominada'),
+    )
+    await waitFor(() => {
+      expect(played.slice(beforeStudying)).toEqual([
+        '/audio/sfx/subject_unlock.mp3',
+        '/audio/pt-BR/subject_mastered_1.mp3',
+      ])
+    })
   })
 })

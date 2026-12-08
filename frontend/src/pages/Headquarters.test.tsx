@@ -149,7 +149,7 @@ describe('Headquarters', () => {
     ).not.toBe(0)
   })
 
-  it('o painel de progresso fica acima da missão de hoje', async () => {
+  it('compõe a coluna de ação (ciclo + missões) em 8 colunas e a de status/dojo em 4 colunas', async () => {
     stubPage()
 
     renderWithI18n(<Headquarters />)
@@ -157,9 +157,19 @@ describe('Headquarters', () => {
     await screen.findByTestId('missions-empty')
     await screen.findByTestId('cycle-no-plan')
     await screen.findByTestId('progress-level')
+
+    const actionColumn = screen.getByTestId('hq-action-column')
+    const statusColumn = screen.getByTestId('hq-status-column')
+    expect(actionColumn).toHaveClass('lg:col-span-8', 'flex', 'flex-col', 'gap-6')
+    expect(statusColumn).toHaveClass('lg:col-span-4', 'flex', 'flex-col', 'gap-6')
+    expect(actionColumn.parentElement).toHaveClass('lg:grid', 'lg:grid-cols-12', 'lg:gap-6')
+    expect(actionColumn).toContainElement(screen.getByTestId('cycle'))
+    expect(actionColumn).toContainElement(screen.getByTestId('missions'))
+    expect(statusColumn).toContainElement(screen.getByTestId('progress'))
+    expect(statusColumn).toContainElement(screen.getByTestId('hq-dojo-banner'))
+    expect(statusColumn).toContainElement(screen.getByTestId('study-summary'))
     expect(
-      screen.getByTestId('progress').compareDocumentPosition(screen.getByTestId('cycle')) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      actionColumn.compareDocumentPosition(statusColumn) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0)
   })
 
@@ -902,17 +912,38 @@ describe('Headquarters: saudação do dia', () => {
     await settle()
   })
 
-  it('renderiza o banner dojo com lantern-still.webp e glow apenas sob motion-safe', async () => {
+  it('renderiza o banner dojo com lantern-still.webp sob movimento reduzido e glow apenas sob motion-safe', async () => {
     stubPage()
     renderWithI18n(<Headquarters />)
     await settle()
 
     const banner = screen.getByTestId('hq-dojo-banner')
-    const img = within(banner).getByRole('presentation', { hidden: true })
+    const img = within(banner).getByRole('img', {
+      name: 'Lanterna de foco 3D do dojo iluminada em âmbar',
+    })
     expect(img).toHaveAttribute('src', '/art/focus/lantern-still.webp')
     expect(within(banner).getByTestId('hq-dojo-lantern-frame')).toHaveClass(
       'motion-safe:shadow-glow-lantern',
     )
+  })
+
+  it('renderiza <video> com lantern-loop.webm no banner dojo quando movimento reduzido está desligado', async () => {
+    stubPage()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      media: query,
+      matches: query === '(min-width: 1024px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    renderWithI18n(<Headquarters />)
+    await settle()
+
+    const banner = screen.getByTestId('hq-dojo-banner')
+    const video = banner.querySelector('video')
+    expect(video).not.toBeNull()
+    expect(video).toHaveAttribute('poster', '/art/focus/lantern-still.webp')
+    expect(video).toHaveAttribute('aria-label', 'Lanterna de foco 3D do dojo iluminada em âmbar')
+    expect(video?.querySelector('source')).toHaveAttribute('src', '/art/focus/lantern-loop.webm')
   })
 
   it('foca a missao prioritaria quando acionada pelo banner de check-in e exibe selo equipado', async () => {

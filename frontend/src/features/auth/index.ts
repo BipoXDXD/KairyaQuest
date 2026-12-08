@@ -2,6 +2,7 @@ export {
   CoachingPreferencesSection,
   type CoachingPreferencesSectionProps,
 } from './CoachingPreferencesSection'
+export { LegalFooterLinks } from './LegalFooterLinks'
 export { LoginForm, type LoginFormProps } from './LoginForm'
 export { PasswordReset, type PasswordResetProps } from './PasswordReset'
 export { ProfileSecuritySection, type ProfileSecuritySectionProps } from './ProfileSecuritySection'

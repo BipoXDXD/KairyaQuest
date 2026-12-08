@@ -72,14 +72,26 @@ test('estudo ativo ponta a ponta: criação com rascunho IDB + foco pause/resume
 
     const dojoLantern = page
       .getByTestId('hq-dojo-banner')
-      .locator('img[src="/art/focus/lantern-still.webp"]')
+      .locator('video[poster="/art/focus/lantern-still.webp"]')
     await expect(dojoLantern).toHaveCount(1)
-    expect(
-      await dojoLantern.evaluate((img) => {
-        const el = img as HTMLImageElement
-        return el.complete && el.naturalWidth > 0
-      }),
-    ).toBe(true)
+    await expect(dojoLantern.locator('source[src="/art/focus/lantern-loop.webm"]')).toHaveCount(1)
+    await expect(dojoLantern).toBeVisible()
+    const lanternAssets = await page.evaluate(async () => {
+      const [stillRes, loopRes] = await Promise.all([
+        fetch('/art/focus/lantern-still.webp'),
+        fetch('/art/focus/lantern-loop.webm'),
+      ])
+      return {
+        stillStatus: stillRes.status,
+        stillBytes: (await stillRes.blob()).size,
+        loopStatus: loopRes.status,
+        loopBytes: (await loopRes.blob()).size,
+      }
+    })
+    expect(lanternAssets.stillStatus).toBe(200)
+    expect(lanternAssets.stillBytes).toBeGreaterThan(0)
+    expect(lanternAssets.loopStatus).toBe(200)
+    expect(lanternAssets.loopBytes).toBeGreaterThan(0)
 
     // 2. Criar missão avulsa com rascunho em IndexedDB sobrevivendo a reload.
     const missionTitle = `Revisar árvore B+ ${EXECUCAO}`
