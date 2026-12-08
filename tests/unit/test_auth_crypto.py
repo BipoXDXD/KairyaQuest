@@ -8,25 +8,59 @@ from kairyaquest.modules.users import auth_schemas as schemas
 
 
 def test_senha_nao_sofre_trim() -> None:
-    senha = "frase longa de estudo"
+    senha = "SenhaForte!1"
     encoded = crypto.hash_password(senha)
     assert encoded != senha
     assert encoded.startswith("$argon2id$v=19$m=19456,t=2,p=1$")
     assert crypto.verify_password(senha, encoded)
     assert not crypto.verify_password(senha + " ", encoded)
     assert not crypto.verify_password(senha, "hash-invalido")
+    assert not crypto.verify_password(senha, None)
 
 
-@pytest.mark.parametrize("tamanho", [15, 128])
+@pytest.mark.parametrize("tamanho", [8, 128])
 def test_aceita_limites_da_senha(tamanho: int) -> None:
-    senha = "é" * tamanho
+    senha = "Aa1!" + "a" * (tamanho - 4)
     assert crypto.verify_password(senha, crypto.hash_password(senha))
 
 
-@pytest.mark.parametrize("tamanho", [0, 14, 129])
+@pytest.mark.parametrize("tamanho", [0, 7, 129])
 def test_recusa_senha_fora_dos_limites(tamanho: int) -> None:
+    senha = "A1!" + "a" * max(0, tamanho - 3) if tamanho >= 3 else "a" * tamanho
     with pytest.raises(ValueError, match="senha"):
-        crypto.hash_password("a" * tamanho)
+        crypto.hash_password(senha)
+
+
+@pytest.mark.parametrize(
+    "senha",
+    [
+        "semmaiuscula1!",
+        "SEMNUMERO!abc",
+        "SemEspecial123",
+        "SenhaForte!1 ",
+        "SenhaForte!1😀",
+        "SenhaForte!1é",
+        "SenhaForte!1\x00",
+        "SenhaForte!1\n",
+    ],
+)
+def test_recusa_senha_fora_da_politica_e_caracteres_invalidos(senha: str) -> None:
+    with pytest.raises(ValueError, match="senha"):
+        crypto.hash_password(senha)
+
+
+@pytest.mark.parametrize("senha", ["legadoascii", "Legado!1", "A" * 128])
+def test_validate_login_password_aceita_ascii_sem_espacos(senha: str) -> None:
+    assert crypto.validate_login_password(senha) == senha
+
+
+@pytest.mark.parametrize(
+    "senha",
+    ["curta7", "A" * 129, "com espaco1!", "emoji😀1!A", "acentuação1!A", "nul\x001!Aa"],
+)
+def test_validate_login_password_recusa_invalida(senha: str) -> None:
+    with pytest.raises(ValueError, match="senha"):
+        crypto.validate_login_password(senha)
 
 
 def test_normaliza_sem_remover_pontos_ou_sufixo() -> None:
@@ -46,14 +80,25 @@ def test_token_aleatorio_tem_digest_unidirecional() -> None:
     assert crypto.token_digest(a) != crypto.token_digest(b)
 
 
-@pytest.mark.parametrize("email", ["", "sem-arroba", "a@localhost"])
+@pytest.mark.parametrize(
+    "email",
+    [
+        "",
+        "sem-arroba",
+        "a@localhost",
+        "ana silva@example.org",
+        "ana😀@example.org",
+        "aná@example.org",
+        "ana\x00@example.org",
+    ],
+)
 def test_recusa_email_invalido_sem_expor_entrada(email: str) -> None:
     with pytest.raises(ValueError, match="endereco de email invalido"):
         crypto.normalize_email(email)
 
 
 def test_schema_preserva_senha_e_recusa_extra() -> None:
-    senha = "  senha com espacos exatos  "
+    senha = "SenhaForte!1"
     body = schemas.RegisterAccount(
         email="A@EXAMPLE.ORG", password=senha, display_name="Ana"
     )
@@ -93,13 +138,13 @@ def test_pseudonimo_nao_expoe_identificador_e_exige_chave() -> None:
     [
         (
             "LoginAccount",
-            {"email": "a@example.org", "password": "senha longa de estudo"},
+            {"email": "a@example.org", "password": "SenhaForte!1"},
         ),
         ("EmailRequest", {"email": "A@EXAMPLE.ORG"}),
         ("ConfirmEmail", {"token": "token-sintetico"}),
         (
             "ResetPassword",
-            {"token": "token-sintetico", "password": "senha longa de estudo"},
+            {"token": "token-sintetico", "password": "SenhaForte!1"},
         ),
         ("EmptyAuthRequest", {}),
         (
@@ -115,7 +160,7 @@ def test_schemas_http_rejeitam_campos_extras(name: str, body: dict[str, str]) ->
     model = getattr(schemas, name)
     request = model.model_validate(body)
     assert "token-sintetico" not in repr(request)
-    assert "senha longa de estudo" not in repr(request)
+    assert "SenhaForte!1" not in repr(request)
     with pytest.raises(ValueError):
         model.model_validate({**body, "extra": "invalido"})
 
@@ -139,17 +184,20 @@ def test_nome_persistido_recusa_nul() -> None:
     with pytest.raises(ValidationError, match="NUL"):
         schemas.RegisterAccount(
             email="a@example.org",
-            password="senha longa de estudo",
+            password="SenhaForte!1",
             display_name="Ana\x00Silva",
         )
 
 
-def test_senha_com_nul_mantem_valor_exato() -> None:
-    senha = "senha\x00longa de estudo"
-    body = schemas.RegisterAccount(
-        email="a@example.org", password=senha, display_name="Ana"
-    )
-    assert body.password == senha
-    encoded = crypto.hash_password(senha)
-    assert crypto.verify_password(senha, encoded)
-    assert not crypto.verify_password(senha.replace("\x00", ""), encoded)
+def test_senha_e_email_recusam_nul_e_espacos_no_schema() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        schemas.RegisterAccount(
+            email="a@example.org", password="Senha\x00Forte!1", display_name="Ana"
+        )
+    with pytest.raises(ValidationError):
+        schemas.LoginAccount(email="a@example.org", password="Senha\x00Forte!1")
+    with pytest.raises(ValidationError):
+        schemas.LoginAccount(email="ana silva@example.org", password="SenhaForte!1")
+    assert schemas.AuthProvidersRead(google=True).google is True

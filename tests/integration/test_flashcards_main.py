@@ -51,7 +51,7 @@ from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.models import User
 
 ORIGIN = "https://study.example.org"
-PASSWORD = "frase longa exclusiva dos testes a9 de flashcards no app"
+PASSWORD = "FlashcardsMainForte!1"
 NOW = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
 
 OPEN_POLICY = AIPolicy(

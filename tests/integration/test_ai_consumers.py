@@ -72,7 +72,7 @@ from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.models import User
 
 ORIGIN = "https://testserver"
-PASSWORD = "frase longa exclusiva dos testes a8 de consumidores ia"
+PASSWORD = "ConsumidoresIaForte!1"
 NOW = datetime(2031, 4, 15, 14, 0, tzinfo=UTC)
 
 POLITICA_ABERTA = AIPolicy(

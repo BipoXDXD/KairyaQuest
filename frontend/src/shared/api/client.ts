@@ -44,6 +44,7 @@ if (typeof configured !== 'string' || configured.length === 0) {
 }
 
 const BASE_URL = configured
+export const API_BASE_URL = BASE_URL.replace(/\/+$/, '')
 
 /**
  * Como a chamada falhou, do ponto de vista do cliente. E o que a tela usa para

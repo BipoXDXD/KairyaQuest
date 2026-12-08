@@ -43,7 +43,7 @@ from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.models import User
 
 ORIGIN = "https://study.example.org"
-PASSWORD = "uma frase longa exclusiva para testes de sync de flashcards"
+PASSWORD = "SyncFlashcardsForte!1"
 NOW = datetime(2026, 12, 5, 16, 0, tzinfo=UTC)
 CARD_1 = {"question": "O que e grafo?", "answer": "Vertices e arestas", "subject": "ED"}
 CARD_2 = {"question": "O que e arvore?", "answer": "Grafo aciclico", "subject": "ED"}

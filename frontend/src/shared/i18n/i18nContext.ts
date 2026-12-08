@@ -2,9 +2,13 @@ import { createContext } from 'react'
 import type { ServerLocale } from '../api/me'
 import type { Locale } from './locale'
 
+export interface SetLocaleOptions {
+  persistToServer?: boolean
+}
+
 export interface I18nValue {
   locale: Locale
-  setLocale: (locale: Locale) => Promise<void>
+  setLocale: (locale: Locale, options?: SetLocaleOptions) => Promise<void>
 }
 
 /**

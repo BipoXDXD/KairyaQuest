@@ -47,7 +47,7 @@ from kairyaquest.modules.users.auth_sessions import create_session
 from kairyaquest.modules.users.models import User
 
 ORIGIN = "https://study.example.org"
-PASSWORD = "uma frase longa exclusiva para testes de flashcards"
+PASSWORD = "FlashcardsApiForte!1"
 NOW = datetime(2026, 12, 5, 14, 0, tzinfo=UTC)
 OP_DECK = "11111111-1111-4111-8111-111111111111"
 OP_CARDS = "22222222-2222-4222-8222-222222222222"

@@ -2,15 +2,18 @@ import { useId, useState, type FormEvent } from 'react'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
 import { Button, Field, Panel, StatusLine } from '../../shared/ui'
-import { shouldInterceptLinkClick } from '../../shared/ui/linkNavigation'
 import * as api from './api'
+import { AuthLinks, type AuthLinkItem } from './AuthLinks'
 import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   authErrorKey,
+  emailValidationKey,
   extractAndStripHashToken,
   passwordValidationKey,
 } from './authUi'
+import { PasswordField } from './PasswordField'
+import { PasswordRequirements } from './PasswordRequirements'
 
 export interface PasswordResetProps {
   mode: 'request' | 'confirm'
@@ -39,9 +42,9 @@ export function PasswordReset({
   const [errorKey, setErrorKey] = useState<MessageKey | null>(null)
 
   const trimmedEmail = email.trim()
+  const emailIssue = emailValidationKey(email)
   const passwordIssue = passwordValidationKey(password)
-  const emailError =
-    attempted && trimmedEmail === '' ? t('auth.validation.emailRequired') : undefined
+  const emailError = attempted && emailIssue !== null ? t(emailIssue) : undefined
   const passwordError = attempted && passwordIssue !== null ? t(passwordIssue) : undefined
 
   async function handleRequest(event: FormEvent<HTMLFormElement>) {
@@ -50,7 +53,7 @@ export function PasswordReset({
     setAttempted(true)
     setErrorKey(null)
     setRequested(false)
-    if (trimmedEmail === '') return
+    if (emailIssue !== null) return
 
     setSubmitting(true)
     try {
@@ -87,7 +90,7 @@ export function PasswordReset({
     }
   }
 
-  const linkItems: { href: string; labelKey: MessageKey }[] = []
+  const linkItems: AuthLinkItem[] = []
   if (loginHref) linkItems.push({ href: loginHref, labelKey: 'auth.reset.toLogin' })
   if (mode === 'confirm' && forgotPasswordHref) {
     linkItems.push({ href: forgotPasswordHref, labelKey: 'auth.reset.toRequest' })
@@ -97,7 +100,7 @@ export function PasswordReset({
     <Panel as="section" aria-labelledby={titleId} data-testid="auth-password-reset">
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h2 id={titleId} className="text-xl text-text-primary">
+          <h2 id={titleId} className="font-display text-2xl text-text-primary">
             {t(mode === 'confirm' ? 'auth.reset.confirmTitle' : 'auth.reset.requestTitle')}
           </h2>
           <p className="text-sm text-text-muted">
@@ -125,9 +128,11 @@ export function PasswordReset({
               </p>
             )}
 
-            <StatusLine tone={requested ? 'success' : 'neutral'}>
-              {requested ? t('auth.reset.requested') : ''}
-            </StatusLine>
+            <div className={requested ? undefined : 'sr-only'}>
+              <StatusLine tone={requested ? 'success' : 'neutral'}>
+                {requested ? t('auth.reset.requested') : ''}
+              </StatusLine>
+            </div>
 
             <div>
               <Button type="submit" variant="primary" loading={submitting}>
@@ -141,20 +146,19 @@ export function PasswordReset({
           </p>
         ) : (
           <form noValidate onSubmit={(e) => void handleConfirm(e)} className="flex flex-col gap-4">
-            <Field label={t('auth.field.newPassword')} error={passwordError}>
-              {(control) => (
-                <input
-                  {...control}
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={MIN_PASSWORD_LENGTH}
-                  maxLength={MAX_PASSWORD_LENGTH}
-                  readOnly={confirmed}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              )}
-            </Field>
+            <div className="flex flex-col gap-2">
+              <PasswordField
+                label={t('auth.field.newPassword')}
+                autoComplete="new-password"
+                minLength={MIN_PASSWORD_LENGTH}
+                maxLength={MAX_PASSWORD_LENGTH}
+                readOnly={confirmed}
+                value={password}
+                onChange={setPassword}
+                error={passwordError}
+              />
+              <PasswordRequirements password={password} />
+            </div>
 
             {errorKey !== null && (
               <p role="alert" className="text-sm text-feedback-danger">
@@ -162,9 +166,11 @@ export function PasswordReset({
               </p>
             )}
 
-            <StatusLine tone={confirmed ? 'success' : 'neutral'}>
-              {confirmed ? t('auth.reset.confirmed') : ''}
-            </StatusLine>
+            <div className={confirmed ? undefined : 'sr-only'}>
+              <StatusLine tone={confirmed ? 'success' : 'neutral'}>
+                {confirmed ? t('auth.reset.confirmed') : ''}
+              </StatusLine>
+            </div>
 
             {!confirmed && (
               <div>
@@ -176,25 +182,7 @@ export function PasswordReset({
           </form>
         )}
 
-        {linkItems.length > 0 && (
-          <div className="flex flex-wrap gap-3 border-t border-border-subtle pt-4">
-            {linkItems.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                onClick={(event) => {
-                  if (onNavigate !== undefined && shouldInterceptLinkClick(event)) {
-                    event.preventDefault()
-                    onNavigate(item.href)
-                  }
-                }}
-                className="inline-flex min-h-11 items-center rounded-ui px-2 text-sm font-bold text-action-primary underline underline-offset-4 hover:text-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-              >
-                {t(item.labelKey)}
-              </a>
-            ))}
-          </div>
-        )}
+        <AuthLinks items={linkItems} onNavigate={onNavigate} />
       </div>
     </Panel>
   )

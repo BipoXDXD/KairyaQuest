@@ -85,7 +85,7 @@ def client(
             user_id=user.id,
             canonical_email="prefs@example.org",
             delivery_email="prefs@example.org",
-            password_hash=hash_password("frase longa de preferencias"),
+            password_hash=hash_password("PreferenciasForte!1"),
             email_verified_at=MEIO_DIA_SP_EM_UTC,
             security_generation=1,
             created_at=MEIO_DIA_SP_EM_UTC,
@@ -96,7 +96,7 @@ def client(
     _row, raw, _revocation = create_session(
         session,
         email="prefs@example.org",
-        password="frase longa de preferencias",
+        password="PreferenciasForte!1",
         config=auth_config,
         clock=relogio,
     )

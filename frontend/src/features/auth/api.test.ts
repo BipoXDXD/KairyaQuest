@@ -254,3 +254,15 @@ it('updateProfileDisplayName e changePassword validam contrato de resposta', asy
     api.changePassword({ current_password: 'old-password-15', new_password: 'new-password-15' }),
   ).rejects.toMatchObject({ kind: 'format' })
 })
+
+it('getAuthProviders valida resposta booleana do Google', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ google: true }))
+      .mockResolvedValueOnce(Response.json({ google: 'yes' })),
+  )
+  await expect(api.getAuthProviders()).resolves.toEqual({ google: true })
+  await expect(api.getAuthProviders()).rejects.toMatchObject({ kind: 'format' })
+})

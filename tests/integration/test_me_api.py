@@ -53,7 +53,7 @@ def client(session: Session) -> Iterator[TestClient]:
             user_id=user.id,
             canonical_email="profile@example.org",
             delivery_email="profile@example.org",
-            password_hash=hash_password("frase longa de perfil"),
+            password_hash=hash_password("PerfilForte!1"),
             email_verified_at=now,
             security_generation=1,
             created_at=now,
@@ -64,7 +64,7 @@ def client(session: Session) -> Iterator[TestClient]:
     _row, raw, _revocation = create_session(
         session,
         email="profile@example.org",
-        password="frase longa de perfil",
+        password="PerfilForte!1",
         config=config,
         clock=lambda: now,
     )

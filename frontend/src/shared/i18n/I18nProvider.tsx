@@ -60,7 +60,7 @@ export function I18nProvider({ children, initialLocale }: I18nProviderProps) {
   }, [])
 
   const setLocale = useCallback(
-    async (next: Locale) => {
+    async (next: Locale, options?: { persistToServer?: boolean }) => {
       const previous = currentLocale.current
       if (next === previous) {
         return
@@ -68,6 +68,9 @@ export function I18nProvider({ children, initialLocale }: I18nProviderProps) {
       generation.current += 1
       const mine = generation.current
       apply(next)
+      if (options?.persistToServer === false) {
+        return
+      }
       try {
         await enqueueSave(next)
       } catch (error) {

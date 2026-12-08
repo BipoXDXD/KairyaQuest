@@ -23,7 +23,7 @@ from kairyaquest.modules.users.auth_service import register_account
 from kairyaquest.modules.users.models import User
 
 NOW = datetime(2026, 12, 5, 12, tzinfo=UTC)
-PASSWORD = "senha longa exclusiva do dono legado"
+PASSWORD = "DonoLegadoForte!1"
 
 
 @pytest.fixture
@@ -152,7 +152,7 @@ def test_cli_nunca_expoe_senha_ou_email(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    entries = iter((PASSWORD, "outra frase diferente"))
+    entries = iter((PASSWORD, "OutraFraseDiferente!2"))
     monkeypatch.setattr(provision.getpass, "getpass", lambda prompt: next(entries))
 
     def forbidden() -> None:

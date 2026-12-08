@@ -9,6 +9,7 @@ import type { MeRead, SessionScope } from '../../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../../shared/types/activity'
 import { jsonBody, requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { renderWithI18n } from '../../test/i18n'
+import { GoogleSignInButton } from './GoogleSignInButton'
 import {
   LoginForm,
   PasswordReset,
@@ -97,7 +98,7 @@ describe('features/auth componentes', () => {
     expect(requestsTo(fetchMock, 'POST /api/auth/login')).toHaveLength(0)
 
     fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: ' pessoa@example.com ' } })
-    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'segredo-super-forte' } })
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'SegredoForte!1' } })
 
     // Estado em espera + erro 401
     await act(async () => {
@@ -156,7 +157,7 @@ describe('features/auth componentes', () => {
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
     expect(onSuccess.mock.calls[0][1]).toBe('/flashcards')
     expect(screen.getByLabelText('Senha')).toHaveValue('')
-    expect(document.body).not.toHaveTextContent('segredo-super-forte')
+    expect(document.body).not.toHaveTextContent('SegredoForte!1')
     expect(document.body).not.toHaveTextContent('rev-1')
 
     const audit = await axe.run(view.container)
@@ -180,31 +181,64 @@ describe('features/auth componentes', () => {
 
     fireEvent.change(screen.getByLabelText('Nome de exibição'), { target: { value: 'Ana' } })
     fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'ana@example.com' } })
-    // 14 caracteres (inclusive com espacos sem trim): abaixo do minimo de 15
-    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'a'.repeat(14) } })
+    // StatusLine ociosa permanece montada em sr-only sem exibir ponto órfão
+    expect(screen.getByRole('status').parentElement).toHaveClass('sr-only')
+
+    // 7 caracteres: abaixo do minimo de 8
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'Aa1!' + 'a'.repeat(3) } })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
     })
-    expect(screen.getByText('A senha deve ter pelo menos 15 caracteres.')).toBeVisible()
+    expect(screen.getByText('A senha deve ter pelo menos 8 caracteres.')).toBeVisible()
+
+    // Emoji / espaço bloqueado antes dos demais critérios
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'SenhaForte!1😀' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
+    })
+    expect(screen.getByText(/apenas caracteres ASCII padrão/)).toBeVisible()
+
+    // Faltando maiúscula, número e especial
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'maiuscula0' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
+    })
+    expect(screen.getByText('Inclua pelo menos uma letra maiúscula.')).toBeVisible()
+
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'Maiuscula!' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
+    })
+    expect(screen.getByText('Inclua pelo menos um número.')).toBeVisible()
+
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'Maiuscula1' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
+    })
+    expect(screen.getByText(/Inclua pelo menos um caractere especial/)).toBeVisible()
 
     // 129 caracteres: acima do teto de 128
-    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'a'.repeat(129) } })
+    fireEvent.change(screen.getByLabelText('Senha'), {
+      target: { value: 'Aa1!' + 'a'.repeat(125) },
+    })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
     })
     expect(screen.getByText('A senha deve ter no máximo 128 caracteres.')).toBeVisible()
     expect(requestsTo(fetchMock, 'POST /api/auth/register')).toHaveLength(0)
 
-    // 15 caracteres exatos (incluindo espaco preservado) e 128 caracteres sao aceitos
-    const pw15 = ` ${'a'.repeat(14)}`
-    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: pw15 } })
+    // 8 caracteres exatos e 128 caracteres validos sao aceitos
+    const pw8 = 'Aa1!aaaa'
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: pw8 } })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
     })
     expect(await screen.findByText(/Se os dados estiverem disponíveis/)).toBeVisible()
     expect(screen.getByLabelText('Senha')).toHaveValue('')
 
-    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'b'.repeat(128) } })
+    fireEvent.change(screen.getByLabelText('Senha'), {
+      target: { value: 'Bb2@' + 'b'.repeat(124) },
+    })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
     })
@@ -288,7 +322,7 @@ describe('features/auth componentes', () => {
     expect(document.body).not.toHaveTextContent('reset-secret-999')
 
     fireEvent.change(screen.getByLabelText('Nova senha'), {
-      target: { value: 'nova-senha-segura-99' },
+      target: { value: 'NovaSenhaForte!9' },
     })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Salvar nova senha' }))
@@ -468,7 +502,7 @@ describe('features/auth componentes', () => {
     )
     fireEvent.change(screen.getByLabelText('Nome de exibição'), { target: { value: 'Ana' } })
     fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'ana@example.com' } })
-    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'segredo-forte-15' } })
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'SegredoForte!1' } })
     await act(async () => {
       fireEvent.submit(regView.container.querySelector('form')!)
     })
@@ -539,17 +573,21 @@ describe('features/auth componentes', () => {
         onNavigate={onNavigate}
       />,
     )
-    fireEvent.change(screen.getByLabelText('Nova senha'), { target: { value: 'a'.repeat(14) } })
+    fireEvent.change(screen.getByLabelText('Nova senha'), {
+      target: { value: 'Aa1!' + 'a'.repeat(3) },
+    })
     await act(async () => {
       fireEvent.submit(resetOk.container.querySelector('form')!)
     })
-    expect(screen.getByText(/pelo menos 15/)).toBeVisible()
-    fireEvent.change(screen.getByLabelText('Nova senha'), { target: { value: 'a'.repeat(129) } })
+    expect(screen.getByText(/pelo menos 8/)).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Nova senha'), {
+      target: { value: 'Aa1!' + 'a'.repeat(125) },
+    })
     await act(async () => {
       fireEvent.submit(resetOk.container.querySelector('form')!)
     })
     expect(screen.getByText(/no máximo 128/)).toBeVisible()
-    fireEvent.change(screen.getByLabelText('Nova senha'), { target: { value: 'nova-senha-1234' } })
+    fireEvent.change(screen.getByLabelText('Nova senha'), { target: { value: 'NovaSenha!1' } })
     await act(async () => {
       fireEvent.submit(resetOk.container.querySelector('form')!)
     })
@@ -845,7 +883,7 @@ describe('features/auth componentes', () => {
     const regDup = renderWithI18n(<RegisterForm loginHref="/account/login" />)
     fireEvent.change(screen.getByLabelText('Nome de exibição'), { target: { value: 'Ana' } })
     fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'ana@example.com' } })
-    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'senha-forte-12345' } })
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'SenhaForte!1' } })
     fireEvent.submit(regDup.container.querySelector('form')!)
     fireEvent.submit(regDup.container.querySelector('form')!)
     await act(async () => {
@@ -890,7 +928,7 @@ describe('features/auth componentes', () => {
       'POST /api/auth/password-reset/confirm': () => Response.json({ status: 'ok' }),
     })
     const resetConfDup = renderWithI18n(<PasswordReset mode="confirm" />)
-    fireEvent.change(screen.getByLabelText('Nova senha'), { target: { value: 'nova-senha-12345' } })
+    fireEvent.change(screen.getByLabelText('Nova senha'), { target: { value: 'NovaSenha!1' } })
     fireEvent.submit(resetConfDup.container.querySelector('form')!)
     fireEvent.submit(resetConfDup.container.querySelector('form')!)
     await act(async () => {
@@ -1007,5 +1045,78 @@ describe('features/auth componentes', () => {
     })
     await waitFor(() => expect(onDoneIgnored).toHaveBeenCalledTimes(1))
     failLogoutApiView.unmount()
+  })
+
+  it('PasswordField alterna visibilidade, GoogleSignInButton reflete /providers e LoginForm trata ?oauth_error= e ASCII', async () => {
+    window.history.replaceState(null, '', '/account/login?oauth_error=cancelled&tab=keep')
+    routeFetch({
+      'GET /api/auth/providers': () => Response.json({ google: true }),
+      'GET /api/auth/csrf': () => Response.json({ csrf_token: 'csrf-g' }),
+      'POST /api/auth/login': () => Response.json({ detail: 'bad' }, { status: 401 }),
+    })
+
+    const loginView = renderWithI18n(<LoginForm returnPath="/journal" />)
+    expect(window.location.search).toBe('?tab=keep')
+    expect(screen.getByRole('alert')).toHaveTextContent(/Login com Google cancelado/)
+
+    const googleButton = await screen.findByTestId('auth-google-button')
+    expect(googleButton).toHaveAttribute('href', '/api/auth/google/start?return_to=%2Fjournal')
+    const googleEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
+    googleButton.dispatchEvent(googleEvent)
+    expect(googleEvent.defaultPrevented).toBe(false)
+
+    // Toggle mostrar/ocultar senha no PasswordField
+    const pwInput = screen.getByLabelText('Senha')
+    const toggleBtn = screen.getByRole('button', { name: 'Mostrar caracteres' })
+    expect(pwInput).toHaveAttribute('type', 'password')
+    expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(toggleBtn)
+    expect(pwInput).toHaveAttribute('type', 'text')
+    expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(toggleBtn)
+    expect(pwInput).toHaveAttribute('type', 'password')
+    expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
+
+    // Emoji e espaço bloqueados em email e senha
+    fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'ana😀@example.com' } })
+    fireEvent.change(pwInput, { target: { value: 'abc 1234' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Entrar' }))
+    })
+    expect(screen.getByText(/Use apenas letras, números e símbolos padrão no e-mail/)).toBeVisible()
+    expect(screen.getByText(/Use apenas caracteres ASCII padrão na senha/)).toBeVisible()
+
+    // Erro unavailable e failed
+    loginView.unmount()
+    window.history.replaceState(null, '', '/account/login?oauth_error=unavailable')
+    routeFetch({
+      'GET /api/auth/providers': () => Response.json({ google: false }),
+    })
+    const unavailableView = renderWithI18n(<LoginForm />)
+    expect(screen.getByRole('alert')).toHaveTextContent(/Login com Google indisponível/)
+    unavailableView.unmount()
+
+    window.history.replaceState(null, '', '/account/login?oauth_error=failed')
+    const failedView = renderWithI18n(<LoginForm />)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /Não foi possível concluir o acesso com Google/,
+    )
+    failedView.unmount()
+
+    routeFetch({
+      'GET /api/auth/providers': () => Response.json({ google: true }),
+    })
+    const disabledGoogleView = renderWithI18n(
+      <GoogleSignInButton returnPath="/subjects" disabled />,
+    )
+    const disabledBtn = await screen.findByTestId('auth-google-button')
+    const disabledEv = new MouseEvent('click', { bubbles: true, cancelable: true })
+    disabledBtn.dispatchEvent(disabledEv)
+    expect(disabledEv.defaultPrevented).toBe(true)
+    disabledGoogleView.unmount()
+
+    const noLinkReg = renderWithI18n(<RegisterForm />)
+    expect(screen.queryByRole('link', { name: 'Já tenho conta — entrar' })).toBeNull()
+    noLinkReg.unmount()
   })
 })

@@ -53,7 +53,11 @@ const OPTIONS: readonly LocaleOption[] = [
  * live region que nasce com conteúdo pode ficar muda) e escondida só da vista
  * (`sr-only`) enquanto vazia, para o ícone do tom não aparecer sozinho.
  */
-export function LanguageSwitcher() {
+export interface LanguageSwitcherProps {
+  persistToServer?: boolean
+}
+
+export function LanguageSwitcher({ persistToServer = true }: LanguageSwitcherProps = {}) {
   const { locale, setLocale } = useLocale()
   const t = useT()
   const [failed, setFailed] = useState<LocaleOption | null>(null)
@@ -65,7 +69,10 @@ export function LanguageSwitcher() {
     latestAttempt.current += 1
     const attempt = latestAttempt.current
     setFailed(null)
-    setLocale(option.locale).catch(() => {
+    const pending = persistToServer
+      ? setLocale(option.locale)
+      : setLocale(option.locale, { persistToServer: false })
+    pending.catch(() => {
       if (attempt === latestAttempt.current) {
         setFailed(option)
       }

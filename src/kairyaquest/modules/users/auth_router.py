@@ -1,11 +1,15 @@
 """Transporte de contas e sessões; segredos somente em cookie/capacidade limitada."""
 
+import hmac
+from typing import cast
+from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import RedirectResponse
 
 from kairyaquest.core.database import SessaoDaRequisicao
-from kairyaquest.modules.users import auth_service, auth_sessions
+from kairyaquest.modules.users import auth_google, auth_service, auth_sessions
 from kairyaquest.modules.users.auth_crypto import generate_token, token_digest
 from kairyaquest.modules.users.auth_csrf import (
     PRE_SESSION_COOKIE,
@@ -24,8 +28,13 @@ from kairyaquest.modules.users.auth_dependencies import (
     require_matching_session_context,
     set_secure_cookie,
 )
-from kairyaquest.modules.users.auth_errors import AuthenticationRequiredError
+from kairyaquest.modules.users.auth_errors import (
+    AuthenticationRequiredError,
+    GoogleOAuthError,
+    GoogleOAuthReason,
+)
 from kairyaquest.modules.users.auth_schemas import (
+    AuthProvidersRead,
     AuthStatusRead,
     ChangePassword,
     ConfirmEmail,
@@ -329,3 +338,114 @@ def pending_logout(
     )
     session.commit()
     return AuthStatusRead(status="ok")
+
+
+def _oauth_login_redirect(
+    reason: GoogleOAuthReason, *, clear_oauth_cookie: bool = True
+) -> RedirectResponse:
+    query = urlencode({"oauth_error": reason})
+    response = RedirectResponse(url=f"/account/login?{query}", status_code=303)
+    if clear_oauth_cookie:
+        clear_secure_cookie(response, auth_google.OAUTH_COOKIE)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _resolve_google_client(request: Request) -> auth_google.GoogleOAuthClient:
+    override = getattr(request.app.state, "google_oauth_client", None)
+    if override is not None:
+        return cast(auth_google.GoogleOAuthClient, override)
+    return auth_google.HttpxGoogleOAuthClient()
+
+
+@router.get("/providers")
+def auth_providers(response: Response, config: AuthConfig) -> AuthProvidersRead:
+    response.headers["Cache-Control"] = "no-store"
+    return AuthProvidersRead(google=auth_google.google_oauth_is_configured(config))
+
+
+@router.get("/google/start")
+def google_start(
+    request: Request,
+    session: SessaoDaRequisicao,
+    config: AuthConfig,
+    clock: AuthClock,
+    return_to: str | None = None,
+) -> RedirectResponse:
+    if not auth_google.google_oauth_is_configured(config):
+        return _oauth_login_redirect("unavailable")
+    enforce_auth_limits(request, session, config, clock, purpose="google_oauth_start")
+    url, cookie_value = auth_google.build_google_authorize_url(
+        config, now=clock(), return_to=return_to
+    )
+    response = RedirectResponse(url=url, status_code=303)
+    set_secure_cookie(
+        response,
+        auth_google.OAUTH_COOKIE,
+        cookie_value,
+        max_age=auth_google.OAUTH_COOKIE_LIFETIME_SECONDS,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/google/callback")
+def google_callback(
+    request: Request,
+    session: SessaoDaRequisicao,
+    config: AuthConfig,
+    clock: AuthClock,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+) -> RedirectResponse:
+    if not auth_google.google_oauth_is_configured(config):
+        return _oauth_login_redirect("unavailable")
+    assert config.auth_csrf_secret is not None
+    assert config.auth_google_client_id is not None
+    assert config.auth_google_client_secret is not None
+    now = clock()
+    enforce_auth_limits(
+        request, session, config, clock, purpose="google_oauth_callback"
+    )
+    valid_cookie_and_state = False
+    try:
+        cookie_state = auth_google.decode_oauth_cookie(
+            request.cookies.get(auth_google.OAUTH_COOKIE),
+            secret=config.auth_csrf_secret.get_secret_value().encode(),
+            now=now,
+        )
+        if state and hmac.compare_digest(state, cookie_state.state):
+            valid_cookie_and_state = True
+        if error is not None:
+            raise GoogleOAuthError("cancelled" if valid_cookie_and_state else "failed")
+        if not valid_cookie_and_state or not code:
+            raise GoogleOAuthError("failed")
+        google_client = _resolve_google_client(request)
+        identity = google_client.exchange_and_verify(
+            code=code,
+            code_verifier=cookie_state.code_verifier,
+            expected_nonce=cookie_state.nonce,
+            redirect_uri=auth_google.google_redirect_uri(config),
+            client_id=config.auth_google_client_id,
+            client_secret=config.auth_google_client_secret.get_secret_value(),
+            now=now,
+        )
+        _row, raw, _revocation = auth_google.authenticate_or_register_google(
+            session, identity=identity, config=config, clock=clock
+        )
+        session.commit()
+    except GoogleOAuthError as exc:
+        session.rollback()
+        return _oauth_login_redirect(
+            exc.reason, clear_oauth_cookie=valid_cookie_and_state
+        )
+
+    response = RedirectResponse(url=cookie_state.return_to, status_code=303)
+    set_secure_cookie(
+        response, SESSION_COOKIE, raw, max_age=config.auth_session_absolute_seconds
+    )
+    clear_secure_cookie(response, PRE_SESSION_COOKIE)
+    clear_secure_cookie(response, auth_google.OAUTH_COOKIE)
+    response.headers["Cache-Control"] = "no-store"
+    return response

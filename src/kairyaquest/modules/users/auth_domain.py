@@ -27,6 +27,10 @@ class EmailIntentionState(StrEnum):
     CANCELLED = "cancelled"
 
 
+class OAuthProvider(StrEnum):
+    GOOGLE = "google"
+
+
 @dataclass(frozen=True)
 class AuthenticatedAccount:
     user_id: int

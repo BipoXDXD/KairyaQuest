@@ -144,17 +144,23 @@ describe('ProfileSecuritySection', () => {
     expect(screen.getByText('Informe sua senha.')).toBeVisible()
 
     fireEvent.change(screen.getByTestId('security-current-password'), {
-      target: { value: 'senha-atual-super-longa' },
+      target: { value: 'SenhaAtual😀!1' },
+    })
+    fireEvent.submit(screen.getByTestId('auth-password-change-form'))
+    expect(screen.getByText(/Use apenas caracteres ASCII padrão na senha/)).toBeVisible()
+
+    fireEvent.change(screen.getByTestId('security-current-password'), {
+      target: { value: 'SenhaAtualForte!1' },
     })
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'senha-atual-super-longa' },
+      target: { value: 'SenhaAtualForte!1' },
     })
     fireEvent.submit(screen.getByTestId('auth-password-change-form'))
     expect(screen.getByText(/diferente da senha atual/)).toBeVisible()
 
     // 401 senha atual incorreta
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'nova-senha-super-segura-1' },
+      target: { value: 'NovaSenhaForte!1' },
     })
     await act(async () => {
       fireEvent.submit(screen.getByTestId('auth-password-change-form'))
@@ -168,10 +174,16 @@ describe('ProfileSecuritySection', () => {
     // 422 senha rejeitada
     mode = 'rejected'
     fireEvent.change(screen.getByTestId('security-current-password'), {
-      target: { value: 'senha-atual-super-longa' },
+      target: { value: 'SenhaAtual😀!1' },
+    })
+    fireEvent.submit(screen.getByTestId('auth-password-change-form'))
+    expect(screen.getByText(/Use apenas caracteres ASCII padrão na senha/)).toBeVisible()
+
+    fireEvent.change(screen.getByTestId('security-current-password'), {
+      target: { value: 'SenhaAtualForte!1' },
     })
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'nova-senha-super-segura-1' },
+      target: { value: 'NovaSenhaForte!1' },
     })
     await act(async () => {
       fireEvent.submit(screen.getByTestId('auth-password-change-form'))
@@ -184,10 +196,16 @@ describe('ProfileSecuritySection', () => {
     mode = 'ok'
     revokedReturn = 2
     fireEvent.change(screen.getByTestId('security-current-password'), {
-      target: { value: 'senha-atual-super-longa' },
+      target: { value: 'SenhaAtual😀!1' },
+    })
+    fireEvent.submit(screen.getByTestId('auth-password-change-form'))
+    expect(screen.getByText(/Use apenas caracteres ASCII padrão na senha/)).toBeVisible()
+
+    fireEvent.change(screen.getByTestId('security-current-password'), {
+      target: { value: 'SenhaAtualForte!1' },
     })
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'nova-senha-super-segura-2' },
+      target: { value: 'NovaSenhaForte!2' },
     })
     await act(async () => {
       fireEvent.submit(screen.getByTestId('auth-password-change-form'))
@@ -247,10 +265,10 @@ describe('ProfileSecuritySection', () => {
     )
 
     fireEvent.change(screen.getByTestId('security-current-password'), {
-      target: { value: 'current-password-15' },
+      target: { value: 'CurrentPassForte!1' },
     })
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'new-password-15-chars' },
+      target: { value: 'NewPassForte!1' },
     })
     await act(async () => {
       fireEvent.submit(screen.getByTestId('auth-password-change-form'))
@@ -261,10 +279,10 @@ describe('ProfileSecuritySection', () => {
 
     pwdMode = 'ok'
     fireEvent.change(screen.getByTestId('security-current-password'), {
-      target: { value: 'current-password-15' },
+      target: { value: 'CurrentPassForte!1' },
     })
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'new-password-15-chars' },
+      target: { value: 'NewPassForte!1' },
     })
     await act(async () => {
       fireEvent.submit(screen.getByTestId('auth-password-change-form'))
@@ -274,8 +292,8 @@ describe('ProfileSecuritySection', () => {
     )
     expect(getSessionContext().csrfToken).toBe('csrf-standalone')
     expect(jsonBody(requestsTo(fetchMock, 'POST /api/auth/password/change')[0])).toEqual({
-      current_password: 'current-password-15',
-      new_password: 'new-password-15-chars',
+      current_password: 'CurrentPassForte!1',
+      new_password: 'NewPassForte!1',
     })
 
     // tryStart() bloqueado + eventos online/offline
@@ -295,10 +313,10 @@ describe('ProfileSecuritySection', () => {
     expect(await screen.findByText(/Não foi possível concluir a solicitação/)).toBeVisible()
 
     fireEvent.change(screen.getAllByTestId('security-current-password')[1], {
-      target: { value: 'current-password-15' },
+      target: { value: 'CurrentPassForte!1' },
     })
     fireEvent.change(screen.getAllByTestId('security-new-password')[1], {
-      target: { value: 'new-password-15-chars' },
+      target: { value: 'NewPassForte!1' },
     })
     fireEvent.submit(screen.getAllByTestId('auth-password-change-form')[1])
     await waitFor(() => {
@@ -364,10 +382,10 @@ describe('ProfileSecuritySection', () => {
 
     const view2 = renderWithI18n(<ProfileSecuritySection scope={scopeA} account={accountA} />)
     fireEvent.change(screen.getByTestId('security-current-password'), {
-      target: { value: 'current-password-15' },
+      target: { value: 'CurrentPassForte!1' },
     })
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'new-password-15-chars' },
+      target: { value: 'NewPassForte!1' },
     })
     fireEvent.submit(screen.getByTestId('auth-password-change-form'))
     fireEvent.submit(screen.getByTestId('auth-password-change-form'))
@@ -378,10 +396,10 @@ describe('ProfileSecuritySection', () => {
 
     const view2Err = renderWithI18n(<ProfileSecuritySection scope={scopeA} account={accountA} />)
     fireEvent.change(screen.getByTestId('security-current-password'), {
-      target: { value: 'current-password-15' },
+      target: { value: 'CurrentPassForte!1' },
     })
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'new-password-15-chars' },
+      target: { value: 'NewPassForte!1' },
     })
     fireEvent.submit(screen.getByTestId('auth-password-change-form'))
     view2Err.unmount()
@@ -392,10 +410,10 @@ describe('ProfileSecuritySection', () => {
     // 500 e erro não-ApiError em changePassword
     const viewErr500 = renderWithI18n(<ProfileSecuritySection scope={scopeA} account={accountA} />)
     fireEvent.change(screen.getByTestId('security-current-password'), {
-      target: { value: 'current-password-15' },
+      target: { value: 'CurrentPassForte!1' },
     })
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'new-password-15-chars' },
+      target: { value: 'NewPassForte!1' },
     })
     await act(async () => {
       fireEvent.submit(screen.getByTestId('auth-password-change-form'))
@@ -404,10 +422,10 @@ describe('ProfileSecuritySection', () => {
 
     vi.spyOn(authApi, 'changePassword').mockRejectedValueOnce(new Error('unexpected'))
     fireEvent.change(screen.getByTestId('security-current-password'), {
-      target: { value: 'current-password-15' },
+      target: { value: 'CurrentPassForte!1' },
     })
     fireEvent.change(screen.getByTestId('security-new-password'), {
-      target: { value: 'new-password-15-chars' },
+      target: { value: 'NewPassForte!1' },
     })
     await act(async () => {
       fireEvent.submit(screen.getByTestId('auth-password-change-form'))
@@ -415,16 +433,17 @@ describe('ProfileSecuritySection', () => {
     expect(await screen.findByTestId('security-password-error')).toBeVisible()
 
     for (const err of [
+      new ApiError('bad', 400, 'password_not_configured'),
       new ApiError('bad', 400, 'invalid_auth_token'),
       new ApiError('bad', 400, 'invalid_credentials'),
       new ApiError('bad', 400, 'weak_password'),
     ]) {
       vi.spyOn(authApi, 'changePassword').mockRejectedValueOnce(err)
       fireEvent.change(screen.getByTestId('security-current-password'), {
-        target: { value: 'current-password-15' },
+        target: { value: 'CurrentPassForte!1' },
       })
       fireEvent.change(screen.getByTestId('security-new-password'), {
-        target: { value: 'new-password-15-chars' },
+        target: { value: 'NewPassForte!1' },
       })
       await act(async () => {
         fireEvent.submit(screen.getByTestId('auth-password-change-form'))

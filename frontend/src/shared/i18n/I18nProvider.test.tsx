@@ -136,4 +136,21 @@ describe('I18nProvider', () => {
     )
     expect(screen.getByTestId('locale')).toHaveTextContent('en')
   })
+
+  it('quando persistToServer é false, aplica idioma local sem disparar PATCH /api/me', async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    const { result } = renderHook(() => useLocale(), {
+      wrapper: ({ children }) => <I18nProvider initialLocale="pt-BR">{children}</I18nProvider>,
+    })
+
+    await act(async () => {
+      await result.current.setLocale('en', { persistToServer: false })
+    })
+
+    expect(result.current.locale).toBe('en')
+    expect(document.documentElement.lang).toBe('en')
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
 })

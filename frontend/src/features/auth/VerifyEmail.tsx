@@ -2,9 +2,9 @@ import { useId, useState, type FormEvent } from 'react'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
 import { Button, Field, Panel, StatusLine } from '../../shared/ui'
-import { shouldInterceptLinkClick } from '../../shared/ui/linkNavigation'
 import * as api from './api'
-import { authErrorKey, extractAndStripHashToken } from './authUi'
+import { AuthLinks } from './AuthLinks'
+import { authErrorKey, emailValidationKey, extractAndStripHashToken } from './authUi'
 
 export interface VerifyEmailProps {
   loginHref?: string
@@ -23,8 +23,8 @@ export function VerifyEmail({ loginHref, onNavigate }: VerifyEmailProps) {
   const [errorKey, setErrorKey] = useState<MessageKey | null>(null)
 
   const trimmedEmail = email.trim()
-  const emailError =
-    attempted && trimmedEmail === '' ? t('auth.validation.emailRequired') : undefined
+  const emailIssue = emailValidationKey(email)
+  const emailError = attempted && emailIssue !== null ? t(emailIssue) : undefined
 
   async function handleConfirm(activeToken: string) {
     setSubmitting(true)
@@ -46,7 +46,7 @@ export function VerifyEmail({ loginHref, onNavigate }: VerifyEmailProps) {
     setAttempted(true)
     setErrorKey(null)
     setRequested(false)
-    if (trimmedEmail === '') return
+    if (emailIssue !== null) return
 
     setSubmitting(true)
     try {
@@ -65,7 +65,7 @@ export function VerifyEmail({ loginHref, onNavigate }: VerifyEmailProps) {
     <Panel as="section" aria-labelledby={titleId} data-testid="auth-verify-email">
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h2 id={titleId} className="text-xl text-text-primary">
+          <h2 id={titleId} className="font-display text-2xl text-text-primary">
             {t('auth.verify.title')}
           </h2>
           <p className="text-sm text-text-muted">
@@ -80,9 +80,11 @@ export function VerifyEmail({ loginHref, onNavigate }: VerifyEmailProps) {
                 {t(errorKey)}
               </p>
             )}
-            <StatusLine tone={confirmed ? 'success' : 'neutral'}>
-              {confirmed ? t('auth.verify.confirmed') : ''}
-            </StatusLine>
+            <div className={confirmed ? undefined : 'sr-only'}>
+              <StatusLine tone={confirmed ? 'success' : 'neutral'}>
+                {confirmed ? t('auth.verify.confirmed') : ''}
+              </StatusLine>
+            </div>
             {!confirmed && (
               <div>
                 <Button
@@ -113,9 +115,11 @@ export function VerifyEmail({ loginHref, onNavigate }: VerifyEmailProps) {
                 {t(errorKey)}
               </p>
             )}
-            <StatusLine tone={requested ? 'success' : 'neutral'}>
-              {requested ? t('auth.verify.requested') : ''}
-            </StatusLine>
+            <div className={requested ? undefined : 'sr-only'}>
+              <StatusLine tone={requested ? 'success' : 'neutral'}>
+                {requested ? t('auth.verify.requested') : ''}
+              </StatusLine>
+            </div>
             <div>
               <Button type="submit" variant="primary" loading={submitting}>
                 {t(submitting ? 'auth.verify.requesting' : 'auth.verify.requestAction')}
@@ -124,22 +128,10 @@ export function VerifyEmail({ loginHref, onNavigate }: VerifyEmailProps) {
           </form>
         )}
 
-        {loginHref && (
-          <div className="border-t border-border-subtle pt-4">
-            <a
-              href={loginHref}
-              onClick={(event) => {
-                if (onNavigate !== undefined && shouldInterceptLinkClick(event)) {
-                  event.preventDefault()
-                  onNavigate(loginHref)
-                }
-              }}
-              className="inline-flex min-h-11 items-center rounded-ui px-2 text-sm font-bold text-action-primary underline underline-offset-4 hover:text-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-            >
-              {t('auth.verify.toLogin')}
-            </a>
-          </div>
-        )}
+        <AuthLinks
+          items={loginHref ? [{ href: loginHref, labelKey: 'auth.verify.toLogin' }] : []}
+          onNavigate={onNavigate}
+        />
       </div>
     </Panel>
   )

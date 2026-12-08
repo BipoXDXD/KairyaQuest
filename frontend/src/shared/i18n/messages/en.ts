@@ -8,6 +8,7 @@ import { phase4ShellEn } from './phase4Shell.en'
 import { phase4SubjectsEn } from './phase4Subjects.en'
 import { phase5PwaMobileEn } from './phase5PwaMobile.en'
 import { phase5TutorToolsEn } from './phase5TutorTools.en'
+import { phase6AuthDesktopEn } from './phase6AuthDesktop.en'
 
 /**
  * As mesmas chaves de `ptBR`; o `satisfies` reprova chave faltando ou sobrando.
@@ -1133,7 +1134,7 @@ export const en = {
   'auth.field.displayName': 'Display name',
   'auth.validation.emailRequired': 'Enter your email.',
   'auth.validation.passwordRequired': 'Enter your password.',
-  'auth.validation.passwordTooShort': 'Password must be at least 15 characters.',
+  'auth.validation.passwordTooShort': 'Password must be at least 8 characters.',
   'auth.validation.passwordTooLong': 'Password must be at most 128 characters.',
   'auth.validation.displayNameRequired': 'Enter your display name.',
   'auth.error.invalidCredentials': 'Invalid email or password.',
@@ -1325,7 +1326,7 @@ export const en = {
   'auth.security.changed.other': 'Password updated and {count} other sessions signed out.',
   'auth.security.error.wrongCurrentPassword': 'Your current password is incorrect.',
   'auth.security.error.rejected':
-    'The new password was rejected. Pick a different one between 15 and 128 characters.',
+    'The new password was rejected. Use 8 to 128 ASCII characters with a capital letter, number, and symbol, different from your current one.',
   ...phase3AnalyticsFlashcardsEn,
   ...phase3PrefsShellEn,
   ...phase4ShellEn,
@@ -1335,4 +1336,5 @@ export const en = {
   ...phase4CosmeticsEn,
   ...phase5PwaMobileEn,
   ...phase5TutorToolsEn,
+  ...phase6AuthDesktopEn,
 } as const satisfies Messages
