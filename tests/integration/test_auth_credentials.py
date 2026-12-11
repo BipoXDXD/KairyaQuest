@@ -17,7 +17,12 @@ from kairyaquest.modules.users import auth_abuse as abuse
 from kairyaquest.modules.users import auth_crypto as crypto
 from kairyaquest.modules.users import auth_errors as errors
 from kairyaquest.modules.users import auth_service as service
-from kairyaquest.modules.users.auth_domain import AccountState, AuthTokenPurpose
+from kairyaquest.modules.users.auth_domain import (
+    AccountState,
+    AuthenticatedAccount,
+    AuthTokenPurpose,
+    purpose_allows,
+)
 from kairyaquest.modules.users.auth_models import (
     AuthRateBucket,
     AuthSession,
@@ -740,6 +745,8 @@ def test_rele_validade_do_token_depois_da_espera_real(
         else timedelta(minutes=30)
     )
     with Session(banco_migrado) as own:
+        if purpose == AuthTokenPurpose.ACCOUNT_DELETION:
+            own.get_one(User, conta_commitada).state = AccountState.ACTIVE
         token = service.issue_token(
             own,
             user_id=conta_commitada,
@@ -763,6 +770,8 @@ def test_rele_validade_do_token_depois_da_espera_real(
             try:
                 if purpose == AuthTokenPurpose.EMAIL_VERIFICATION:
                     service.confirm_email(request, token=token, clock=relogio)
+                elif purpose == AuthTokenPurpose.ACCOUNT_DELETION:
+                    service.lock_deletion_target(request, token=token, clock=relogio)
                 else:
                     service.reset_password(
                         request, token=token, password=SENHA, clock=relogio
@@ -829,3 +838,193 @@ def test_nome_com_nul_recusa_antes_de_escrever(session: Session) -> None:
     assert session.scalars(select(UserCredential)).all() == []
     assert session.scalars(select(EmailIntention)).all() == []
     assert session.scalars(select(User).where(User.id != 1)).all() == []
+
+
+@pytest.mark.parametrize(
+    ("proposito", "estado", "permitido"),
+    [
+        (AuthTokenPurpose.EMAIL_VERIFICATION, AccountState.LEGACY, False),
+        (AuthTokenPurpose.EMAIL_VERIFICATION, AccountState.PENDING_VERIFICATION, True),
+        (AuthTokenPurpose.EMAIL_VERIFICATION, AccountState.ACTIVE, False),
+        (AuthTokenPurpose.EMAIL_VERIFICATION, AccountState.DISABLED, False),
+        (AuthTokenPurpose.PASSWORD_RESET, AccountState.LEGACY, False),
+        (AuthTokenPurpose.PASSWORD_RESET, AccountState.PENDING_VERIFICATION, True),
+        (AuthTokenPurpose.PASSWORD_RESET, AccountState.ACTIVE, True),
+        (AuthTokenPurpose.PASSWORD_RESET, AccountState.DISABLED, False),
+        (AuthTokenPurpose.ACCOUNT_DELETION, AccountState.LEGACY, False),
+        (AuthTokenPurpose.ACCOUNT_DELETION, AccountState.PENDING_VERIFICATION, False),
+        (AuthTokenPurpose.ACCOUNT_DELETION, AccountState.ACTIVE, True),
+        (AuthTokenPurpose.ACCOUNT_DELETION, AccountState.DISABLED, False),
+    ],
+)
+def test_estado_permitido_por_proposito(
+    proposito: AuthTokenPurpose, estado: AccountState, permitido: bool
+) -> None:
+    assert purpose_allows(proposito, estado) is permitido
+
+
+def _conta_ativa(session: Session) -> UserCredential:
+    """Cadastro `Pessoa@` ja verificado, sem a intencao de verificacao."""
+    service.register_account(
+        session,
+        email="Pessoa@EXAMPLE.ORG",
+        password=SENHA,
+        display_name="Estudante",
+        clock=lambda: AGORA,
+    )
+    cred = session.scalars(select(UserCredential)).one()
+    cred.email_verified_at = AGORA
+    session.get_one(User, cred.user_id).state = AccountState.ACTIVE
+    session.execute(delete(EmailIntention))
+    session.flush()
+    return cred
+
+
+def _token_de(
+    session: Session,
+    user_id: int,
+    purpose: AuthTokenPurpose = AuthTokenPurpose.ACCOUNT_DELETION,
+) -> str:
+    token = service.issue_token(
+        session,
+        user_id=user_id,
+        purpose=purpose,
+        credential_generation=1,
+        clock=lambda: AGORA,
+    )
+    assert token is not None
+    return token
+
+
+def test_pedido_de_exclusao_vale_trinta_minutos_do_pedido(session: Session) -> None:
+    cred = _conta_ativa(session)
+    service.request_account_deletion(session, user_id=cred.user_id, clock=lambda: AGORA)
+    intention = session.scalars(select(EmailIntention)).one()
+    assert intention.user_id == cred.user_id
+    assert intention.purpose == AuthTokenPurpose.ACCOUNT_DELETION
+    assert intention.credential_generation == 1
+    assert intention.created_at == AGORA
+    assert intention.expires_at == AGORA + timedelta(minutes=30)
+
+
+@pytest.mark.parametrize(
+    "estado",
+    [AccountState.LEGACY, AccountState.PENDING_VERIFICATION, AccountState.DISABLED],
+)
+def test_pedido_de_exclusao_exige_conta_ativa(
+    session: Session, estado: AccountState
+) -> None:
+    cred = _conta_ativa(session)
+    session.get_one(User, cred.user_id).state = estado
+    session.flush()
+    service.request_account_deletion(session, user_id=cred.user_id, clock=lambda: AGORA)
+    assert session.scalars(select(EmailIntention)).all() == []
+
+
+def test_pedido_de_exclusao_de_conta_inexistente_nao_cria_nada(
+    session: Session,
+) -> None:
+    service.request_account_deletion(session, user_id=-1, clock=lambda: AGORA)
+    assert session.scalars(select(EmailIntention)).all() == []
+
+
+def test_alvo_da_exclusao_identifica_a_conta_sem_consumir_o_token(
+    session: Session,
+) -> None:
+    cred = _conta_ativa(session)
+    account_id = session.get_one(User, cred.user_id).account_id
+    token = _token_de(session, cred.user_id)
+
+    alvo = service.lock_deletion_target(session, token=token, clock=lambda: AGORA)
+
+    assert alvo == service.DeletionTarget(
+        user_id=cred.user_id,
+        account_id=account_id,
+        identifiers=("pessoa@example.org", "Pessoa@example.org", str(account_id)),
+    )
+    assert "example.org" not in repr(alvo)
+    assert session.scalars(select(AuthToken)).one().consumed_at is None
+    assert (
+        service.lock_deletion_target(session, token=token, clock=lambda: AGORA) == alvo
+    )
+
+
+def test_token_de_exclusao_vence_no_trigesimo_minuto(session: Session) -> None:
+    cred = _conta_ativa(session)
+    token = _token_de(session, cred.user_id)
+    prazo = AGORA + timedelta(minutes=30)
+    service.lock_deletion_target(
+        session, token=token, clock=lambda: prazo - timedelta(microseconds=1)
+    )
+    with pytest.raises(errors.InvalidAuthTokenError):
+        service.lock_deletion_target(session, token=token, clock=lambda: prazo)
+
+
+def test_finalidades_nao_se_misturam_com_a_exclusao(session: Session) -> None:
+    cred = _conta_ativa(session)
+    redefinicao = _token_de(session, cred.user_id, AuthTokenPurpose.PASSWORD_RESET)
+    exclusao = _token_de(session, cred.user_id)
+    for token in (redefinicao, "token-desconhecido"):
+        with pytest.raises(errors.InvalidAuthTokenError):
+            service.lock_deletion_target(session, token=token, clock=lambda: AGORA)
+    with pytest.raises(errors.InvalidAuthTokenError):
+        service.reset_password(
+            session,
+            token=exclusao,
+            password="NovaCredencialForte!2",
+            clock=lambda: AGORA,
+        )
+    with pytest.raises(errors.InvalidAuthTokenError):
+        service.confirm_email(session, token=exclusao, clock=lambda: AGORA)
+    assert cred.security_generation == 1
+
+
+@pytest.mark.parametrize("caminho", ["troca", "redefinicao"])
+def test_mudar_a_senha_invalida_o_link_de_exclusao(
+    session: Session, caminho: str
+) -> None:
+    cred = _conta_ativa(session)
+    exclusao = _token_de(session, cred.user_id)
+    if caminho == "troca":
+        sessao = AuthSession(
+            user_id=cred.user_id,
+            auth_secret_hash="a" * 64,
+            revocation_secret_hash="b" * 64,
+            credential_generation=1,
+            created_at=AGORA,
+            last_seen_at=AGORA,
+            idle_expires_at=AGORA + timedelta(days=7),
+            expires_at=AGORA + timedelta(days=30),
+        )
+        session.add(sessao)
+        session.flush()
+        service.change_password(
+            session,
+            account=AuthenticatedAccount(
+                user_id=cred.user_id,
+                account_id=session.get_one(User, cred.user_id).account_id,
+                session_id=sessao.id,
+                offline_until=AGORA,
+            ),
+            current_password=SENHA,
+            new_password="NovaCredencialForte!2",
+            clock=lambda: AGORA,
+        )
+    else:
+        service.reset_password(
+            session,
+            token=_token_de(session, cred.user_id, AuthTokenPurpose.PASSWORD_RESET),
+            password="NovaCredencialForte!2",
+            clock=lambda: AGORA,
+        )
+    with pytest.raises(errors.InvalidAuthTokenError):
+        service.lock_deletion_target(session, token=exclusao, clock=lambda: AGORA)
+
+
+def test_pedido_novo_nao_invalida_o_link_anterior(session: Session) -> None:
+    cred = _conta_ativa(session)
+    primeiro = _token_de(session, cred.user_id)
+    segundo = _token_de(session, cred.user_id)
+    for token in (primeiro, segundo):
+        alvo = service.lock_deletion_target(session, token=token, clock=lambda: AGORA)
+        assert alvo.user_id == cred.user_id

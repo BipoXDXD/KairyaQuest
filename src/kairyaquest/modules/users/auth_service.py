@@ -1,6 +1,8 @@
 """Casos de uso de credenciais; a fronteira é responsável pelo commit."""
 
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from uuid import UUID
 
 from psycopg.errors import UniqueViolation
 from sqlalchemy import select, update
@@ -20,6 +22,7 @@ from kairyaquest.modules.users.auth_domain import (
     AuthenticatedAccount,
     AuthTokenPurpose,
     EmailIntentionState,
+    purpose_allows,
 )
 from kairyaquest.modules.users.auth_errors import (
     AuthenticationRequiredError,
@@ -38,7 +41,21 @@ from kairyaquest.modules.users.models import User
 _TOKEN_LIFETIMES = {
     AuthTokenPurpose.EMAIL_VERIFICATION: timedelta(hours=24),
     AuthTokenPurpose.PASSWORD_RESET: timedelta(minutes=30),
+    AuthTokenPurpose.ACCOUNT_DELETION: timedelta(minutes=30),
 }
+
+
+@dataclass(frozen=True)
+class DeletionTarget:
+    """Conta travada para exclusão.
+
+    `identifiers` são os valores em claro de que derivam os contadores de abuso
+    da conta; ficam fora do `repr` para não chegarem a log.
+    """
+
+    user_id: int
+    account_id: UUID
+    identifiers: tuple[str, ...] = field(repr=False)
 
 
 def register_account(
@@ -132,16 +149,31 @@ def _request_intention(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+    _intend_if_allowed(session, credential, purpose, clock)
+
+
+def request_account_deletion(session: Session, *, user_id: int, clock: Clock) -> None:
+    """Pede o link pela conta da sessão; não invalida um pedido anterior."""
+    _intend_if_allowed(
+        session,
+        _lock_credential(session, user_id),
+        AuthTokenPurpose.ACCOUNT_DELETION,
+        clock,
+    )
+
+
+def _intend_if_allowed(
+    session: Session,
+    credential: UserCredential | None,
+    purpose: AuthTokenPurpose,
+    clock: Clock,
+) -> None:
+    """Grava a intenção da credencial já travada; inelegível não deixa rastro."""
     if credential is None:
         return
     user = session.get(User, credential.user_id, populate_existing=True)
     assert user is not None
-    if user.state not in (AccountState.PENDING_VERIFICATION, AccountState.ACTIVE):
-        return
-    if (
-        purpose == AuthTokenPurpose.EMAIL_VERIFICATION
-        and user.state != AccountState.PENDING_VERIFICATION
-    ):
+    if not purpose_allows(purpose, user.state):
         return
     _add_intention(
         session, credential.user_id, purpose, credential.security_generation, clock()
@@ -174,12 +206,7 @@ def issue_token(
         return None
     user = session.get(User, user_id, populate_existing=True)
     assert user is not None
-    if user.state not in (AccountState.PENDING_VERIFICATION, AccountState.ACTIVE):
-        return None
-    if (
-        purpose == AuthTokenPurpose.EMAIL_VERIFICATION
-        and user.state != AccountState.PENDING_VERIFICATION
-    ):
+    if not purpose_allows(purpose, user.state):
         return None
     now = clock()
     expiry = min(
@@ -233,7 +260,7 @@ def _lock_action_token(
         raise InvalidAuthTokenError
     user = session.get(User, owner, populate_existing=True)
     assert user is not None
-    if user.state not in (AccountState.PENDING_VERIFICATION, AccountState.ACTIVE):
+    if not purpose_allows(purpose, user.state):
         raise InvalidAuthTokenError
     return credential, action, user, now
 
@@ -242,8 +269,6 @@ def confirm_email(session: Session, *, token: str, clock: Clock) -> None:
     credential, action, user, now = _lock_action_token(
         session, token, AuthTokenPurpose.EMAIL_VERIFICATION, clock
     )
-    if user.state != AccountState.PENDING_VERIFICATION:
-        raise InvalidAuthTokenError
     credential.email_verified_at = now
     credential.updated_at = now
     user.state = AccountState.ACTIVE
@@ -275,6 +300,28 @@ def reset_password(
         .execution_options(synchronize_session="fetch")
     )
     session.flush()
+
+
+def lock_deletion_target(
+    session: Session, *, token: str, clock: Clock
+) -> DeletionTarget:
+    """Trava credencial e token e devolve a conta a excluir.
+
+    Não consome o token: a exclusão apaga a linha na mesma transação, e um erro
+    no meio do caminho deixa o link válido para nova tentativa.
+    """
+    credential, _action, user, _now = _lock_action_token(
+        session, token, AuthTokenPurpose.ACCOUNT_DELETION, clock
+    )
+    return DeletionTarget(
+        user_id=user.id,
+        account_id=user.account_id,
+        identifiers=(
+            credential.canonical_email,
+            credential.delivery_email,
+            str(user.account_id),
+        ),
+    )
 
 
 def change_password(

@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import Engine, delete, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.testclient import TestClient
 
@@ -993,3 +994,171 @@ def test_opt_in_dedicado_do_lifespan_usa_factory_e_sender_do_teste(
             == EmailIntentionState.SENT
         )
         assert len(session.scalars(select(AuthToken)).all()) == 1
+
+
+def _deletion_request(
+    factory: sessionmaker[Session], *, google_only: bool = False
+) -> tuple[int, UUID]:
+    """Conta ativa cujo unico e-mail pendente e o pedido de exclusao em `NOW`."""
+    user_id, verification_id = _account(factory)
+    with factory() as session:
+        session.delete(_intention(session, verification_id))
+        _user(session, user_id).state = AccountState.ACTIVE
+        credential = _credential(session, user_id)
+        credential.email_verified_at = NOW
+        if google_only:
+            credential.password_hash = None
+        session.flush()
+        auth_service.request_account_deletion(
+            session, user_id=user_id, clock=lambda: NOW
+        )
+        intention_id = session.scalars(
+            select(EmailIntention.id).where(EmailIntention.user_id == user_id)
+        ).one()
+        session.commit()
+    return user_id, intention_id
+
+
+@pytest.mark.parametrize(
+    ("purpose", "subject", "body"),
+    [
+        (
+            AuthTokenPurpose.EMAIL_VERIFICATION,
+            "Confirme seu e-mail",
+            "Confirme seu e-mail no KairyaQuest:\n\n"
+            "https://study.example.org/account/verify-email#token={token}\n\n"
+            "Se não pediu, ignore esta mensagem.",
+        ),
+        (
+            AuthTokenPurpose.PASSWORD_RESET,
+            "Redefina sua senha",
+            "Redefina sua senha no KairyaQuest:\n\n"
+            "https://study.example.org/account/reset-password#token={token}\n\n"
+            "Se não pediu, ignore esta mensagem.",
+        ),
+        (
+            AuthTokenPurpose.ACCOUNT_DELETION,
+            "Confirme a exclusão da sua conta",
+            "Confirme a exclusão da sua conta no KairyaQuest:\n\n"
+            "https://study.example.org/account/delete#token={token}\n\n"
+            "Ao confirmar, sua conta e todo o histórico de estudo são apagados. "
+            "Não dá para desfazer. O link vale por 30 minutos.\n\n"
+            "Se não foi você, ignore esta mensagem: nada será apagado. Por "
+            "segurança, troque sua senha ou encerre as sessões em Conta.",
+        ),
+    ],
+    ids=list(AuthTokenPurpose),
+)
+def test_cada_proposito_tem_assunto_corpo_e_link_proprios(
+    email_factory: sessionmaker[Session],
+    purpose: AuthTokenPurpose,
+    subject: str,
+    body: str,
+) -> None:
+    if purpose == AuthTokenPurpose.ACCOUNT_DELETION:
+        _deletion_request(email_factory)
+    else:
+        _account(email_factory, purpose=purpose)
+    sender = _sender()
+    assert (
+        delivery.dispatch_email_intention(
+            email_factory, sender, clock=lambda: NOW, config=_config()
+        )
+        == delivery.DispatchResult.SENT
+    )
+    [message] = sender.messages
+    assert message.subject == subject
+    assert message.body == body.format(token=_token(message.body))
+
+
+@pytest.mark.parametrize("google_only", [False, True])
+def test_link_de_exclusao_vence_trinta_minutos_apos_o_pedido(
+    email_factory: sessionmaker[Session], google_only: bool
+) -> None:
+    user_id, intention_id = _deletion_request(email_factory, google_only=google_only)
+    sender = _sender()
+    assert (
+        delivery.dispatch_email_intention(
+            email_factory,
+            sender,
+            clock=lambda: NOW + timedelta(minutes=20),
+            config=_config(),
+        )
+        == delivery.DispatchResult.SENT
+    )
+    [message] = sender.messages
+    token = _token(message.body)
+    deadline = NOW + timedelta(minutes=30)
+    with email_factory() as session:
+        assert _intention(session, intention_id).state == EmailIntentionState.SENT
+        assert message.recipient == _credential(session, user_id).delivery_email
+        assert session.scalars(select(AuthToken)).one().expires_at == deadline
+        target = auth_service.lock_deletion_target(
+            session, token=token, clock=lambda: deadline - timedelta(seconds=1)
+        )
+        assert target.user_id == user_id
+        # Sem commit interno, as travas continuam com quem chamou.
+        for table in ("user_credentials", "auth_tokens"):
+            with email_factory() as other, pytest.raises(OperationalError):
+                other.execute(
+                    text(f"SELECT 1 FROM {table} WHERE user_id = :u FOR UPDATE NOWAIT"),
+                    {"u": user_id},
+                )
+    with email_factory() as session, pytest.raises(InvalidAuthTokenError):
+        auth_service.lock_deletion_target(session, token=token, clock=lambda: deadline)
+
+
+def test_pedido_de_exclusao_vencido_na_fila_nao_envia(
+    email_factory: sessionmaker[Session],
+) -> None:
+    _user_id, intention_id = _deletion_request(email_factory)
+    sender = _sender()
+    assert (
+        delivery.dispatch_email_intention(
+            email_factory,
+            sender,
+            clock=lambda: NOW + timedelta(minutes=30),
+            config=_config(),
+        )
+        == delivery.DispatchResult.EXPIRED
+    )
+    assert sender.messages == []
+    with email_factory() as session:
+        assert _intention(session, intention_id).state == EmailIntentionState.EXPIRED
+        assert session.scalars(select(AuthToken)).all() == []
+
+
+@pytest.mark.parametrize(
+    "state", [AccountState.DISABLED, AccountState.PENDING_VERIFICATION]
+)
+def test_exclusao_exige_conta_ativa_ao_enviar_e_ao_confirmar(
+    email_factory: sessionmaker[Session], state: AccountState
+) -> None:
+    user_id, _intention_id = _deletion_request(email_factory)
+    sender = _sender()
+
+    def dispatch() -> delivery.DispatchResult:
+        return delivery.dispatch_email_intention(
+            email_factory, sender, clock=lambda: NOW, config=_config()
+        )
+
+    assert dispatch() == delivery.DispatchResult.SENT
+    with email_factory() as session:
+        auth_service.request_account_deletion(
+            session, user_id=user_id, clock=lambda: NOW
+        )
+        _user(session, user_id).state = state
+        session.commit()
+
+    with email_factory() as session, pytest.raises(InvalidAuthTokenError):
+        auth_service.lock_deletion_target(
+            session, token=_token(sender.messages[0].body), clock=lambda: NOW
+        )
+    assert dispatch() == delivery.DispatchResult.EXPIRED
+    assert len(sender.messages) == 1
+    with email_factory() as session:
+        assert sorted(
+            session.scalars(
+                select(EmailIntention.state).where(EmailIntention.user_id == user_id)
+            )
+        ) == [EmailIntentionState.CANCELLED, EmailIntentionState.SENT]
