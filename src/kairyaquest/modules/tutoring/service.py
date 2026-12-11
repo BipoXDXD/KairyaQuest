@@ -56,6 +56,7 @@ from kairyaquest.core.errors import (
 )
 from kairyaquest.core.validation import rejeitar_nul
 from kairyaquest.modules.ai_usage.domain import AIOutcome, AIPolicy, AIRequestKind
+from kairyaquest.modules.ai_usage.errors import AIReservationNotFoundError
 from kairyaquest.modules.ai_usage.service import (
     finalize_ai_request,
     mark_ai_dispatched,
@@ -297,7 +298,8 @@ _ESQUEMA_DA_FERRAMENTA: dict[str, type[DadosDaProposta]] = {
 
 @dataclass(frozen=True)
 class _Recolhida:
-    """`_completar` achou a resposta ja recolhida como orfa: nada gravado."""
+    """`_completar` achou a resposta ja recolhida como orfa, ou apagada com a
+    conta: nada gravado."""
 
 
 @dataclass(frozen=True)
@@ -548,6 +550,10 @@ def transmitir(
     desde o primeiro yield: fechar exatamente ali, antes de qualquer `Trecho`,
     tambem grava `interrompida` -- nao fica pendurada como `gerando` ate o
     recolhimento de orfaos.
+
+    A conta excluida no meio do turno e um fim normal: a exclusao ja acertou a
+    reserva, nada e gravado e o stream encerra com `RespostaFalhou`
+    (`tempo_esgotado`, ou o motivo da falha do provedor, se houve uma).
     """
     if isinstance(preparo, JaRespondida):
         yield PerguntaGravada(preparo.pergunta)
@@ -602,6 +608,10 @@ def transmitir(
         finally:
             eventos.close()
     except TempoEsgotadoError:
+        codigo = CodigoDoStream.TEMPO_ESGOTADO
+    except AIReservationNotFoundError:
+        # So o despacho a levanta: a conta foi excluida depois da preparacao, e
+        # o modelo nem foi chamado.
         codigo = CodigoDoStream.TEMPO_ESGOTADO
     except ProvedorIndisponivelError:
         codigo = CodigoDoStream.PROVEDOR_INDISPONIVEL
@@ -710,7 +720,8 @@ def _gravar_o_final(
         reservation_id=preparo.reservation_id,
     )
     if isinstance(desfecho, _Recolhida):
-        # Recolhida como orfa enquanto gerava: ela ja esta `interrompida`.
+        # Recolhida como orfa enquanto gerava (ja esta `interrompida`), ou
+        # apagada com a conta.
         return RespostaFalhou(CodigoDoStream.TEMPO_ESGOTADO)
     if isinstance(desfecho, _PreCondicaoRecusada):
         # Gravada `falhou` pelo `_completar`, ja commitada.
@@ -1598,6 +1609,28 @@ def _historico(session: Session, user_id: int, quantas: int) -> list[TutorMessag
     return list(reversed(recentes))
 
 
+def _liquidar_reserva(
+    session: Session,
+    resposta_id: int,
+    *,
+    reservation_id: UUID,
+    outcome: AIOutcome,
+    clock: Clock,
+) -> None:
+    """Liquida a reserva do turno; a ausente ja foi acertada pela exclusao da
+    conta, que devolveu a vaga, e nao ha o que devolver de novo."""
+    try:
+        finalize_ai_request(
+            session,
+            reservation_id=reservation_id,
+            outcome=outcome,
+            observed_usage=None,
+            clock=clock,
+        )
+    except AIReservationNotFoundError:
+        _LOG.info("a resposta %s terminou sem reserva de IA a liquidar", resposta_id)
+
+
 def _encerrar(
     fabrica: Callable[[], Session],
     resposta_id: int,
@@ -1610,7 +1643,9 @@ def _encerrar(
     outcome_ia: AIOutcome,
     clock: Clock,
 ) -> None:
-    """Grava o fim sem sucesso -- so sobre uma linha ainda `gerando`."""
+    """Grava o fim sem sucesso -- so sobre uma linha ainda `gerando`.
+
+    Com a conta excluida, nao ha linha nem reserva, e nada e gravado."""
     with fabrica() as session:
         session.execute(select(User.id).where(User.id == user_id).with_for_update())
         session.execute(
@@ -1621,11 +1656,11 @@ def _encerrar(
             )
             .values(status=status, content=texto, error_code=codigo)
         )
-        finalize_ai_request(
+        _liquidar_reserva(
             session,
+            resposta_id,
             reservation_id=reservation_id,
             outcome=outcome_ia,
-            observed_usage=None,
             clock=clock,
         )
         session.commit()
@@ -1677,7 +1712,8 @@ def _completar(
     cadeia esgotada) nao grava quem tentou.
 
     A trava na linha evita a corrida com o recolhimento de orfaos: se a linha
-    ja nao esta `gerando`, ela foi recolhida, e nada e gravado.
+    ja nao esta `gerando`, ela foi recolhida, e nada e gravado. A linha que nao
+    existe mais foi apagada com a conta, e tem o mesmo fim.
 
     A proposta de reagendamento confere a pre-condicao aqui, com a resposta
     travada (F16): a missao existe, e do usuario, e avulsa e nao esta
@@ -1687,13 +1723,12 @@ def _completar(
     with fabrica() as session:
         session.execute(select(User.id).where(User.id == user_id).with_for_update())
         resposta = session.get(TutorMessage, resposta_id, with_for_update=True)
-        assert resposta is not None
-        if resposta.status is not StatusDaMensagem.GERANDO:
-            finalize_ai_request(
+        if resposta is None or resposta.status is not StatusDaMensagem.GERANDO:
+            _liquidar_reserva(
                 session,
+                resposta_id,
                 reservation_id=reservation_id,
                 outcome=AIOutcome.SUCCEEDED,
-                observed_usage=None,
                 clock=lambda: agora,
             )
             session.commit()

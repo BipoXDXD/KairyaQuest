@@ -1,7 +1,7 @@
 """Fixtures de integracao. Usam PostgreSQL real, nunca SQLite (README s10)."""
 
 from argparse import Namespace
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from pathlib import Path
 
@@ -13,10 +13,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from integration.authenticated_client import legacy_account as legacy_account
 from integration.provedor_falso import ServidorGroqFalso, iniciar
+from kairyaquest.core.clock import Clock
 from kairyaquest.core.config import Settings
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 from kairyaquest.core.database import create_engine_from_url
 from kairyaquest.modules.ai_usage.domain import AIPolicy
+from kairyaquest.modules.ai_usage.service import settle_and_delete_account_usage
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.models import TutorMessage
 from kairyaquest.modules.tutoring.service import Tutoria
@@ -53,6 +55,60 @@ def limpar_guarda_ia(engine: Engine) -> None:
             limpeza.execute(text("DELETE FROM ai_reservations"))
             limpeza.execute(text("DELETE FROM ai_usage_buckets"))
             limpeza.commit()
+
+
+def apagar_conta(fabrica: Callable[[], Session], user_id: int, *, clock: Clock) -> None:
+    """Simula a exclusao da conta: OUTRA conexao apaga tudo e commita.
+
+    Segue a ordem da exclusao real: trava o usuario, apaga os filhos (as
+    sugestoes antes das reservas que elas referenciam), acerta a guarda de IA
+    e so entao apaga `users`.
+    """
+    with fabrica() as sessao:
+        sessao.execute(
+            text("SELECT id FROM users WHERE id = :u FOR UPDATE"), {"u": user_id}
+        ).one()
+        for tabela in (
+            "flashcard_suggestions",
+            "tutor_messages",
+            "missions",
+            "auth_sessions",
+            "user_credentials",
+        ):
+            sessao.execute(
+                text(f"DELETE FROM {tabela} WHERE user_id = :u"), {"u": user_id}
+            )
+        settle_and_delete_account_usage(sessao, user_id=user_id, clock=clock)
+        sessao.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})
+        sessao.commit()
+
+
+def restos_da_conta(
+    fabrica: Callable[[], Session], user_id: int
+) -> tuple[dict[str, int], int | None]:
+    """As linhas que sobraram da conta, por tabela, e as vagas globais em uso."""
+    with fabrica() as sessao:
+        restos = {
+            tabela: sessao.scalar(
+                text(f"SELECT count(*) FROM {tabela} WHERE {coluna} = :u"),
+                {"u": user_id},
+            )
+            for tabela, coluna in (
+                ("users", "id"),
+                ("tutor_messages", "user_id"),
+                ("missions", "user_id"),
+                ("flashcard_suggestions", "user_id"),
+                ("ai_reservations", "user_id"),
+            )
+        }
+        restos["ai_usage_buckets"] = sessao.scalar(
+            text("SELECT count(*) FROM ai_usage_buckets WHERE key LIKE :p"),
+            {"p": f"user:{user_id}:%"},
+        )
+        vagas = sessao.scalar(
+            text("SELECT active FROM ai_usage_buckets WHERE key='global:concurrency'")
+        )
+    return {tabela: total for tabela, total in restos.items() if total}, vagas
 
 
 @pytest.fixture(scope="session")

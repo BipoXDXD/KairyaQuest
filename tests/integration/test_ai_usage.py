@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from alembic import command
 from sqlalchemy import Engine, delete, inspect, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -1122,6 +1123,173 @@ def test_finalizacao_reverte_estado_e_contadores_juntos_no_rollback(
         assert stored(session, reservation.id).state == "dispatching"
         assert counters(session)["global:day:2026-12-05"] == (1, 50, 0)
         assert counters(session)["global:concurrency"] == (0, 0, 1)
+
+
+def reserve_in_state(
+    session: Session, user: int, state: AIReservationState, *, operation: str = "op"
+) -> AIReservation:
+    """Uma reserva de 150 tokens levada ao estado pelas transicoes reais."""
+    reservation = reserve(
+        session, user, operation=operation, input_tokens=50, output_tokens=100
+    )
+    if state == AIReservationState.RESERVED:
+        return reservation
+    if state != AIReservationState.RELEASED:
+        service.mark_ai_dispatched(
+            session, reservation_id=reservation.id, clock=lambda: NOW
+        )
+    if state != AIReservationState.DISPATCHING:
+        service.finalize_ai_request(
+            session,
+            reservation_id=reservation.id,
+            outcome=(
+                AIOutcome.NOT_DISPATCHED
+                if state == AIReservationState.RELEASED
+                else AIOutcome(state.value)
+            ),
+            observed_usage=None,
+            clock=lambda: NOW,
+        )
+    assert stored(session, reservation.id).state == state.value
+    return reservation
+
+
+@pytest.mark.parametrize(
+    ("state", "requests", "tokens"),
+    [
+        (AIReservationState.RESERVED, 0, 0),
+        (AIReservationState.DISPATCHING, 1, 150),
+        (AIReservationState.UNKNOWN, 1, 150),
+        (AIReservationState.SUCCEEDED, 1, 150),
+        (AIReservationState.FAILED, 1, 150),
+        (AIReservationState.RELEASED, 0, 0),
+    ],
+)
+def test_acerto_devolve_a_vaga_e_so_o_custo_nao_enviado(
+    ai_factory: sessionmaker[Session],
+    state: AIReservationState,
+    requests: int,
+    tokens: int,
+) -> None:
+    user = account(ai_factory)
+    with ai_factory() as session:
+        reserve_in_state(session, user, state)
+        session.commit()
+    with ai_factory() as session:
+        service.settle_and_delete_account_usage(
+            session, user_id=user, clock=lambda: NOW
+        )
+        session.commit()
+    with ai_factory() as session:
+        # So restam os contadores globais: nenhum `user:{id}:` sobrevive.
+        assert counters(session) == {
+            "global:concurrency": (0, 0, 0),
+            "global:day:2026-12-05": (requests, tokens, 0),
+            "global:minute:2026-12-05T15:00+00:00": (requests, tokens, 0),
+        }
+        assert session.scalar(text("SELECT count(*) FROM ai_reservations")) == 0
+
+
+def test_acerto_preserva_reserva_e_bucket_de_outro_aluno(
+    ai_factory: sessionmaker[Session],
+) -> None:
+    """Ids `1` e `11`: um prefixo sem o `:` final apagaria os dois alunos.
+
+    Tudo em uma transacao revertida, porque os ids sao fixos."""
+    with ai_factory() as session:
+        session.execute(
+            insert(User)
+            .values([{"id": i, "display_name": "A7 reserva"} for i in (1, 11)])
+            .on_conflict_do_nothing()
+        )
+        reserve_in_state(session, 1, AIReservationState.RESERVED, operation="a")
+        reserve_in_state(session, 1, AIReservationState.UNKNOWN, operation="b")
+        other = reserve_in_state(session, 11, AIReservationState.DISPATCHING)
+        service.settle_and_delete_account_usage(session, user_id=1, clock=lambda: NOW)
+        assert counters(session) == {
+            "global:concurrency": (0, 0, 1),
+            "global:day:2026-12-05": (2, 300, 0),
+            "global:minute:2026-12-05T15:00+00:00": (2, 300, 0),
+            "user:11:concurrency": (0, 0, 1),
+            "user:11:day:2026-12-05": (1, 150, 0),
+        }
+        assert session.scalars(text("SELECT id FROM ai_reservations")).all() == [
+            other.id
+        ]
+        session.rollback()
+
+
+def test_acerto_de_conta_inexistente_recusa_sem_criar_buckets(
+    ai_factory: sessionmaker[Session],
+) -> None:
+    with ai_factory() as session:
+        with pytest.raises(AIReservationNotFoundError):
+            service.settle_and_delete_account_usage(
+                session, user_id=2**31 - 1, clock=lambda: NOW
+            )
+        assert counters(session) == {}
+
+
+@pytest.mark.parametrize("settlement_first", [True, False])
+def test_corrida_acerto_e_fim_da_chamada_devolve_a_vaga_uma_vez(
+    ai_factory: sessionmaker[Session], banco_migrado: Engine, settlement_first: bool
+) -> None:
+    """Quem chega depois espera a trava do usuario e rele o estado.
+
+    A vaga de outro aluno fica em uso: uma devolucao dupla a levaria a zero."""
+    user, other = account(ai_factory), account(ai_factory)
+    with ai_factory() as session:
+        reservation = reserve_in_state(session, user, AIReservationState.DISPATCHING)
+        reserve_in_state(session, other, AIReservationState.DISPATCHING)
+        session.commit()
+    connected = threading.Event()
+    pid: list[int] = []
+
+    def settle(session: Session) -> None:
+        service.settle_and_delete_account_usage(
+            session, user_id=user, clock=lambda: NOW
+        )
+        session.execute(delete(User).where(User.id == user))
+
+    def finish(session: Session) -> None:
+        service.finalize_ai_request(
+            session,
+            reservation_id=reservation.id,
+            outcome=AIOutcome.SUCCEEDED,
+            observed_usage=None,
+            clock=lambda: NOW,
+        )
+
+    def waiting() -> None:
+        with ai_factory() as session:
+            pid.append(session.scalar(text("SELECT pg_backend_pid()")))
+            connected.set()
+            if settlement_first:
+                with pytest.raises(AIReservationNotFoundError):
+                    finish(session)
+            else:
+                settle(session)
+            session.commit()
+
+    with ai_factory() as holder, ThreadPoolExecutor(max_workers=1) as executor:
+        holder_pid = holder.scalar(text("SELECT pg_backend_pid()"))
+        (settle if settlement_first else finish)(holder)
+        task = executor.submit(waiting)
+        try:
+            assert connected.wait(10)
+            wait_blocked(banco_migrado, pid[0], holder_pid)
+        finally:
+            holder.commit()
+        task.result(10)
+    with ai_factory() as session:
+        assert counters(session) == {
+            "global:concurrency": (0, 0, 1),
+            "global:day:2026-12-05": (2, 300, 0),
+            "global:minute:2026-12-05T15:00+00:00": (2, 300, 0),
+            f"user:{other}:concurrency": (0, 0, 1),
+            f"user:{other}:day:2026-12-05": (1, 150, 0),
+        }
+        assert session.scalar(text("SELECT count(*) FROM ai_reservations")) == 1
 
 
 def test_migracao_aditiva_preserva_legado_e_contrato_f1(

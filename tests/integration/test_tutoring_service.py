@@ -6,16 +6,23 @@ INSTANTE de cada evento.
 """
 
 import threading
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from integration.conftest import TIMEOUT_DA_DEMORA, Conversa
+from integration.conftest import (
+    POLITICA_DE_TESTE,
+    TIMEOUT_DA_DEMORA,
+    Conversa,
+    apagar_conta,
+    limpar_guarda_ia,
+    restos_da_conta,
+)
 from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
     ChamadaDeFerramenta,
@@ -26,6 +33,8 @@ from integration.provedor_falso import (
     dados_do_contexto,
 )
 from kairyaquest.core.errors import MensagemEmAndamentoError, OperacaoReutilizadaError
+from kairyaquest.modules.ai_usage.domain import AIRequestKind
+from kairyaquest.modules.ai_usage.service import reserve_ai_request
 from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
     NovaEspecial,
@@ -46,6 +55,10 @@ from kairyaquest.modules.tutoring.provider import (
     Delta,
     EventoDoProvedor,
     Ferramenta,
+    Fim,
+    Parada,
+    Proposta,
+    ProvedorIndisponivelError,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import (
@@ -345,6 +358,149 @@ def test_fechar_no_primeiro_yield_tambem_grava_interrompida(
     vista = _resposta(fabrica, preparo.resposta_id)
     assert (vista.status, vista.content) == (StatusDaMensagem.INTERROMPIDA, "")
     assert vista.actions == []
+
+
+# --- A conta excluida no meio do turno -------------------------------------
+
+
+@pytest.fixture
+def conta(fabrica: sessionmaker[Session]) -> Iterator[int]:
+    """Uma conta que o teste pode excluir, com a vaga de OUTRO aluno em uso.
+
+    A vaga alheia denuncia a devolucao dupla: ela levaria `active` a zero."""
+    with fabrica() as sessao:
+        usuario = User(display_name="conta excluida no turno")
+        sessao.add(usuario)
+        reserve_ai_request(
+            sessao,
+            user_id=ESTUDANTE,
+            kind=AIRequestKind.EVALUATION,
+            operation_id="vaga-de-outro-aluno",
+            fingerprint="vaga-de-outro-aluno",
+            estimated_input_tokens=1,
+            max_output_tokens=1,
+            policy=POLITICA_DE_TESTE,
+            clock=lambda: AGORA,
+        )
+        sessao.commit()
+    try:
+        yield usuario.id
+    finally:
+        limpar_guarda_ia(fabrica.kw["bind"])
+        with fabrica() as sessao:
+            sessao.execute(delete(User).where(User.id == usuario.id))
+            sessao.commit()
+
+
+class _ProvedorComAcaoNoFim:
+    """Emite um pedaco e roda `antes_do_fim` antes de encerrar o turno."""
+
+    def __init__(
+        self,
+        antes_do_fim: Callable[[], None] = lambda: None,
+        proposta: Proposta | None = None,
+    ) -> None:
+        self.antes_do_fim = antes_do_fim
+        self.proposta = proposta
+        self.chamadas = 0
+
+    def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
+        self.chamadas += 1
+        yield Delta("meio")
+        if self.proposta is not None:
+            yield self.proposta
+        self.antes_do_fim()
+        yield Fim(Parada.TERMINOU)
+
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+        raise AssertionError("o turno de chat nao avalia")
+
+
+def _turno_da_conta(
+    fabrica: sessionmaker[Session], tutoria: Tutoria, conta: int
+) -> Generator[EventoDoTurno]:
+    with fabrica() as sessao:
+        preparo = preparar_turno(
+            sessao,
+            user_id=conta,
+            client_message_id="conta-excluida",
+            conteudo="Me da uma missao?",
+            tutoria=tutoria,
+            clock=lambda: AGORA,
+        )
+        sessao.commit()
+    return _transmitir(fabrica, tutoria, preparo)
+
+
+def test_conta_excluida_antes_do_despacho_encerra_sem_chamar_o_modelo(
+    fabrica: sessionmaker[Session], tutoria: Tutoria, conta: int
+) -> None:
+    provedor = _ProvedorComAcaoNoFim()
+    gerador = _turno_da_conta(fabrica, replace(tutoria, provedor=provedor), conta)
+    assert isinstance(next(gerador), PerguntaGravada)
+    apagar_conta(fabrica, conta, clock=lambda: AGORA)
+
+    assert list(gerador) == [RespostaFalhou(CodigoDoStream.TEMPO_ESGOTADO)]
+    assert provedor.chamadas == 0
+    assert restos_da_conta(fabrica, conta) == ({}, 1)
+
+
+def test_conta_excluida_durante_o_stream_encerra_sem_recriar_linhas(
+    fabrica: sessionmaker[Session], tutoria: Tutoria, conta: int
+) -> None:
+    provedor = _ProvedorComAcaoNoFim()
+    gerador = _turno_da_conta(fabrica, replace(tutoria, provedor=provedor), conta)
+    assert isinstance(next(gerador), PerguntaGravada)
+    assert next(gerador) == Trecho("meio")
+    apagar_conta(fabrica, conta, clock=lambda: AGORA)
+
+    assert list(gerador) == [RespostaFalhou(CodigoDoStream.TEMPO_ESGOTADO)]
+    assert restos_da_conta(fabrica, conta) == ({}, 1)
+
+
+def test_conta_excluida_ao_gravar_o_final_nao_grava_resposta_nem_acao(
+    fabrica: sessionmaker[Session], tutoria: Tutoria, conta: int
+) -> None:
+    """O modelo ja entregou texto e proposta validos; a conta some antes da
+    gravacao."""
+    provedor = _ProvedorComAcaoNoFim(
+        lambda: apagar_conta(fabrica, conta, clock=lambda: AGORA),
+        Proposta("create_mission", PROPOSTA_VALIDA),
+    )
+    eventos = list(_turno_da_conta(fabrica, replace(tutoria, provedor=provedor), conta))
+
+    assert eventos[1:] == [
+        Trecho("meio"),
+        RespostaFalhou(CodigoDoStream.TEMPO_ESGOTADO),
+    ]
+    assert restos_da_conta(fabrica, conta) == ({}, 1)
+
+
+def test_falha_do_provedor_com_a_conta_excluida_mantem_o_motivo(
+    fabrica: sessionmaker[Session], tutoria: Tutoria, conta: int
+) -> None:
+    def excluir_e_falhar() -> None:
+        apagar_conta(fabrica, conta, clock=lambda: AGORA)
+        raise ProvedorIndisponivelError("o provedor caiu")
+
+    provedor = _ProvedorComAcaoNoFim(excluir_e_falhar)
+    *_, final = _turno_da_conta(fabrica, replace(tutoria, provedor=provedor), conta)
+
+    assert final == RespostaFalhou(CodigoDoStream.PROVEDOR_INDISPONIVEL)
+    assert restos_da_conta(fabrica, conta) == ({}, 1)
+
+
+def test_desconexao_com_a_conta_excluida_fecha_sem_erro(
+    fabrica: sessionmaker[Session], tutoria: Tutoria, conta: int
+) -> None:
+    provedor = _ProvedorComAcaoNoFim()
+    gerador = _turno_da_conta(fabrica, replace(tutoria, provedor=provedor), conta)
+    assert isinstance(next(gerador), PerguntaGravada)
+    assert next(gerador) == Trecho("meio")
+    apagar_conta(fabrica, conta, clock=lambda: AGORA)
+
+    gerador.close()
+    assert restos_da_conta(fabrica, conta) == ({}, 1)
 
 
 # --- O reenvio -------------------------------------------------------------
