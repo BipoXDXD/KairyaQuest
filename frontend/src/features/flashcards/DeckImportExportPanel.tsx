@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react
 import { ApiError } from '../../shared/api/client'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
+import { downloadFile } from '../../shared/lib/downloadFile'
 import { Button, Field, Panel, StatusLine } from '../../shared/ui'
 import { useKairya } from '../kairya'
 import { MAX_SUBJECT_LENGTH, MAX_TITLE_LENGTH } from './drafts'
@@ -17,21 +18,6 @@ export interface DeckImportExportPanelProps {
   importError?: unknown
   onExport: (deckId: number, format: DeckImportFormat) => Promise<DeckExportResult | null>
   onImport: (request: DeckImportRequest) => Promise<DeckImportRead | null>
-}
-
-function triggerBlobDownload(result: DeckExportResult): void {
-  const blob = new Blob([result.content], { type: result.mediaType })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = result.filename
-  document.body.appendChild(link)
-  try {
-    link.click()
-  } finally {
-    link.remove()
-    URL.revokeObjectURL(url)
-  }
 }
 
 function importErrorKey(error: unknown): MessageKey {
@@ -102,7 +88,7 @@ export function DeckImportExportPanel({
         setExportStatus({ tone: 'danger', text: t('flashcards.portable.exportError') })
         return
       }
-      triggerBlobDownload(result)
+      downloadFile(result)
       setExportStatus({
         tone: 'success',
         text: t('flashcards.portable.exported', { filename: result.filename }),

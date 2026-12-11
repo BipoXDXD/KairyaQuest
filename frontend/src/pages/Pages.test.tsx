@@ -155,11 +155,21 @@ describe('Pages: Drafts e AccountPages', () => {
     const tabCoaching = screen.getByTestId('account-tab-coaching')
     const tabCosmetics = screen.getByTestId('account-tab-cosmetics')
     const tabSessions = screen.getByTestId('account-tab-sessions')
+    const tabData = screen.getByTestId('account-tab-data')
+    expect(screen.getAllByRole('tab')).toEqual([
+      tabProfile,
+      tabCoaching,
+      tabCosmetics,
+      tabSessions,
+      tabData,
+    ])
     expect(tabProfile).toHaveAttribute('aria-selected', 'true')
     expect(tabProfile).toHaveClass('min-h-11')
     expect(tabCoaching).toHaveAttribute('aria-selected', 'false')
     expect(tabCosmetics).toHaveAttribute('aria-selected', 'false')
     expect(tabSessions).toHaveAttribute('aria-selected', 'false')
+    expect(tabData).toHaveAttribute('aria-selected', 'false')
+    expect(tabData).toHaveClass('min-h-11')
     expect(requestsTo(fetchMock, 'GET /api/auth/sessions')).toHaveLength(0)
 
     const sessionsFooter = within(screen.getByTestId('sessions-page')).getByRole('navigation', {
@@ -208,15 +218,29 @@ describe('Pages: Drafts e AccountPages', () => {
     expect(tabProfile).toHaveFocus()
 
     fireEvent.keyDown(tabProfile, { key: 'ArrowLeft' })
+    expect(tabData).toHaveAttribute('aria-selected', 'true')
+    expect(tabData).toHaveFocus()
+    expect(screen.getByRole('tabpanel', { name: 'Seus dados' })).toContainElement(
+      screen.getByTestId('account-data-section'),
+    )
+
+    fireEvent.keyDown(tabData, { key: 'ArrowLeft' })
     expect(tabSessions).toHaveAttribute('aria-selected', 'true')
     expect(tabSessions).toHaveFocus()
     expect(await screen.findByText('Nenhuma sessão encontrada.')).toBeVisible()
 
-    fireEvent.keyDown(tabSessions, { key: 'End' })
-    expect(tabSessions).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(tabSessions, { key: 'ArrowRight' })
+    expect(tabData).toHaveAttribute('aria-selected', 'true')
 
-    fireEvent.keyDown(tabSessions, { key: 'Escape' })
-    expect(tabSessions).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(tabData, { key: 'ArrowRight' })
+    expect(tabProfile).toHaveAttribute('aria-selected', 'true')
+
+    fireEvent.keyDown(tabProfile, { key: 'End' })
+    expect(tabData).toHaveAttribute('aria-selected', 'true')
+    expect(tabData).toHaveFocus()
+
+    fireEvent.keyDown(tabData, { key: 'Escape' })
+    expect(tabData).toHaveAttribute('aria-selected', 'true')
 
     expect((await axe.run(sessions.container)).violations).toEqual([])
     setSessionContext({ scope: null, csrfToken: null })
