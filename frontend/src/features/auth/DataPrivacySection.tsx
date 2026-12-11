@@ -1,39 +1,26 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import { ApiError } from '../../shared/api/client'
+import { useEffect, useId, useState } from 'react'
+import { useActivity } from '../../shared/activity/useActivity'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
-import { downloadFile } from '../../shared/lib/downloadFile'
-import type { MeRead, SessionScope } from '../../shared/types/account'
+import type { SessionScope } from '../../shared/types/account'
+import type { ActivityPort } from '../../shared/types/activity'
 import { Button, Panel, StatusLine } from '../../shared/ui'
-import { fetchAccountExport } from './privacyApi'
+import { startAccountExport, useAccountExport } from './accountExport'
 
 export interface DataPrivacySectionProps {
   scope: SessionScope
-  account?: MeRead | null
+  activity?: ActivityPort
   readOnly?: boolean
 }
 
-function exportErrorKey(error: unknown): MessageKey {
-  if (error instanceof ApiError) {
-    if (error.status === 429) return 'auth.data.export.error.rateLimited'
-    if (error.kind === 'network' || error.kind === 'timeout' || error.kind === 'interrupted') {
-      return 'auth.data.export.error.network'
-    }
-  }
-  return 'auth.data.export.error.generic'
-}
-
 /** Aba "Seus dados": baixa o histórico da conta em um arquivo JSON. */
-export function DataPrivacySection({ scope, readOnly = false }: DataPrivacySectionProps) {
+export function DataPrivacySection({ scope, activity, readOnly = false }: DataPrivacySectionProps) {
   const t = useT()
   const headingId = useId()
-  const blockedId = useId()
-  // O estado só muda no próximo render; a ref barra o segundo clique na hora.
-  const inFlight = useRef(false)
+  const noteId = useId()
+  const { port, snapshot } = useActivity(activity)
+  const download = useAccountExport(scope.sessionId)
   const [offline, setOffline] = useState(() => !navigator.onLine)
-  const [downloading, setDownloading] = useState(false)
-  const [savedFilename, setSavedFilename] = useState<string | null>(null)
-  const [errorKey, setErrorKey] = useState<MessageKey | null>(null)
 
   useEffect(() => {
     const onLineChanged = () => setOffline(!navigator.onLine)
@@ -45,30 +32,17 @@ export function DataPrivacySection({ scope, readOnly = false }: DataPrivacySecti
     }
   }, [])
 
+  const downloading = download.status === 'downloading'
   // `readOnly` é a trava da atualização do app, que também acontece online.
-  const blockedKey: MessageKey | null = offline
-    ? 'auth.data.export.offline'
-    : readOnly
-      ? 'auth.data.export.updating'
-      : null
+  const updating = snapshot.frozen || readOnly
+  const blocked = !downloading && (offline || updating)
 
-  async function handleDownload() {
-    if (inFlight.current) return
-    inFlight.current = true
-    setDownloading(true)
-    setSavedFilename(null)
-    setErrorKey(null)
-    try {
-      const { content, filename } = await fetchAccountExport(scope)
-      downloadFile({ content, filename, mediaType: 'application/json' })
-      setSavedFilename(filename)
-    } catch (error) {
-      setErrorKey(exportErrorKey(error))
-    } finally {
-      inFlight.current = false
-      setDownloading(false)
-    }
+  function noteKey(): MessageKey | null {
+    if (downloading) return 'auth.data.export.continues'
+    if (offline) return 'auth.data.export.offline'
+    return updating ? 'auth.data.export.updating' : null
   }
+  const note = noteKey()
 
   return (
     <Panel as="section" aria-labelledby={headingId} data-testid="account-data-section">
@@ -81,21 +55,23 @@ export function DataPrivacySection({ scope, readOnly = false }: DataPrivacySecti
           <p>{t('auth.data.export.notIncluded')}</p>
         </div>
 
-        {errorKey !== null && (
+        {download.status === 'failed' && (
           <p
             role="alert"
             data-testid="account-export-error"
             className="text-sm text-feedback-danger"
           >
-            {t(errorKey)}
+            {t(download.errorKey)}
           </p>
         )}
-        <div className={savedFilename === null ? 'sr-only' : undefined}>
+        <div className={download.status === 'saved' ? undefined : 'sr-only'}>
           <StatusLine
-            tone={savedFilename === null ? 'neutral' : 'success'}
+            tone={download.status === 'saved' ? 'success' : 'neutral'}
             data-testid="account-export-status"
           >
-            {savedFilename === null ? '' : t('auth.data.export.saved', { filename: savedFilename })}
+            {download.status === 'saved'
+              ? t('auth.data.export.saved', { filename: download.filename })
+              : ''}
           </StatusLine>
         </div>
 
@@ -103,16 +79,16 @@ export function DataPrivacySection({ scope, readOnly = false }: DataPrivacySecti
           <Button
             variant="primary"
             loading={downloading}
-            disabled={blockedKey !== null}
-            aria-describedby={blockedKey === null ? undefined : blockedId}
+            disabled={blocked}
+            aria-describedby={note === null ? undefined : noteId}
             data-testid="account-export-download"
-            onClick={() => void handleDownload()}
+            onClick={() => void startAccountExport(scope, port)}
           >
             {t(downloading ? 'auth.data.export.downloading' : 'auth.data.export.download')}
           </Button>
-          {blockedKey !== null && (
-            <p id={blockedId} className="text-sm text-text-muted">
-              {t(blockedKey)}
+          {note !== null && (
+            <p id={noteId} className="text-sm text-text-muted">
+              {t(note)}
             </p>
           )}
         </div>

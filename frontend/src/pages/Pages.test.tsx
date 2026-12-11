@@ -2,6 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActivityCoordinator } from '../pwa/activityCoordinator'
 import { setSessionContext } from '../shared/api/sessionContext'
 import { openLocalDatabase } from '../shared/storage/localDatabase'
 import type { SessionScope } from '../shared/types/account'
@@ -257,5 +258,30 @@ describe('Pages: Drafts e AccountPages', () => {
     fireEvent.click(homeLink)
     expect(onNavigateHome).toHaveBeenCalledTimes(1)
     notFound.unmount()
+  })
+
+  it('SessionsPage mantém um só download ao trocar de aba e o registra como atividade', async () => {
+    const scope = { ...scopeA, sessionId: '44444444-4444-4444-8444-444444444444' }
+    setSessionContext({ scope, csrfToken: 'csrf-data' })
+    const fetchMock = routeFetch({
+      'GET /api/me/export': () => new Promise<Response>(() => undefined),
+      'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
+    })
+    const activity = new ActivityCoordinator()
+    const view = renderWithI18n(<SessionsPage scope={scope} activity={activity} />)
+
+    fireEvent.click(screen.getByTestId('account-tab-data'))
+    fireEvent.click(screen.getByTestId('account-export-download'))
+    expect(activity.getSnapshot().busy).toBe(true)
+
+    fireEvent.click(screen.getByTestId('account-tab-sessions'))
+    expect(await screen.findByText('Nenhuma sessão encontrada.')).toBeVisible()
+    fireEvent.click(screen.getByTestId('account-tab-data'))
+    fireEvent.click(screen.getByTestId('account-export-download'))
+
+    expect(requestsTo(fetchMock, 'GET /api/me/export')).toHaveLength(1)
+    expect(screen.getByTestId('account-export-download')).toHaveAttribute('aria-busy', 'true')
+    setSessionContext({ scope: null, csrfToken: null })
+    view.unmount()
   })
 })

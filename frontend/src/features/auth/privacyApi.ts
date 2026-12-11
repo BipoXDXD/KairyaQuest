@@ -1,5 +1,13 @@
 import { ApiError, requestText } from '../../shared/api/client'
+import { attachmentFilename } from '../../shared/lib/attachmentFilename'
 import type { SessionScope } from '../../shared/types/account'
+
+/**
+ * O prazo do arquivo, maior que o de uma leitura comum: o servidor lê o
+ * histórico inteiro da conta, e desistir cedo gastaria uma das tentativas por
+ * hora. Fica abaixo dos 90 s do `proxy_read_timeout` do nginx.
+ */
+const EXPORT_TIMEOUT_MS = 60_000
 
 export interface AccountExport {
   content: string
@@ -14,9 +22,12 @@ export interface AccountExport {
  * daria à pessoa um arquivo errado com cara de certo.
  */
 export async function fetchAccountExport(scope: SessionScope): Promise<AccountExport> {
-  const { text, headers } = await requestText('/me/export', { scope })
-  const filename = /filename="([^"]+)"/.exec(headers.get('Content-Disposition') ?? '')?.[1]
-  if (filename === undefined) {
+  const { text, headers } = await requestText('/me/export', {
+    scope,
+    timeoutMs: EXPORT_TIMEOUT_MS,
+  })
+  const filename = attachmentFilename(headers)
+  if (filename === null) {
     throw new ApiError('A exportação chegou sem nome de arquivo.', 200, null, { kind: 'format' })
   }
   return { content: text, filename }

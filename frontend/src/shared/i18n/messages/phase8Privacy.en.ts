@@ -9,9 +9,12 @@ export const phase8PrivacyEn = {
   'auth.data.export.saved': 'File {filename} is ready.',
   'auth.data.export.offline': 'You are offline. Connect to download your data.',
   'auth.data.export.updating': 'Downloads are paused while the app updates.',
+  'auth.data.export.continues': 'The download keeps going even if you leave this screen.',
+  'auth.data.export.error.timeout':
+    'The server took too long to respond. Try again in a few minutes.',
   'auth.data.export.error.network':
     'Could not reach the server. Check your connection and try again.',
   'auth.data.export.error.rateLimited':
-    'You downloaded your data several times in a short while. Wait up to an hour and try again.',
+    'Too many downloads in a short time. Wait up to an hour and try again.',
   'auth.data.export.error.generic': 'Could not download your data right now. Try again.',
 } as const

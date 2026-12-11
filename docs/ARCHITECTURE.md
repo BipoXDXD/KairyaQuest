@@ -238,7 +238,7 @@ real, e em qual módulo.
 
 | Camada | Responsabilidade | O que **não** faz | Estado |
 |---|---|---|---|
-| `router.py` | Coordena HTTP: recebe a requisição validada, chama o serviço, torna a transação permanente e devolve o contrato de saída. | Não contém regra de negócio nem acesso direto ao banco. Não trata erro: os erros de domínio sobem e `main.py` os traduz. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`) |
+| `router.py` | Coordena HTTP: recebe a requisição validada, chama o serviço, torna a transação permanente e devolve o contrato de saída. | Não contém regra de negócio nem acesso direto ao banco. Não trata erro: os erros de domínio sobem e `main.py` os traduz. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`, `privacy`) |
 | `schemas.py` | Contratos de entrada e saída (Pydantic): a fronteira entre o mundo externo e o interno. | Não é o modelo de persistência. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`) |
 | `service.py` | Executa o caso de uso: orquestra domínio e persistência, decide o que é sucesso e o que é falha. | Não conhece `Request`, `Response` nem código HTTP. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`) |
 | `domain.py` | Concentra as regras, independentes de framework: transições de estado válidas, cálculo de XP, duração real (`missions`); enums e transição da ação (`tutoring`); a curva de nível e o catálogo de conquistas (`progression`, D). | Não importa SQLAlchemy, FastAPI nem nada de I/O. | existe (`missions`, `tutoring`, `progression`) |
@@ -330,8 +330,8 @@ tabela própria:
   `REPEATABLE READ`, com uma consulta por tabela;
 - `router.py` expõe `GET /api/me/export`: `200` com o arquivo em anexo
   (`kairyaquest-export-AAAA-MM-DD.json`, data em UTC), `401` sem sessão e `429`
-  depois de 3 exportações por hora na mesma conta. Há também o limite por origem
-  de `enforce_auth_limits`.
+  depois de 3 exportações por hora na mesma conta (`enforce_account_limit`). Não
+  há limite por origem: alunos na mesma rede dividem o IP.
 
 Arestas: `privacy` importa os modelos de `users`, `missions`, `progression`,
 `subjects`, `flashcards` e `tutoring`, além das dependências de autenticação de

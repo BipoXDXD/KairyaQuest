@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setSessionContext } from '../../shared/api/sessionContext'
 import type { SessionScope } from '../../shared/types/account'
-import { requestsTo, routeFetch } from '../../test/fetchRoutes'
+import { pendingUntilAborted, requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { fetchAccountExport } from './privacyApi'
 
 const scopeA: SessionScope = {
@@ -72,9 +72,29 @@ describe('fetchAccountExport', () => {
     },
   )
 
+  it('espera até 60 s, mais que uma leitura comum, antes de desistir', async () => {
+    vi.useFakeTimers()
+    try {
+      routeFetch({ [EXPORT_ROUTE]: pendingUntilAborted })
+      const settled = vi.fn()
+      const failure = fetchAccountExport(scopeA).catch((error: unknown) => {
+        settled()
+        return error
+      })
+
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(settled).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+
+      expect(await failure).toMatchObject({ kind: 'timeout' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('repassa o 429 do servidor', async () => {
     routeFetch({
-      [EXPORT_ROUTE]: () => Response.json({ code: 'rate_limited' }, { status: 429 }),
+      [EXPORT_ROUTE]: () => Response.json({ code: 'auth_rate_limited' }, { status: 429 }),
     })
 
     await expect(fetchAccountExport(scopeA)).rejects.toMatchObject({ kind: 'http', status: 429 })

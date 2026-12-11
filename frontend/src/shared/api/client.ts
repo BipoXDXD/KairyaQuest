@@ -418,6 +418,8 @@ export async function requestJson<T>(
 /** Opcoes do `requestText`. */
 export interface TextRequestOptions extends HttpOptions {
   signal?: AbortSignal
+  /** Prazo do pedido. Sem ele, vale o `READ_TIMEOUT_MS`. */
+  timeoutMs?: number
 }
 
 /**
@@ -431,11 +433,11 @@ export async function requestText(
   path: string,
   options: TextRequestOptions = {},
 ): Promise<{ text: string; headers: Headers }> {
-  const { signal, ...httpOptions } = options
+  const { signal, timeoutMs = READ_TIMEOUT_MS, ...httpOptions } = options
   return sendWithin<{ text: string; headers: Headers }>(
     path,
     httpOptions,
-    READ_TIMEOUT_MS,
+    timeoutMs,
     signal,
     readTextBody,
   )

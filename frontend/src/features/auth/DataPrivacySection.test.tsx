@@ -3,7 +3,9 @@ import axe from 'axe-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, ApiTimeoutError } from '../../shared/api/client'
 import { downloadFile } from '../../shared/lib/downloadFile'
-import type { MeRead, SessionScope } from '../../shared/types/account'
+import { ActivityCoordinator } from '../../pwa/activityCoordinator'
+import type { SessionScope } from '../../shared/types/account'
+import type { ActivityPort } from '../../shared/types/activity'
 import { renderWithI18n } from '../../test/i18n'
 import { DataPrivacySection } from './DataPrivacySection'
 import { fetchAccountExport } from './privacyApi'
@@ -11,21 +13,40 @@ import { fetchAccountExport } from './privacyApi'
 vi.mock('./privacyApi', () => ({ fetchAccountExport: vi.fn() }))
 vi.mock('../../shared/lib/downloadFile', () => ({ downloadFile: vi.fn() }))
 
-const scope: SessionScope = {
-  accountId: '11111111-1111-4111-8111-111111111111',
-  sessionId: '22222222-2222-4222-8222-222222222222',
-  epoch: 1,
-  offlineUntil: '2035-01-01T00:00:00Z',
+function newScope(): SessionScope {
+  return {
+    accountId: '11111111-1111-4111-8111-111111111111',
+    sessionId: crypto.randomUUID(),
+    epoch: 1,
+    offlineUntil: '2035-01-01T00:00:00Z',
+  }
 }
 
-const account: MeRead | null = null
+// O download vive fora da seção, por sessão: cada teste usa a sua.
+let scope: SessionScope
+
 const exported = { content: '{"schema_version":1}', filename: 'kairyaquest-export-2026-12-11.json' }
 
-function renderSection(readOnly = false, locale?: 'pt-BR' | 'en') {
+function renderSection({
+  readOnly = false,
+  activity,
+  locale = 'pt-BR',
+}: { readOnly?: boolean; activity?: ActivityPort; locale?: 'pt-BR' | 'en' } = {}) {
   return renderWithI18n(
-    <DataPrivacySection scope={scope} account={account} readOnly={readOnly} />,
-    ...(locale === undefined ? [] : [{ locale }]),
+    <DataPrivacySection scope={scope} activity={activity} readOnly={readOnly} />,
+    { locale },
   )
+}
+
+function pendingExport() {
+  let resolve!: (file: typeof exported) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<typeof exported>((onResolve, onReject) => {
+    resolve = onResolve
+    reject = onReject
+  })
+  vi.mocked(fetchAccountExport).mockReturnValue(promise)
+  return { resolve, reject }
 }
 
 function downloadButton(): HTMLElement {
@@ -33,6 +54,7 @@ function downloadButton(): HTMLElement {
 }
 
 beforeEach(() => {
+  scope = newScope()
   vi.mocked(fetchAccountExport).mockReset()
   vi.mocked(downloadFile).mockReset()
 })
@@ -107,7 +129,7 @@ describe('DataPrivacySection', () => {
     [
       'prazo',
       new ApiTimeoutError(),
-      'Sem conexão com o servidor. Confira sua internet e tente de novo.',
+      'O servidor demorou demais para responder. Tente de novo em alguns minutos.',
     ],
     [
       'queda no meio',
@@ -116,8 +138,8 @@ describe('DataPrivacySection', () => {
     ],
     [
       '429',
-      new ApiError('x', 429, 'rate_limited'),
-      'Você baixou seus dados várias vezes em pouco tempo. Espere até uma hora e tente de novo.',
+      new ApiError('x', 429, 'auth_rate_limited'),
+      'Muitos downloads em pouco tempo. Espere até uma hora e tente de novo.',
     ],
     [
       'servidor',
@@ -173,7 +195,7 @@ describe('DataPrivacySection', () => {
   })
 
   it('em modo leitura desativa o botão e liga a explicação a ele', async () => {
-    const view = renderSection(true)
+    const view = renderSection({ readOnly: true })
 
     expect(downloadButton()).toBeDisabled()
     expect(downloadButton()).toHaveAccessibleDescription(
@@ -206,8 +228,114 @@ describe('DataPrivacySection', () => {
     expect(downloadButton()).toBeDisabled()
   })
 
+  it('sair da aba não perde o download: ao voltar, o botão segue ocupado e explicado', async () => {
+    const pending = pendingExport()
+    const first = renderSection()
+    fireEvent.click(downloadButton())
+    first.unmount()
+
+    const second = renderSection()
+    const button = screen.getByTestId('account-export-download')
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    expect(button).toHaveAccessibleName('Baixando seus dados…')
+    expect(button).toHaveAccessibleDescription('O download continua mesmo se você mudar de tela.')
+    fireEvent.click(button)
+    expect(fetchAccountExport).toHaveBeenCalledTimes(1)
+    expect((await axe.run(second.container)).violations).toEqual([])
+
+    await act(async () => {
+      pending.resolve(exported)
+    })
+    expect(downloadFile).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Arquivo kairyaquest-export-2026-12-11.json pronto.',
+    )
+    expect(downloadButton()).toBeEnabled()
+  })
+
+  it('conta, na volta, o desfecho do download que terminou com a aba fechada', async () => {
+    const pending = pendingExport()
+    const first = renderSection()
+    fireEvent.click(downloadButton())
+    first.unmount()
+    await act(async () => {
+      pending.reject(new ApiError('x', 500, null))
+    })
+
+    renderSection()
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Não foi possível baixar seus dados agora. Tente de novo.',
+    )
+  })
+
+  it('outra sessão não vê nem perde o próprio download para o da anterior', async () => {
+    const previous = pendingExport()
+    const first = renderSection()
+    fireEvent.click(downloadButton())
+    first.unmount()
+
+    scope = newScope()
+    renderSection()
+    expect(downloadButton()).not.toHaveAttribute('aria-busy')
+    pendingExport()
+    fireEvent.click(downloadButton())
+    expect(fetchAccountExport).toHaveBeenCalledTimes(2)
+
+    // A resposta atrasada da sessão anterior não mexe no estado desta.
+    await act(async () => {
+      previous.reject(new ApiError('x', 401, 'authentication_required'))
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByTestId('account-export-download')).toHaveAttribute('aria-busy', 'true')
+  })
+
+  it('segura a atualização do app até o download terminar, mesmo fora da aba', async () => {
+    const activity = new ActivityCoordinator()
+    const pending = pendingExport()
+    const view = renderSection({ activity })
+    fireEvent.click(downloadButton())
+    expect(activity.tryFreeze(activity.getSnapshot().revision)).toBeNull()
+
+    view.unmount()
+    expect(activity.getSnapshot().busy).toBe(true)
+
+    await act(async () => {
+      pending.resolve(exported)
+    })
+    expect(activity.getSnapshot().busy).toBe(false)
+  })
+
+  it('libera a atualização do app também quando o download falha', async () => {
+    const activity = new ActivityCoordinator()
+    vi.mocked(fetchAccountExport).mockRejectedValue(new Error('x'))
+    renderSection({ activity })
+
+    await act(async () => {
+      fireEvent.click(downloadButton())
+    })
+
+    expect(activity.getSnapshot().busy).toBe(false)
+  })
+
+  it('durante a atualização do app não baixa e explica por quê', () => {
+    const activity = new ActivityCoordinator()
+    renderSection({ activity })
+    const button = downloadButton()
+
+    // Congela e clica no mesmo `act`: o botão ainda não foi desativado.
+    act(() => {
+      activity.tryFreeze(activity.getSnapshot().revision)
+      button.click()
+    })
+
+    expect(fetchAccountExport).not.toHaveBeenCalled()
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription('Download pausado durante a atualização do app.')
+  })
+
   it('fala inglês', () => {
-    renderSection(false, 'en')
+    renderSection({ locale: 'en' })
 
     expect(screen.getByRole('region', { name: 'Download your data' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Download my data' })).toBeEnabled()

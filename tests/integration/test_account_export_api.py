@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, delete
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from integration.authenticated_client import ORIGIN
@@ -27,7 +27,6 @@ from kairyaquest.core.database import get_engine
 from kairyaquest.main import app
 from kairyaquest.modules.users.auth_csrf import SESSION_COOKIE
 from kairyaquest.modules.users.auth_dependencies import get_auth_configuration
-from kairyaquest.modules.users.auth_models import AuthRateBucket
 from kairyaquest.modules.users.auth_sessions import issue_session_for_user
 
 AGORA = datetime(2026, 12, 11, 12, tzinfo=UTC)
@@ -70,12 +69,6 @@ def entrar(banco_migrado: Engine) -> Iterator[Entrar]:
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(anteriores)
-        # O limite por origem nao pertence a conta, e `conta_gravada` nao o apaga.
-        with Session(banco_migrado) as s:
-            s.execute(
-                delete(AuthRateBucket).where(AuthRateBucket.scope.like("data_export.%"))
-            )
-            s.commit()
 
 
 @pytest.fixture
@@ -129,6 +122,20 @@ def test_limite_e_por_conta(
         r = entrar(outra).get("/api/me/export")
         assert r.status_code == 200
         assert r.json()["account"]["email"] == "bia@example.org"
+
+
+def test_contas_na_mesma_rede_nao_dividem_o_limite(
+    cliente: TestClient, entrar: Entrar, banco_migrado: Engine
+) -> None:
+    app.dependency_overrides[get_auth_configuration] = lambda: CONFIG.model_copy(
+        update={"auth_request_origin_per_hour": 1}
+    )
+    with conta_gravada(
+        banco_migrado, email="bia@example.org", agora=AGORA, completa=False
+    ) as outra:
+        assert entrar(outra).get("/api/me/export").status_code == 200
+        codigos = [cliente.get("/api/me/export").status_code for _ in range(4)]
+    assert codigos == [200, 200, 200, 429]
 
 
 def test_log_nao_leva_conteudo(

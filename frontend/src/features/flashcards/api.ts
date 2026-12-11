@@ -7,6 +7,7 @@ import {
   requestJson,
   requestText,
 } from '../../shared/api/client'
+import { attachmentFilename } from '../../shared/lib/attachmentFilename'
 import { invalidLocalData, snapshotScope } from '../../shared/storage/codecs'
 import type { SessionScope } from '../../shared/types/account'
 import { assertPositiveInt } from './codecs'
@@ -168,12 +169,6 @@ function assertImportFormat(format: unknown): DeckImportFormat {
   return format
 }
 
-function parseFilename(disposition: string | null, fallback: string): string {
-  if (disposition === null) return fallback
-  const match = /filename="([^"]+)"/.exec(disposition)
-  return match?.[1] ?? fallback
-}
-
 /** Renomeia um baralho ativo exigindo expected_content_version. */
 export async function renameDeck(
   scope: SessionScope,
@@ -229,10 +224,7 @@ export async function exportDeck(
   return {
     content,
     mediaType: headers.get('Content-Type') ?? EXPORT_MEDIA_TYPES[validFormat],
-    filename: parseFilename(
-      headers.get('Content-Disposition'),
-      `deck-${String(validDeckId)}.${validFormat}`,
-    ),
+    filename: attachmentFilename(headers) ?? `deck-${String(validDeckId)}.${validFormat}`,
   }
 }
 

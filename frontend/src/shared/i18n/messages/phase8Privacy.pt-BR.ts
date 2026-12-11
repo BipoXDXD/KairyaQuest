@@ -10,9 +10,12 @@ export const phase8PrivacyPtBR = {
   'auth.data.export.saved': 'Arquivo {filename} pronto.',
   'auth.data.export.offline': 'Você está offline. Conecte-se para baixar seus dados.',
   'auth.data.export.updating': 'Download pausado durante a atualização do app.',
+  'auth.data.export.continues': 'O download continua mesmo se você mudar de tela.',
+  'auth.data.export.error.timeout':
+    'O servidor demorou demais para responder. Tente de novo em alguns minutos.',
   'auth.data.export.error.network':
     'Sem conexão com o servidor. Confira sua internet e tente de novo.',
   'auth.data.export.error.rateLimited':
-    'Você baixou seus dados várias vezes em pouco tempo. Espere até uma hora e tente de novo.',
+    'Muitos downloads em pouco tempo. Espere até uma hora e tente de novo.',
   'auth.data.export.error.generic': 'Não foi possível baixar seus dados agora. Tente de novo.',
 } as const

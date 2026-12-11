@@ -321,7 +321,7 @@ export function SessionsPage({
           />
         )
       case 'data':
-        return <DataPrivacySection scope={scope} account={account} readOnly={readOnly} />
+        return <DataPrivacySection scope={scope} activity={activity} readOnly={readOnly} />
     }
   }
 
