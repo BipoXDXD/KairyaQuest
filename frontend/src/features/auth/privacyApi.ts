@@ -1,6 +1,7 @@
-import { ApiError, requestText } from '../../shared/api/client'
+import { ApiError, MUTATION_TIMEOUT_MS, postJson, requestText } from '../../shared/api/client'
 import { attachmentFilename } from '../../shared/lib/attachmentFilename'
 import type { SessionScope } from '../../shared/types/account'
+import { invalid, object, publicOptions, uuid } from './api'
 
 /**
  * O prazo do arquivo, maior que o de uma leitura comum: o servidor lê o
@@ -31,4 +32,38 @@ export async function fetchAccountExport(scope: SessionScope): Promise<AccountEx
     throw new ApiError('A exportação chegou sem nome de arquivo.', 200, null, { kind: 'format' })
   }
   return { content: text, filename }
+}
+
+/**
+ * Confirma a exclusão com o token do link, com ou sem sessão aberta. Repetir um
+ * token já aceito devolve a mesma resposta, então repetir após falha é seguro.
+ */
+export async function confirmAccountDeletion(
+  token: string,
+  csrfToken: string,
+): Promise<{ accountId: string }> {
+  const data = object(
+    await postJson('/account-deletion/confirm', { token }, publicOptions(csrfToken)),
+  )
+  if (data.status !== 'deleted') return invalid()
+  return { accountId: uuid(data.account_id) }
+}
+
+/**
+ * Pede o link de exclusão para o e-mail da própria conta. Nada é apagado aqui.
+ *
+ * Um `2xx` sem o `accepted` não veio da API, e dizer "pedido recebido" seria
+ * uma promessa sem base.
+ */
+export async function requestAccountDeletion(scope: SessionScope): Promise<void> {
+  const answer = await postJson<{ status?: unknown } | null>(
+    '/me/deletion-request',
+    {},
+    { scope, timeoutMs: MUTATION_TIMEOUT_MS },
+  )
+  if (answer?.status !== 'accepted') {
+    throw new ApiError('O pedido de exclusão voltou num formato inesperado.', 200, null, {
+      kind: 'format',
+    })
+  }
 }

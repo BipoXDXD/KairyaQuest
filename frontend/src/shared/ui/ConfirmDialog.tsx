@@ -109,12 +109,12 @@ function OpenConfirmDialog({
       aria-describedby={bodyId}
       onCancel={handleCancelEvent}
       onClose={handleCloseEvent}
-      className="m-auto max-w-md rounded-ui border border-border-strong bg-bg-raised p-6 text-text-primary backdrop:bg-bg-canvas/80"
+      className="m-auto max-w-md max-sm:mx-4 max-sm:w-auto max-sm:max-w-none rounded-ui border border-border-strong bg-bg-raised p-6 text-text-primary backdrop:bg-bg-canvas/80"
     >
       <h2 id={titleId} className="text-xl">
         {title}
       </h2>
-      <p id={bodyId} className="mt-3 text-text-muted">
+      <p id={bodyId} className="mt-3 wrap-anywhere text-text-muted">
         {body}
       </p>
       <div className="mt-6 flex flex-wrap justify-end gap-3">

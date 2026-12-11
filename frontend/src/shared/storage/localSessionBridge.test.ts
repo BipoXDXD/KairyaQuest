@@ -416,31 +416,6 @@ it('expired_offline_access_preserves_pending e logout sem capacidade não invent
   ).rejects.toMatchObject({ code: 'stale_session' })
 })
 
-it.each([undefined, false, {}])(
-  'marker existente inválido é recusado por presença e preservado %#',
-  async (value) => {
-    const raw = await requestResult(indexedDB.open('kairyaquest-local'))
-    const tx = raw.transaction('local_session', 'readwrite')
-    await new Promise<void>((resolve, reject) => {
-      tx.addEventListener('complete', () => resolve())
-      tx.addEventListener('abort', () => reject(tx.error))
-      tx.objectStore('local_session').put(value, 'signed_out')
-    })
-    await expect(db.confirmSession(a)).rejects.toMatchObject({ code: 'invalid_schema' })
-    expect(
-      await requestResult(
-        raw.transaction('local_session').objectStore('local_session').getKey('signed_out'),
-      ),
-    ).toBe('signed_out')
-    expect(
-      await requestResult(
-        raw.transaction('local_session').objectStore('local_session').get('signed_out'),
-      ),
-    ).toEqual(value)
-    raw.close()
-  },
-)
-
 it.each([null, {}, { state: 'bad' }])(
   'bootstrap recusa registro de capacidade corrompido %#',
   async (value) => {
@@ -589,7 +564,7 @@ it('aborto reverte piso, marker, queue e fences de A/B; cleanup confirmado remov
     await clearOwnerAndQueueRevocation(current, cap, db)
     expect(await db.readActiveSession()).toBeNull()
     expect(await read('epoch')).toBe(current.epoch + 1)
-    expect(await read('signed_out')).toBe(true)
+    expect(await read('signed_out')).toBe(idA)
     expect(
       await requestResult(
         raw.transaction('local_session').objectStore('local_session').getKey([idA, 'owner_epoch']),

@@ -13,8 +13,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
 
 /**
  * A pirâmide de botões: um primário sólido por tela, secundário em contorno,
- * terciário como link. `danger-confirm` é sólido e só aparece dentro do
- * `ConfirmDialog`, no passo de confirmação.
+ * terciário como link. `danger-confirm` é sólido e só aparece no passo de
+ * confirmação: dentro do `ConfirmDialog` ou na página `/account/delete`.
  */
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
   primary:

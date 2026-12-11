@@ -11,6 +11,7 @@ export const APP_PATHS = {
   verifyEmail: '/account/verify-email',
   forgotPassword: '/account/forgot-password',
   resetPassword: '/account/reset-password',
+  deleteAccount: '/account/delete',
   sessions: '/account/sessions',
   privacy: '/privacy',
   terms: '/terms',
@@ -28,6 +29,7 @@ export type AppRoute =
   | Readonly<{ kind: 'verify-email' }>
   | Readonly<{ kind: 'forgot-password' }>
   | Readonly<{ kind: 'reset-password' }>
+  | Readonly<{ kind: 'delete-account' }>
   | Readonly<{ kind: 'sessions' }>
   | Readonly<{ kind: 'privacy' }>
   | Readonly<{ kind: 'terms' }>
@@ -63,6 +65,8 @@ export function parseAppRoute(input: string): AppRoute {
       return { kind: 'forgot-password' }
     case APP_PATHS.resetPassword:
       return { kind: 'reset-password' }
+    case APP_PATHS.deleteAccount:
+      return { kind: 'delete-account' }
     case APP_PATHS.sessions:
       return { kind: 'sessions' }
     case APP_PATHS.privacy:

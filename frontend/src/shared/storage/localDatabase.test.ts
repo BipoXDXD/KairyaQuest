@@ -1,6 +1,6 @@
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { openLocalDatabase } from './localDatabase'
+import { openLocalDatabase, type LocalDatabase } from './localDatabase'
 import type { SessionScope } from '../types/account'
 import type { LocalStoreName } from './types'
 
@@ -736,6 +736,303 @@ describe('invalidação persistente de identidade', () => {
     await db.activateSession(scope)
     await expect(db.invalidateSession(scope)).rejects.toMatchObject({ code: 'invalid_schema' })
     expect(await db.readActiveSession()).toEqual(scope)
+    db.close()
+  })
+})
+
+describe('marca de saída local', () => {
+  const EXPIRES = '2035-01-01T00:00:00.000Z'
+  let factory: IDBFactory
+  let db: LocalDatabase
+  let raw: IDBDatabase
+
+  beforeEach(async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    factory = new IDBFactory()
+    db = await openLocalDatabase(factory)
+    raw = await openRaw(factory)
+  })
+
+  afterEach(() => {
+    raw.close()
+    db.close()
+    vi.unstubAllGlobals()
+  })
+
+  const readMark = () =>
+    requestResult<unknown>(
+      raw.transaction('local_session').objectStore('local_session').get('signed_out'),
+    )
+
+  async function writeMark(value: unknown) {
+    const tx = raw.transaction('local_session', 'readwrite')
+    tx.objectStore('local_session').put(value, 'signed_out')
+    await finished(tx)
+  }
+
+  /** A confirmação que o `bootstrap` faz depois de `/api/me`: época nova, mesmo id ou outro. */
+  async function confirm(scope: SessionScope): Promise<SessionScope> {
+    return db.confirmSession({ ...scope, epoch: await db.reserveSessionEpoch() })
+  }
+
+  it('a saída guarda o id da sessão e recusa só ela, mesmo com época nova', async () => {
+    await db.activateSession(scopeA)
+    await db.clearOwnerAndQueueRevocation(scopeA, null)
+
+    expect(await readMark()).toBe(scopeA.sessionId)
+    await expect(confirm(scopeA)).rejects.toMatchObject({ code: 'stale_session' })
+    expect(await db.readActiveSession()).toBeNull()
+    expect(await readMark()).toBe(scopeA.sessionId)
+  })
+
+  it.each([
+    ['da mesma conta', { ...scopeA, sessionId: 'session-a2' }],
+    ['de outra conta', scopeB],
+  ])('uma sessão nova %s entra e apaga a marca', async (_name, next) => {
+    await db.activateSession(scopeA)
+    await db.clearOwnerAndQueueRevocation(scopeA, null)
+
+    const confirmed = await confirm(next)
+
+    expect(await db.readActiveSession()).toEqual(confirmed)
+    expect(confirmed.sessionId).toBe(next.sessionId)
+    expect(await readMark()).toBeUndefined()
+  })
+
+  it('uma sessão nova recusada pela época não apaga a marca', async () => {
+    await db.activateSession(scopeA)
+    const staleEpoch = await db.reserveSessionEpoch()
+    await db.clearOwnerAndQueueRevocation(scopeA, null)
+
+    await expect(db.confirmSession({ ...scopeB, epoch: staleEpoch })).rejects.toMatchObject({
+      code: 'stale_session',
+    })
+
+    expect(await db.readActiveSession()).toBeNull()
+    expect(await readMark()).toBe(scopeA.sessionId)
+  })
+
+  it.each([true, false, null, 7, {}])(
+    'a marca antiga, sem id (%j), não bloqueia, e a confirmação a apaga',
+    async (legacy) => {
+      await writeMark(legacy)
+
+      const confirmed = await confirm(scopeA)
+
+      expect(await db.readActiveSession()).toEqual(confirmed)
+      expect(await readMark()).toBeUndefined()
+    },
+  )
+
+  it.each([true, 'session-b'])(
+    'com a marca %j, a revogação pendente da própria sessão ainda bloqueia',
+    async (mark) => {
+      await db.activateSession(scopeA)
+      await db.clearOwnerAndQueueRevocation(scopeA, {
+        session_id: scopeA.sessionId,
+        revocation_token: 'revoga-a',
+        expires_at: EXPIRES,
+        state: 'pending',
+      })
+      await writeMark(mark)
+
+      await expect(confirm(scopeA)).rejects.toMatchObject({ code: 'stale_session' })
+      expect(await db.readActiveSession()).toBeNull()
+      expect(await readMark()).toBe(mark)
+    },
+  )
+
+  it('uma aba antiga que confirma outra saída não troca a marca da última sessão', async () => {
+    await db.activateSession(scopeA)
+    await db.activateSession(scopeB)
+    await db.clearOwnerAndQueueRevocation(scopeB, null)
+
+    await db.clearOwnerAndQueueRevocation(scopeA, null)
+
+    expect(await readMark()).toBe(scopeB.sessionId)
+    await expect(confirm(scopeB)).rejects.toMatchObject({ code: 'stale_session' })
+    expect(await db.readActiveSession()).toBeNull()
+  })
+
+  it('sem sessão ativa, a saída substitui a marca antiga, sem id', async () => {
+    await db.activateSession(scopeA)
+    await db.invalidateSession(scopeA)
+    await writeMark(true)
+
+    await db.clearOwnerAndQueueRevocation(scopeA, null)
+
+    expect(await readMark()).toBe(scopeA.sessionId)
+  })
+
+  it('com outra conta ativa, a saída da aba antiga não marca nem derruba a ativa', async () => {
+    await db.activateSession(scopeA)
+    await db.activateSession(scopeB)
+
+    await db.clearOwnerAndQueueRevocation(scopeA, null)
+
+    expect(await readMark()).toBeUndefined()
+    expect(await db.readActiveSession()).toEqual(scopeB)
+    await expect(db.confirmSession(scopeB)).resolves.toEqual(scopeB)
+
+    // E a saída da ativa continua valendo, com o id dela.
+    await db.clearOwnerAndQueueRevocation(scopeB, null)
+    expect(await readMark()).toBe(scopeB.sessionId)
+  })
+
+  it('com outra sessão da mesma conta ativa, a saída da aba antiga é recusada sem marcar', async () => {
+    const newer = { ...scopeA, sessionId: 'session-a2', epoch: 2 }
+    await db.activateSession(scopeA)
+    await db.activateSession(newer)
+
+    await expect(db.clearOwnerAndQueueRevocation(scopeA, null)).rejects.toMatchObject({
+      code: 'stale_session',
+    })
+
+    expect(await readMark()).toBeUndefined()
+    expect(await db.readActiveSession()).toEqual(newer)
+  })
+})
+
+describe('limpeza da conta excluída', () => {
+  const PRIVATE_STORES: readonly LocalStoreName[] = [
+    'drafts',
+    'pending_operations',
+    'downloaded_decks',
+    'review_events',
+    'cached_snapshots',
+  ]
+  let factory: IDBFactory
+  let raw: IDBDatabase
+
+  beforeEach(() => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    factory = new IDBFactory()
+  })
+
+  afterEach(() => {
+    raw.close()
+    vi.unstubAllGlobals()
+  })
+
+  /** Ativa a conta e grava um registro dela em cada store privada e a sua capacidade de saída. */
+  async function seed(scope: SessionScope, state: 'available' | 'pending' = 'available') {
+    const db = await openLocalDatabase(factory)
+    await db.activateSession(scope)
+    db.close()
+    raw = await openRaw(factory)
+    const tx = raw.transaction([...PRIVATE_STORES, 'pending_revocations'], 'readwrite')
+    for (const name of PRIVATE_STORES) tx.objectStore(name).put('privado', [scope.accountId, name])
+    tx.objectStore('pending_revocations').put({ state }, scope.sessionId)
+    await finished(tx)
+    raw.close()
+  }
+
+  async function countOwned(accountId: string): Promise<number> {
+    const range = IDBKeyRange.bound([accountId], [accountId, []])
+    const tx = raw.transaction(PRIVATE_STORES)
+    const counts = await Promise.all(
+      PRIVATE_STORES.map((name) => requestResult(tx.objectStore(name).count(range))),
+    )
+    return counts.reduce((total, count) => total + count, 0)
+  }
+
+  const sessionEntry = (key: IDBValidKey) =>
+    requestResult<unknown>(raw.transaction('local_session').objectStore('local_session').get(key))
+  const capabilities = () =>
+    requestResult(
+      raw.transaction('pending_revocations').objectStore('pending_revocations').getAllKeys(),
+    )
+
+  it('limpa a conta excluída e preserva a outra que está ativa', async () => {
+    await seed(scopeA)
+    await seed(scopeB)
+    const db = await openLocalDatabase(factory)
+    raw = await openRaw(factory)
+
+    await db.purgeAccount(scopeA.accountId)
+
+    expect(await countOwned(scopeA.accountId)).toBe(0)
+    expect(await sessionEntry([scopeA.accountId, 'owner_epoch'])).toBeUndefined()
+    expect(await countOwned(scopeB.accountId)).toBe(5)
+    expect(await sessionEntry([scopeB.accountId, 'owner_epoch'])).toBe(scopeB.epoch)
+    expect(await sessionEntry('signed_out')).toBeUndefined()
+    expect(await sessionEntry('epoch')).toBe(scopeB.epoch + 1)
+    expect(await capabilities()).toContain(scopeB.sessionId)
+    expect(await db.readActiveSession()).toEqual(scopeB)
+    await expect(
+      db.withOwnerTransaction(scopeB, ['drafts'], 'readonly', async () => undefined),
+    ).resolves.toBeUndefined()
+    await expect(db.confirmSession(scopeB)).resolves.toEqual(scopeB)
+    db.close()
+  })
+
+  it.each(['available', 'pending'] as const)(
+    'com a conta ativa, encerra a sessão dela, apaga a capacidade %s e marca a saída',
+    async (state) => {
+      await seed(scopeA, state)
+      const db = await openLocalDatabase(factory)
+      const otherTab = await openLocalDatabase(factory)
+      raw = await openRaw(factory)
+
+      await db.purgeAccount(scopeA.accountId)
+
+      expect(await countOwned(scopeA.accountId)).toBe(0)
+      expect(await db.readActiveSession()).toBeNull()
+      expect(await capabilities()).toEqual([])
+      expect(await sessionEntry('signed_out')).toBe(scopeA.sessionId)
+      expect(await sessionEntry('epoch')).toBe(scopeA.epoch + 1)
+      await expect(
+        otherTab.withOwnerTransaction(scopeA, ['drafts'], 'readwrite', async () => undefined),
+      ).rejects.toMatchObject({ code: 'stale_session' })
+      await expect(otherTab.activateSession(scopeA)).rejects.toMatchObject({
+        code: 'stale_session',
+      })
+      await expect(otherTab.confirmSession({ ...scopeA, epoch: 9 })).rejects.toMatchObject({
+        code: 'stale_session',
+      })
+      otherTab.close()
+      db.close()
+    },
+  )
+
+  it('funciona com a sessão vencida', async () => {
+    const expired = { ...scopeA, offlineUntil: '2020-01-01T00:00:00.000Z' }
+    await seed(expired)
+    const db = await openLocalDatabase(factory)
+    raw = await openRaw(factory)
+
+    await db.purgeAccount(expired.accountId)
+
+    expect(await countOwned(expired.accountId)).toBe(0)
+    expect(await db.readActiveSession()).toBeNull()
+    db.close()
+  })
+
+  it('funciona sem sessão ativa, sem marcar saída de ninguém', async () => {
+    await seed(scopeA)
+    const db = await openLocalDatabase(factory)
+    raw = await openRaw(factory)
+    await db.invalidateSession(scopeA)
+
+    await db.purgeAccount(scopeA.accountId)
+
+    expect(await countOwned(scopeA.accountId)).toBe(0)
+    expect(await sessionEntry([scopeA.accountId, 'owner_epoch'])).toBeUndefined()
+    expect(await sessionEntry('signed_out')).toBeUndefined()
+    expect(await sessionEntry('epoch')).toBe(scopeA.epoch + 2)
+    db.close()
+  })
+
+  it('não apaga nada se o contador de sessões esgotou', async () => {
+    const last = { ...scopeA, epoch: Number.MAX_SAFE_INTEGER }
+    await seed(last)
+    const db = await openLocalDatabase(factory)
+    raw = await openRaw(factory)
+
+    await expect(db.purgeAccount(last.accountId)).rejects.toMatchObject({ code: 'invalid_schema' })
+
+    expect(await countOwned(last.accountId)).toBe(5)
+    expect(await db.readActiveSession()).toEqual(last)
     db.close()
   })
 })

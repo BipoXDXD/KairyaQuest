@@ -52,6 +52,23 @@ describe('LegalPages', () => {
     expect(onNavigate).toHaveBeenCalledWith(APP_PATHS.terms)
   })
 
+  it.each([
+    [
+      'pt-BR',
+      /Quando você pede a avaliação de uma missão, as instruções e o critério dela, e o texto e o link que você entregou, também são enviados à Groq\./,
+    ],
+    [
+      'en',
+      /When you request a mission evaluation, its instructions and completion criterion, and the text and link you submitted, are also sent to Groq\./,
+    ],
+  ] as const)(
+    'a política em %s diz que pedir avaliação envia a missão e a entrega à Groq',
+    (locale, text) => {
+      renderWithI18n(<PrivacyPolicyPage authenticated={false} onNavigate={vi.fn()} />, { locale })
+      expect(screen.getByText(text)).toBeVisible()
+    },
+  )
+
   it('TermsOfUsePage renderiza em ingles e exibe Voltar ao aplicativo quando autenticado', () => {
     const onNavigate = vi.fn()
     renderWithI18n(<TermsOfUsePage authenticated onNavigate={onNavigate} />, { locale: 'en' })
@@ -92,4 +109,92 @@ describe('LegalPages', () => {
       APP_PATHS.login,
     )
   })
+
+  it.each([
+    {
+      locale: 'pt-BR',
+      path: 'Conta → Seus dados',
+      rights: '4. Seus direitos (LGPD)',
+      retention: '5. O que permanece após a exclusão',
+      services: '3. Processadores externos e armazenamento local',
+      download: /baixar.*JSON/,
+      link: /30 minutos/,
+      final: /definitiva e não tem período de carência/,
+      data: '1. Dados coletados',
+      conversations: /conversas com a Kairya/,
+      backups: /até 7 meses.*fora do nosso servidor são criptografadas.*recuperação de desastre/,
+      record: /sem nome, e-mail ou conteúdo, por 8 meses/,
+      logs: /O número interno da conta, sem nome nem e-mail, também pode aparecer nos registros técnicos do servidor até eles serem substituídos por novos\./,
+      devices: /até 24 horas.*limpar os dados do site/,
+      email: /Zoho Mail.*exclusão da conta/,
+      updated: 'Última atualização: 11 de dezembro de 2026.',
+    },
+    {
+      locale: 'en',
+      path: 'Account → Your data',
+      rights: '4. Your rights (LGPD)',
+      retention: '5. What remains after deletion',
+      services: '3. External processors and local storage',
+      download: /download.*JSON/,
+      link: /30 minutes/,
+      final: /permanent and has no grace period/,
+      data: '1. Data we collect',
+      conversations: /conversations with Kairya/,
+      backups: /up to 7 months.*outside our server are encrypted.*disaster recovery/,
+      record: /no name, email, or content, for 8 months/,
+      logs: /The internal account number, with no name or email, may also appear in the server’s technical logs until newer ones replace them\./,
+      devices: /within 24 hours.*clear the site data/,
+      email: /Zoho Mail.*account deletion/,
+      updated: 'Last updated: December 11, 2026.',
+    },
+  ] as const)(
+    'PrivacyPolicyPage informa os caminhos e os prazos da exclusao em $locale',
+    ({ locale, path, ...expected }) => {
+      renderWithI18n(<PrivacyPolicyPage />, { locale })
+
+      expect(screen.getByRole('region', { name: expected.data })).toHaveTextContent(
+        expected.conversations,
+      )
+
+      const rights = screen.getByRole('region', { name: expected.rights })
+      expect(rights).toHaveTextContent(path)
+      expect(rights).toHaveTextContent(expected.download)
+      expect(rights).toHaveTextContent(expected.link)
+      expect(rights).toHaveTextContent(expected.final)
+      expect(rights).toHaveTextContent('avisos@kairyaquest.io')
+
+      const retention = screen.getByRole('region', { name: expected.retention })
+      expect(retention).toHaveTextContent(expected.backups)
+      expect(retention).toHaveTextContent(expected.record)
+      expect(retention).toHaveTextContent(expected.logs)
+      expect(retention).toHaveTextContent(expected.devices)
+
+      expect(screen.getByRole('region', { name: expected.services })).toHaveTextContent(
+        expected.email,
+      )
+      expect(screen.getByText(expected.updated)).toBeVisible()
+    },
+  )
+
+  it.each([
+    {
+      locale: 'pt-BR',
+      scope: /apagados na hora do banco de dados em uso\. As cópias de segurança.*seção 5\./,
+      overclaim: /apagados do servidor/,
+    },
+    {
+      locale: 'en',
+      scope: /erased immediately from the live database\. Backups.*section 5\./,
+      overclaim: /erased from the server/,
+    },
+  ] as const)(
+    'a exclusao imediata vale so para o banco em uso, e nao para as copias, em $locale',
+    ({ locale, scope, overclaim }) => {
+      renderWithI18n(<PrivacyPolicyPage />, { locale })
+
+      const page = screen.getByTestId('privacy-page')
+      expect(page).toHaveTextContent(scope)
+      expect(page).not.toHaveTextContent(overclaim)
+    },
+  )
 })

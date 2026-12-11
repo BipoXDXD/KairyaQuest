@@ -348,7 +348,10 @@ pessoais de cada exclusão:
 A conta pode sumir no meio de uma requisição. `account_guard`
 (`users/auth_dependencies.py`) troca por `401` o erro que isso causa, e
 só quando confirma que a conta não existe mais. Ela usa `scope="function"` para
-terminar antes do primeiro byte de uma resposta em stream.
+terminar antes do primeiro byte de uma resposta em stream. A exceção são a
+avaliação e as sugestões de flashcards: quando a reserva de IA ou a missão já
+sumiu com a conta, o erro de domínio delas responde `404` sem passar pela troca
+(`tests/integration/test_ai_consumers.py`).
 
 Arestas: `privacy` importa os modelos de `users`, `missions`, `progression`,
 `subjects`, `flashcards`, `tutoring` e `ai_usage`, além das dependências de

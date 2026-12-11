@@ -67,7 +67,8 @@ KAIRYAQUEST_LOG_FORMAT=json
 KAIRYAQUEST_AUTH_PUBLIC_ORIGIN=https://study.seudominio.com
 KAIRYAQUEST_AUTH_CSRF_SECRET=<segredo-csrf-32b+>
 KAIRYAQUEST_AUTH_ABUSE_SECRET=<segredo-abuse-32b+>
-KAIRYAQUEST_AUTH_TRUSTED_PROXY_IPS=["127.0.0.1"]
+# IP do contêiner `web` na rede app_edge, nunca 127.0.0.1 (seção 4, "IP do proxy confiável")
+KAIRYAQUEST_AUTH_TRUSTED_PROXY_IPS=["<ip-do-web>"]
 
 # IA (Groq Free) — opcional; ausência mantém Kairya indisponível com segurança
 KAIRYAQUEST_GROQ_API_KEY=
@@ -107,6 +108,45 @@ Aponte o router HTTPS do Traefik para `http://127.0.0.1:8080`, enviando `X-Forwa
 2. **Always Use HTTPS** habilitado e HSTS configurado na zona Cloudflare.
 3. No Cloudflare Tunnel (`cloudflared`), encaminhe o hostname público para `http://127.0.0.1:8080`.
 4. **Não** adicione cache para HTML ou `/api/*` no Cloudflare; o Nginx e a API já emitem `Cache-Control: private, no-store`, e regras de cache agressivas em `/api/*` quebrariam sessões autenticadas.
+
+### IP do proxy confiável
+
+Quem se conecta à API é o contêiner `web`, não o loopback. `KAIRYAQUEST_AUTH_TRUSTED_PROXY_IPS` precisa ter o IP dele na rede `app_edge`. Com outro valor, a API ignora o `X-Forwarded-For` e todos os alunos dividem um só limite por origem: um anônimo consegue bloquear o login e as confirmações de exclusão de todos. A variável só aceita IPs exatos; faixa (CIDR) e `*` são recusados.
+
+1. **Fixe o IP.** O `compose.prod.yaml` do repositório não fixa, e o endereço pode mudar quando o contêiner é recriado. No arquivo do servidor, **substitua** o `networks` de `web` e o `app_edge` do fim do arquivo pelo que segue, com uma sub-rede privada livre. Acrescentar sem tirar o que existe duplica a chave, e o Compose recusa o arquivo. Use um endereço alto dela, para a `api`, que sobe antes, não ocupá-lo:
+
+   ```yaml
+   services:
+     web:
+       networks:
+         app_edge:
+           ipv4_address: <ip-do-web>
+   networks:
+     app_edge:
+       ipam:
+         config:
+           - subnet: <sub-rede>
+   ```
+
+2. **Confira o IP em uso** e copie-o para `.env.prod`. Depois recrie a API com o `up` da seção 5, passo 3.
+
+   ```bash
+   docker inspect -f '{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}' \
+     "$(docker compose --env-file .env.prod -f compose.prod.yaml ps -q web)"
+   ```
+
+3. **Valide com duas origens.** Erre a senha uma vez pelo Wi-Fi e outra pela rede móvel. Em seguida, conte as origens que a API distinguiu:
+
+   ```bash
+   docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+     psql -U kairyaquest -d kairyaquest -At -c "
+       SELECT count(DISTINCT key_hash) FROM auth_rate_buckets
+        WHERE scope = 'login.origin' AND window_start > now() - interval '10 minutes'"
+   ```
+
+   `2` ou mais: as origens têm limites separados. `1`: ainda dividem o mesmo.
+
+O Nginx repassa o `X-Forwarded-For` como chega, e a API usa o último endereço que não esteja na lista. A borda precisa, portanto, pôr o IP do aluno no fim. Se houver dois proxies antes do `web`, confira esse cabeçalho: o último endereço pode ser o de um deles.
 
 ### Headers de Segurança Validados no Nginx (`docker/nginx.conf`)
 
@@ -333,7 +373,7 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
   -c 'SELECT count(*) FROM account_deletions'
 ```
 
-**6. Reaplique as exclusões.** O comando imprime só quantas contas apagou. Se falhar, corrija a causa e rode de novo: ele continua de onde parou.
+**6. Reaplique as exclusões e encerre as sessões.** O comando imprime só quantas contas apagou. Se falhar, corrija a causa e rode de novo: ele continua de onde parou.
 
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api \
@@ -362,6 +402,19 @@ Rode uma segunda vez e confira que a saída é `0`. Isso não prova que o regist
 ```
 
 Só continue com `faltam 0`. Com outro número, rode o último bloco do passo 2 com `ORIGEM=kairyaquest_anterior` e repita os passos 5 e 6. Se o bloco der erro porque `kairyaquest_anterior` não tem a tabela, a comparação não se aplica em dois casos: perda total, em que ele é o banco vazio da subida e vale a contagem do passo 5; ou versão menor que `0022`, conferida no passo 2. Registros com mais de 244 dias ficam de fora porque a limpeza diária pode já tê-los apagado.
+
+Por último, sempre, inclusive em perda total, revogue todas as sessões e apague todos os links enviados por e-mail. O dump traz os dois como eram: uma sessão encerrada depois dele voltaria a valer.
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 --single-transaction -At \
+  -c 'UPDATE auth_sessions SET revoked_at = now() WHERE revoked_at IS NULL' \
+  -c 'DELETE FROM auth_tokens' \
+  -c 'SELECT (SELECT count(*) FROM auth_sessions WHERE revoked_at IS NULL),
+             (SELECT count(*) FROM auth_tokens)'
+```
+
+Só continue se a última linha for `0|0`. Todos os alunos entram de novo, e os links pendentes de verificação, de nova senha e de exclusão deixam de valer: quem precisar pede outro. As senhas também voltam a ser as do dump.
 
 **7. Reabra o tráfego** e reative o agendamento dos dumps. O banco anterior muda de nome antes: enquanto `kairyaquest_anterior` existir, `kairyaquest` ainda não recebeu gravações e pode ser refeito; depois daqui, não.
 

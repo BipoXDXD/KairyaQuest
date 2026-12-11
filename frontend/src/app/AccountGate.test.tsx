@@ -13,7 +13,12 @@ import { stubViewport } from '../test/viewport'
 import { AccountGate } from './AccountGate'
 import { navigate } from './navigationStore'
 import { APP_PATHS } from './routes'
-import { ACCOUNT_HEADING_ID, HEADQUARTERS_HEADING_ID, LEGAL_HEADING_ID } from '../pages/headings'
+import {
+  ACCOUNT_HEADING_ID,
+  HEADQUARTERS_HEADING_ID,
+  LEGAL_HEADING_ID,
+  SESSIONS_HEADING_ID,
+} from '../pages/headings'
 
 const scopeA: SessionScope = {
   accountId: '11111111-1111-4111-8111-111111111111',
@@ -835,5 +840,101 @@ describe('AccountGate', () => {
     expect(window.location.pathname).toBe(APP_PATHS.headquarters)
     expect(document.activeElement?.id).toBe(HEADQUARTERS_HEADING_ID)
     expect(store.getSnapshot().status).toBe('authenticated')
+  })
+
+  it('abre /account/delete sem login, sem chamar a confirmacao e sem mandar para a entrada', async () => {
+    const fetchMock = routeFetch({
+      'GET /api/me': () => new Response('nope', { status: 401 }),
+    })
+    const store = new SessionStore(() => Promise.resolve(db))
+    window.history.replaceState(null, '', `${APP_PATHS.deleteAccount}#token=segredo-gate`)
+    renderWithI18n(<AccountGate store={store} workerRegistration={null} />, { strict: true })
+
+    expect(await screen.findByTestId('delete-account-page')).toBeVisible()
+    await waitFor(() => expect(requestsTo(fetchMock, 'GET /api/me')).toHaveLength(1))
+    await waitFor(() => expect(store.getSnapshot().status).toBe('error'))
+    expect(window.location.pathname + window.location.hash).toBe(APP_PATHS.deleteAccount)
+    expect(screen.getByRole('button', { name: 'Excluir definitivamente' })).toBeVisible()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manter a conta' }))
+    expect(await screen.findByTestId('login-page')).toBeVisible()
+    expect(requestsTo(fetchMock, 'POST /api/account-deletion/confirm')).toHaveLength(0)
+  })
+
+  it('com a conta aberta, confirma a exclusao na mesma tela e encerra a sessao local', async () => {
+    stubAuthedRoutes()
+    const store = new SessionStore(() => Promise.resolve(db))
+    await store.bootstrap()
+    routeFetch({
+      'GET /api/auth/csrf': () => Response.json({ csrf_token: 'csrf-2' }),
+      'POST /api/account-deletion/confirm': () =>
+        Response.json({ status: 'deleted', account_id: scopeA.accountId }),
+    })
+    window.history.replaceState(null, '', `${APP_PATHS.deleteAccount}#token=segredo-gate`)
+    renderWithI18n(<AccountGate store={store} workerRegistration={null} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Excluir definitivamente' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Sua conta foi excluída' })).toHaveFocus(),
+    )
+    await waitFor(() => expect(store.getSnapshot().status).toBe('anonymous'))
+    expect(await db.readActiveSession()).toBeNull()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Ir para a entrada' }))
+    expect(await screen.findByTestId('login-page')).toBeVisible()
+    expect(document.activeElement?.id).toBe(ACCOUNT_HEADING_ID)
+  })
+
+  it('com a conta aberta, "Manter a conta" volta ao Quartel-General', async () => {
+    const fetchMock = stubAuthedRoutes()
+    const store = new SessionStore(() => Promise.resolve(db))
+    await store.bootstrap()
+    window.history.replaceState(null, '', `${APP_PATHS.deleteAccount}#token=segredo-gate`)
+    renderWithI18n(<AccountGate store={store} workerRegistration={null} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Manter a conta' }))
+
+    await waitFor(() => expect(document.activeElement?.id).toBe(HEADQUARTERS_HEADING_ID))
+    expect(screen.getByTestId('headquarters')).toBeVisible()
+    expect(store.getSnapshot().status).toBe('authenticated')
+    expect(requestsTo(fetchMock, 'POST /api/account-deletion/confirm')).toHaveLength(0)
+  })
+
+  it('com a conta aberta, "Abrir Conta" leva o foco ao titulo da pagina Conta', async () => {
+    stubAuthedRoutes()
+    const store = new SessionStore(() => Promise.resolve(db))
+    await store.bootstrap()
+    window.history.replaceState(null, '', APP_PATHS.deleteAccount)
+    renderWithI18n(<AccountGate store={store} workerRegistration={null} />)
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Abrir Conta' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Conta e sessões' })).toHaveFocus(),
+    )
+    expect(document.activeElement?.id).toBe(SESSIONS_HEADING_ID)
+    expect(window.location.pathname).toBe(APP_PATHS.sessions)
+  })
+
+  it.each([
+    ['"Abrir Conta"', '', () => screen.findByRole('link', { name: 'Abrir Conta' })],
+    [
+      '"Manter a conta"',
+      '#token=segredo-gate',
+      () => screen.findByRole('button', { name: 'Manter a conta' }),
+    ],
+  ])('sem conta aberta, %s leva o foco ao titulo da entrada', async (_name, hash, control) => {
+    routeFetch({ 'GET /api/me': () => new Response('nope', { status: 401 }) })
+    const store = new SessionStore(() => Promise.resolve(db))
+    window.history.replaceState(null, '', `${APP_PATHS.deleteAccount}${hash}`)
+    renderWithI18n(<AccountGate store={store} workerRegistration={null} />)
+    await waitFor(() => expect(store.getSnapshot().status).toBe('error'))
+
+    fireEvent.click(await control())
+
+    expect(await screen.findByTestId('login-page')).toBeVisible()
+    await waitFor(() => expect(document.activeElement?.id).toBe(ACCOUNT_HEADING_ID))
   })
 })

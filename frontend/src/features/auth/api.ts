@@ -23,12 +23,12 @@ export type AuthProvidersRead = { google: boolean }
 export type PasswordChangeRead = { status: 'ok'; revoked_sessions: number; csrf_token: string }
 type AcceptedRead = { status: 'accepted' }
 type OkRead = { status: 'ok' }
-function invalid(): never {
+export function invalid(): never {
   throw new ApiError('A resposta de acesso chegou num formato inesperado.', 200, null, {
     kind: 'format',
   })
 }
-function object(value: unknown): Record<string, unknown> {
+export function object(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return invalid()
   return value as Record<string, unknown>
 }
@@ -36,7 +36,7 @@ function text(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) return invalid()
   return value
 }
-function uuid(value: unknown): string {
+export function uuid(value: unknown): string {
   const result = text(value)
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result))
     return invalid()
@@ -88,7 +88,7 @@ function status<T extends 'accepted' | 'ok'>(value: unknown, wanted: T): { statu
   if (object(value).status !== wanted) return invalid()
   return { status: wanted }
 }
-const publicOptions = (csrfToken: string): PostOptions => ({
+export const publicOptions = (csrfToken: string): PostOptions => ({
   auth: 'bootstrap',
   csrfToken,
   timeoutMs: MUTATION_TIMEOUT_MS,

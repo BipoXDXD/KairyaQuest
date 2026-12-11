@@ -8,6 +8,8 @@ import {
   SessionChangedError,
   type SessionContext,
 } from '../../shared/api/sessionContext'
+import { openStorage } from '../../shared/i18n/locale'
+import { clearDeviceMarks } from '../../shared/storage/deviceMarks'
 import { openLocalDatabase, type LocalDatabase } from '../../shared/storage/localDatabase'
 import { requestResult } from '../../shared/storage/codecs'
 import { LocalStorageError } from '../../shared/storage/types'
@@ -198,6 +200,27 @@ export class SessionStore {
       )
         this.publish({ ...anonymous, status: 'error', error })
       throw error
+    }
+  }
+  /**
+   * Limpa o aparelho depois que o servidor confirmou a exclusão da conta. Outra
+   * conta ativa não é afetada: nem a memória, nem os dados, nem as marcas.
+   */
+  async purgeDeletedAccount(accountId: string): Promise<void> {
+    const remembered = this.state.scope
+    // Antes do banco: se ele nunca responder, a conta excluída não fica aberta na tela.
+    if (remembered?.accountId === accountId) this.invalidateMemory()
+    try {
+      const database = await this.getDatabase()
+      // Outra aba pode já ter bloqueado a sessão no banco; a memória ainda sabe de quem era.
+      const current = (await database.readActiveSession()) ?? remembered
+      // Sem conta ativa (sessão vencida), as marcas podem ser da excluída e também saem.
+      if (current === null || current.accountId === accountId)
+        clearDeviceMarks(openStorage(() => window.localStorage))
+      await database.purgeAccount(accountId)
+    } finally {
+      // De novo no fim, e mesmo com falha: um bootstrap em voo pode ter publicado a conta no meio.
+      if (this.state.scope?.accountId === accountId) this.invalidateMemory()
     }
   }
   private begin(): number {

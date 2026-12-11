@@ -89,6 +89,19 @@ async function readOwnerEpoch(tx: IDBTransaction, ownerId: string): Promise<numb
   return value
 }
 
+/**
+ * O id da última sessão encerrada neste navegador. O cookie dela pode continuar
+ * vivo se a saída não chegou ao servidor, então só essa sessão fica barrada: um id
+ * diferente só nasce de um login novo, por senha ou pelo Google.
+ *
+ * Versões anteriores gravavam `true`, sem dizer qual sessão saiu. Essa marca não
+ * bloqueia, senão quem saiu de uma conta Google nunca mais entraria neste navegador.
+ */
+async function readSignedOutSession(tx: IDBTransaction): Promise<string | null> {
+  const value = await requestResult<unknown>(tx.objectStore('local_session').get('signed_out'))
+  return typeof value === 'string' ? value : null
+}
+
 /** Conserva a última época aceita da conta, mesmo quando outra conta assume active. */
 async function recordOwnerEpoch(tx: IDBTransaction, scope: SessionScope): Promise<void> {
   const known = await readOwnerEpoch(tx, scope.accountId)
@@ -200,7 +213,7 @@ export class LocalDatabase {
       }
       await requestResult(store.put(sessionRecord(scope), ACTIVE_SESSION_KEY))
       await recordOwnerEpoch(tx, scope)
-      // Only an explicit login uses activateSession; bootstrap uses confirmSession.
+      // Só o login por senha passa por aqui; a volta do Google usa confirmSession.
       await requestResult(store.delete('signed_out'))
     })
   }
@@ -211,15 +224,11 @@ export class LocalDatabase {
       ['local_session', 'pending_revocations'],
       'readonly',
       async (tx) => {
-        const marker = await requestResult(tx.objectStore('local_session').openCursor('signed_out'))
-        if (marker !== null) {
-          if (marker.value !== true)
-            throw new LocalStorageError('invalid_schema', 'O bloqueio de saída local é inválido.')
+        if ((await readSignedOutSession(tx)) === scope.sessionId)
           throw new LocalStorageError(
             'stale_session',
             'Entre novamente para reabrir os dados locais.',
           )
-        }
         const pending = await requestResult(
           tx.objectStore('pending_revocations').openCursor(scope.sessionId),
         )
@@ -257,12 +266,12 @@ export class LocalDatabase {
   private activateBootstrapSession(scope: SessionScope): Promise<void> {
     return this.transaction(['local_session', 'pending_revocations'], 'readwrite', async (tx) => {
       const store = tx.objectStore('local_session')
-      const marker = await requestResult(store.openCursor('signed_out'))
+      const signedOut = await readSignedOutSession(tx)
       const pending = await requestResult(
         tx.objectStore('pending_revocations').openCursor(scope.sessionId),
       )
       if (
-        marker !== null ||
+        signedOut === scope.sessionId ||
         (pending !== null && (pending.value as PendingRevocation).state === 'pending')
       )
         throw new LocalStorageError(
@@ -277,6 +286,7 @@ export class LocalDatabase {
         await recordOwnerEpoch(tx, current)
       await requestResult(store.put(sessionRecord(scope), ACTIVE_SESSION_KEY))
       await recordOwnerEpoch(tx, scope)
+      await requestResult(store.delete('signed_out'))
     })
   }
 
@@ -313,7 +323,10 @@ export class LocalDatabase {
       await requestResult(local.put(floor + 1, 'epoch'))
       if (active === null || sameScope(active, scope)) {
         await requestResult(local.delete(ACTIVE_SESSION_KEY))
-        await requestResult(local.put(true, 'signed_out'))
+        // Sem sessão ativa, quem pede é uma aba antiga: a marca que já existe é a da
+        // última sessão, dona do cookie que ainda pode estar vivo.
+        if (active !== null || (await readSignedOutSession(tx)) === null)
+          await requestResult(local.put(scope.sessionId, 'signed_out'))
       }
       await requestResult(local.delete(range))
       for (const name of OWNER_DATA_STORES) await requestResult(tx.objectStore(name).delete(range))
@@ -327,6 +340,30 @@ export class LocalDatabase {
         if (cursor !== null && (cursor.value as PendingRevocation).state === 'available')
           await requestResult(cursor.delete())
       }
+    })
+  }
+
+  /**
+   * Apaga tudo o que o aparelho guarda de uma conta excluída no servidor. Não
+   * exige sessão: o link pode ser aberto com a sessão vencida, ou com outra conta
+   * ativa, que fica intacta. A época avança para barrar validações já em voo.
+   */
+  purgeAccount(accountId: string): Promise<void> {
+    return this.transaction(STORES, 'readwrite', async (tx) => {
+      const active = await readStoredScope(tx)
+      const floor = Math.max(await readEpoch(tx), active?.epoch ?? 0)
+      if (floor === Number.MAX_SAFE_INTEGER)
+        throw new LocalStorageError('invalid_schema', 'O contador de sessões local esgotou.')
+      const local = tx.objectStore('local_session')
+      await requestResult(local.put(floor + 1, 'epoch'))
+      if (active !== null && active.accountId === accountId) {
+        await requestResult(local.delete(ACTIVE_SESSION_KEY))
+        await requestResult(local.put(active.sessionId, 'signed_out'))
+        await requestResult(tx.objectStore('pending_revocations').delete(active.sessionId))
+      }
+      const range = IDBKeyRange.bound([accountId], [accountId, []])
+      await requestResult(local.delete(range))
+      for (const name of OWNER_DATA_STORES) await requestResult(tx.objectStore(name).delete(range))
     })
   }
 

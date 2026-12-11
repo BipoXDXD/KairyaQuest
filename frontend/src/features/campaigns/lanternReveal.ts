@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
+import { LANTERN_REVEAL_KEY } from '../../shared/storage/deviceMarks'
 
-/** A chave do `localStorage` com o último dia cuja lanterna acesa foi vista. */
-export const LANTERN_REVEAL_KEY = 'kairyaquest.lanternRevealSeen'
+export { LANTERN_REVEAL_KEY }
 
 /**
  * Se a lanterna acesa de `day` ainda não foi vista. Sem storage, ou com o
