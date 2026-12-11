@@ -87,6 +87,7 @@ from kairyaquest.modules.flashcards.suggestions import cards_prompts
 from kairyaquest.modules.missions.cycle_router import router as cycle_router
 from kairyaquest.modules.missions.domain import FalhaDaAvaliacao, TransicaoIlegalError
 from kairyaquest.modules.missions.router import router as missions_router
+from kairyaquest.modules.privacy.router import router as privacy_router
 from kairyaquest.modules.progression.router import router as progression_router
 from kairyaquest.modules.subjects.router import router as subjects_router
 from kairyaquest.modules.tutoring import domain as tutoring_domain
@@ -235,6 +236,7 @@ app.include_router(evaluation_router)
 app.include_router(flashcards_router)
 app.include_router(users_router)
 app.include_router(auth_router)
+app.include_router(privacy_router)
 # Registra handlers proprios de flashcards antes dos globais de `main.py`
 # para preservar o mapeamento canonico de `CodigoDeErro` dos erros de IA e provedor.
 register_flashcards_exception_handlers(app)

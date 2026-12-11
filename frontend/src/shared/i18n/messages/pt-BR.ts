@@ -22,6 +22,7 @@ import { phase7AccountCampaignsPtBR } from './phase7AccountCampaigns.pt-BR'
 import { phase7AreasPtBR } from './phase7Areas.pt-BR'
 import { phase7LegalPtBR } from './phase7Legal.pt-BR'
 import { phase7ShellHqPtBR } from './phase7ShellHq.pt-BR'
+import { phase8PrivacyPtBR } from './phase8Privacy.pt-BR'
 
 export const ptBR = {
   'shell.locale.label': 'Idioma',
@@ -1332,4 +1333,5 @@ export const ptBR = {
   ...phase7ShellHqPtBR,
   ...phase7AccountCampaignsPtBR,
   ...phase7AreasPtBR,
+  ...phase8PrivacyPtBR,
 } as const

@@ -70,6 +70,7 @@ KairyaQuest/
 │       ├── tutoring/          # conversa, provedor e propostas confirmáveis
 │       ├── progression/       # XP, níveis e conquistas
 │       ├── evaluation/        # avaliação das evidências pela tutora
+│       ├── privacy/           # exportação dos dados do aluno
 │       └── users/             # idioma do usuário e /api/me
 ├── alembic/                   # migrações; versões 0001 a 0012
 ├── tests/                     # testes Python unitários e de integração
@@ -230,14 +231,14 @@ consumido por `missions`).
 
 ## 3. Responsabilidades por camada
 
-### Backend — `missions`, `tutoring`, `progression`, `evaluation` e `users` existem; o resto é contrato
+### Backend — `missions`, `tutoring`, `progression`, `evaluation`, `users` e `privacy` existem; o resto é contrato
 
 Conforme o README §3. A coluna **Estado** diz se a camada já tem um arquivo
 real, e em qual módulo.
 
 | Camada | Responsabilidade | O que **não** faz | Estado |
 |---|---|---|---|
-| `router.py` | Coordena HTTP: recebe a requisição validada, chama o serviço, torna a transação permanente e devolve o contrato de saída. | Não contém regra de negócio nem acesso direto ao banco. Não trata erro: os erros de domínio sobem e `main.py` os traduz. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`) |
+| `router.py` | Coordena HTTP: recebe a requisição validada, chama o serviço, torna a transação permanente e devolve o contrato de saída. | Não contém regra de negócio nem acesso direto ao banco. Não trata erro: os erros de domínio sobem e `main.py` os traduz. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`, `privacy`) |
 | `schemas.py` | Contratos de entrada e saída (Pydantic): a fronteira entre o mundo externo e o interno. | Não é o modelo de persistência. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`) |
 | `service.py` | Executa o caso de uso: orquestra domínio e persistência, decide o que é sucesso e o que é falha. | Não conhece `Request`, `Response` nem código HTTP. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`) |
 | `domain.py` | Concentra as regras, independentes de framework: transições de estado válidas, cálculo de XP, duração real (`missions`); enums e transição da ação (`tutoring`); a curva de nível e o catálogo de conquistas (`progression`, D). | Não importa SQLAlchemy, FastAPI nem nada de I/O. | existe (`missions`, `tutoring`, `progression`) |
@@ -317,6 +318,24 @@ só pela função de leitura `ler_idioma`, por `tutoring.service` e
 tem uma exceção à regra "não trata erro": a `RotaQueRecusaCampoExtra` troca o
 `RequestValidationError` com `extra_forbidden` por `CampoDesconhecidoError`,
 sem montar resposta; o 400 continua sendo traduzido em `main.py`.
+
+**O módulo `privacy` (Fase 8).** Entrega ao aluno os próprios dados e não tem
+tabela própria:
+
+- `classification.py` (`TABLES`) diz, para **toda** tabela do `Base.metadata`,
+  quais colunas saem no arquivo, quais ficam fora e por quê, e como as linhas do
+  aluno são achadas para apagar. Tabela ou coluna nova sem classificação reprova
+  `tests/unit/test_privacy_classification.py`;
+- `export_service.py` (`export_account`) monta o JSON em uma transação
+  `REPEATABLE READ`, com uma consulta por tabela;
+- `router.py` expõe `GET /api/me/export`: `200` com o arquivo em anexo
+  (`kairyaquest-export-AAAA-MM-DD.json`, data em UTC), `401` sem sessão e `429`
+  depois de 3 exportações por hora na mesma conta (`enforce_account_limit`). Não
+  há limite por origem: alunos na mesma rede dividem o IP.
+
+Arestas: `privacy` importa os modelos de `users`, `missions`, `progression`,
+`subjects`, `flashcards` e `tutoring`, além das dependências de autenticação de
+`users`. Só `main.py` o importa, e por isso não forma par nos dois sentidos.
 
 **`evaluation/errors.py`, e por que `core/` não tem módulos.**
 `AvaliacaoFalhouError(falha)` é o erro da falha **já gravada** (E13). Nasceu em

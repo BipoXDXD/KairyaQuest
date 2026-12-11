@@ -66,7 +66,8 @@ describe('DeckImportExportPanel', () => {
     expect(onExport).toHaveBeenCalledWith(2, 'json')
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(clickSpy).toHaveBeenCalledTimes(1)
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:test-url')
+    // A URL continua valendo: o navegador pode ler o arquivo depois do clique.
+    expect(revokeObjectURL).not.toHaveBeenCalled()
     expect(screen.getByTestId('deck-export-status')).toHaveTextContent(
       'Arquivo deck-2.json pronto para download.',
     )

@@ -8,6 +8,7 @@ import {
 } from 'react'
 import {
   CoachingPreferencesSection,
+  DataPrivacySection,
   LegalFooterLinks,
   LoginForm,
   PasswordReset,
@@ -29,13 +30,14 @@ import { ACCOUNT_HEADING_ID, NOT_FOUND_HEADING_ID, SESSIONS_HEADING_ID } from '.
 
 const HERO_PILLAR_KEYS = ['auth.hero.pillar1', 'auth.hero.pillar2', 'auth.hero.pillar3'] as const
 
-type AccountTabId = 'profile' | 'coaching' | 'cosmetics' | 'sessions'
+type AccountTabId = 'profile' | 'coaching' | 'cosmetics' | 'sessions' | 'data'
 
 const ACCOUNT_TABS: readonly { id: AccountTabId; labelKey: MessageKey }[] = [
   { id: 'profile', labelKey: 'auth.sessions.tabs.profile' },
   { id: 'coaching', labelKey: 'auth.sessions.tabs.coaching' },
   { id: 'cosmetics', labelKey: 'auth.sessions.tabs.cosmetics' },
   { id: 'sessions', labelKey: 'auth.sessions.tabs.sessions' },
+  { id: 'data', labelKey: 'auth.sessions.tabs.data' },
 ]
 
 function nextTabIndex(key: string, currentIndex: number, count: number): number | null {
@@ -318,6 +320,8 @@ export function SessionsPage({
             onLoggedOut={onLoggedOut}
           />
         )
+      case 'data':
+        return <DataPrivacySection scope={scope} activity={activity} readOnly={readOnly} />
     }
   }
 

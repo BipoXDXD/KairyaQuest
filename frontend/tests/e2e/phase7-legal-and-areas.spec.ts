@@ -166,6 +166,7 @@ test('elevação RPG de estudos em Desktop (1440x900) e Mobile (390x844): HQ 8/4
     const tabCoaching = page.getByTestId('account-tab-coaching')
     const tabCosmetics = page.getByTestId('account-tab-cosmetics')
     const tabSessions = page.getByTestId('account-tab-sessions')
+    const tabData = page.getByTestId('account-tab-data')
 
     await expect(tabProfile).toHaveAttribute('aria-selected', 'true')
     await tabProfile.focus()
@@ -181,6 +182,9 @@ test('elevação RPG de estudos em Desktop (1440x900) e Mobile (390x844): HQ 8/4
     await expectCleanLayoutAndAxe(page)
 
     await page.keyboard.press('End')
+    await expect(tabData).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('account-data-section')).toBeVisible()
+    await page.keyboard.press('ArrowLeft')
     await expect(tabSessions).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('auth-session-list')).toBeVisible()
     await page.keyboard.press('Home')

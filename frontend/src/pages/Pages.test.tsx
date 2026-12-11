@@ -2,6 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActivityCoordinator } from '../pwa/activityCoordinator'
 import { setSessionContext } from '../shared/api/sessionContext'
 import { openLocalDatabase } from '../shared/storage/localDatabase'
 import type { SessionScope } from '../shared/types/account'
@@ -155,11 +156,21 @@ describe('Pages: Drafts e AccountPages', () => {
     const tabCoaching = screen.getByTestId('account-tab-coaching')
     const tabCosmetics = screen.getByTestId('account-tab-cosmetics')
     const tabSessions = screen.getByTestId('account-tab-sessions')
+    const tabData = screen.getByTestId('account-tab-data')
+    expect(screen.getAllByRole('tab')).toEqual([
+      tabProfile,
+      tabCoaching,
+      tabCosmetics,
+      tabSessions,
+      tabData,
+    ])
     expect(tabProfile).toHaveAttribute('aria-selected', 'true')
     expect(tabProfile).toHaveClass('min-h-11')
     expect(tabCoaching).toHaveAttribute('aria-selected', 'false')
     expect(tabCosmetics).toHaveAttribute('aria-selected', 'false')
     expect(tabSessions).toHaveAttribute('aria-selected', 'false')
+    expect(tabData).toHaveAttribute('aria-selected', 'false')
+    expect(tabData).toHaveClass('min-h-11')
     expect(requestsTo(fetchMock, 'GET /api/auth/sessions')).toHaveLength(0)
 
     const sessionsFooter = within(screen.getByTestId('sessions-page')).getByRole('navigation', {
@@ -208,15 +219,29 @@ describe('Pages: Drafts e AccountPages', () => {
     expect(tabProfile).toHaveFocus()
 
     fireEvent.keyDown(tabProfile, { key: 'ArrowLeft' })
+    expect(tabData).toHaveAttribute('aria-selected', 'true')
+    expect(tabData).toHaveFocus()
+    expect(screen.getByRole('tabpanel', { name: 'Seus dados' })).toContainElement(
+      screen.getByTestId('account-data-section'),
+    )
+
+    fireEvent.keyDown(tabData, { key: 'ArrowLeft' })
     expect(tabSessions).toHaveAttribute('aria-selected', 'true')
     expect(tabSessions).toHaveFocus()
     expect(await screen.findByText('Nenhuma sessão encontrada.')).toBeVisible()
 
-    fireEvent.keyDown(tabSessions, { key: 'End' })
-    expect(tabSessions).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(tabSessions, { key: 'ArrowRight' })
+    expect(tabData).toHaveAttribute('aria-selected', 'true')
 
-    fireEvent.keyDown(tabSessions, { key: 'Escape' })
-    expect(tabSessions).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(tabData, { key: 'ArrowRight' })
+    expect(tabProfile).toHaveAttribute('aria-selected', 'true')
+
+    fireEvent.keyDown(tabProfile, { key: 'End' })
+    expect(tabData).toHaveAttribute('aria-selected', 'true')
+    expect(tabData).toHaveFocus()
+
+    fireEvent.keyDown(tabData, { key: 'Escape' })
+    expect(tabData).toHaveAttribute('aria-selected', 'true')
 
     expect((await axe.run(sessions.container)).violations).toEqual([])
     setSessionContext({ scope: null, csrfToken: null })
@@ -233,5 +258,30 @@ describe('Pages: Drafts e AccountPages', () => {
     fireEvent.click(homeLink)
     expect(onNavigateHome).toHaveBeenCalledTimes(1)
     notFound.unmount()
+  })
+
+  it('SessionsPage mantém um só download ao trocar de aba e o registra como atividade', async () => {
+    const scope = { ...scopeA, sessionId: '44444444-4444-4444-8444-444444444444' }
+    setSessionContext({ scope, csrfToken: 'csrf-data' })
+    const fetchMock = routeFetch({
+      'GET /api/me/export': () => new Promise<Response>(() => undefined),
+      'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
+    })
+    const activity = new ActivityCoordinator()
+    const view = renderWithI18n(<SessionsPage scope={scope} activity={activity} />)
+
+    fireEvent.click(screen.getByTestId('account-tab-data'))
+    fireEvent.click(screen.getByTestId('account-export-download'))
+    expect(activity.getSnapshot().busy).toBe(true)
+
+    fireEvent.click(screen.getByTestId('account-tab-sessions'))
+    expect(await screen.findByText('Nenhuma sessão encontrada.')).toBeVisible()
+    fireEvent.click(screen.getByTestId('account-tab-data'))
+    fireEvent.click(screen.getByTestId('account-export-download'))
+
+    expect(requestsTo(fetchMock, 'GET /api/me/export')).toHaveLength(1)
+    expect(screen.getByTestId('account-export-download')).toHaveAttribute('aria-busy', 'true')
+    setSessionContext({ scope: null, csrfToken: null })
+    view.unmount()
   })
 })

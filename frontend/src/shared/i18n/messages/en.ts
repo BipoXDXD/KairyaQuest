@@ -13,6 +13,7 @@ import { phase7AccountCampaignsEn } from './phase7AccountCampaigns.en'
 import { phase7AreasEn } from './phase7Areas.en'
 import { phase7LegalEn } from './phase7Legal.en'
 import { phase7ShellHqEn } from './phase7ShellHq.en'
+import { phase8PrivacyEn } from './phase8Privacy.en'
 
 /**
  * As mesmas chaves de `ptBR`; o `satisfies` reprova chave faltando ou sobrando.
@@ -1351,4 +1352,5 @@ export const en = {
   ...phase7ShellHqEn,
   ...phase7AccountCampaignsEn,
   ...phase7AreasEn,
+  ...phase8PrivacyEn,
 } as const satisfies Messages

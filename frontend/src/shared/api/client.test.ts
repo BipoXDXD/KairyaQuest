@@ -262,6 +262,14 @@ describe('client', () => {
         await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS)
         expect(await timedOut).toBeInstanceOf(ApiTimeoutError)
 
+        const settled = vi.fn()
+        const longer = failureOf(requestText('/export', { timeoutMs: READ_TIMEOUT_MS + 1 }))
+        void longer.then(settled)
+        await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS)
+        expect(settled).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(await longer).toBeInstanceOf(ApiTimeoutError)
+
         const controller = new AbortController()
         const aborted = failureOf(requestText('/export', { signal: controller.signal }))
         controller.abort()

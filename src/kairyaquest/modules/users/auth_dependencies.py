@@ -1,10 +1,14 @@
 """Fronteiras HTTP: origem, contexto CSRF, identidade e contagem durável."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from ipaddress import ip_address
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, Request, Response
+from sqlalchemy.orm import Session
 
 from kairyaquest.core.clock import Clock, get_clock
 from kairyaquest.core.config import ConfiguracaoDeAuth
@@ -160,6 +164,47 @@ def trusted_client_origin(request: Request, config: ConfiguracaoDeAuth) -> str:
     return addresses[0]
 
 
+def _abuse_key(config: ConfiguracaoDeAuth) -> bytes:
+    assert config.auth_abuse_secret is not None
+    return config.auth_abuse_secret.get_secret_value().encode()
+
+
+@contextmanager
+def _durable_attempt(session: Session) -> Iterator[None]:
+    """Commita a tentativa no sucesso e na recusa.
+
+    Credencial errada, token vencido ou falha no negócio não a desfazem.
+    """
+    try:
+        yield
+    except AuthenticationRateLimitError:
+        session.commit()
+        raise
+    session.commit()
+
+
+def _consume_identifier_limit(
+    session: Session,
+    config: ConfiguracaoDeAuth,
+    clock: Clock,
+    *,
+    purpose: str,
+    identifier: str,
+    limit: int,
+    window: timedelta,
+) -> None:
+    consume_auth_limit(
+        session,
+        scope=purpose + ".email",
+        key_hash=pseudonymize_identifier(
+            identifier.casefold(), secret=_abuse_key(config)
+        ),
+        limit=limit,
+        window=window,
+        clock=clock,
+    )
+
+
 def enforce_auth_limits(
     request: Request,
     session: SessaoDaRequisicao,
@@ -169,8 +214,6 @@ def enforce_auth_limits(
     purpose: str,
     email: str | None = None,
 ) -> None:
-    assert config.auth_abuse_secret is not None
-    key = config.auth_abuse_secret.get_secret_value().encode()
     login = purpose == "login"
     window = timedelta(minutes=1) if login else timedelta(hours=1)
     origin_limit = (
@@ -183,28 +226,48 @@ def enforce_auth_limits(
         if login
         else config.auth_request_email_per_hour
     )
-    try:
+    with _durable_attempt(session):
         consume_auth_limit(
             session,
             scope=purpose + ".origin",
             key_hash=pseudonymize_identifier(
-                trusted_client_origin(request, config), secret=key
+                trusted_client_origin(request, config), secret=_abuse_key(config)
             ),
             limit=origin_limit,
             window=window,
             clock=clock,
         )
         if email is not None:
-            consume_auth_limit(
+            _consume_identifier_limit(
                 session,
-                scope=purpose + ".email",
-                key_hash=pseudonymize_identifier(email.casefold(), secret=key),
+                config,
+                clock,
+                purpose=purpose,
+                identifier=email,
                 limit=email_limit,
                 window=window,
-                clock=clock,
             )
-    except AuthenticationRateLimitError:
-        session.commit()
-        raise
-    # Credencial errada, token vencido ou falha no negócio não desfazem tentativas.
-    session.commit()
+
+
+def enforce_account_limit(
+    session: Session,
+    config: ConfiguracaoDeAuth,
+    clock: Clock,
+    *,
+    purpose: str,
+    account_id: UUID,
+) -> None:
+    """Limite por hora de uma conta já autenticada, sem contar a origem.
+
+    Alunos na mesma rede dividem o IP, e aqui a conta já identifica quem pede.
+    """
+    with _durable_attempt(session):
+        _consume_identifier_limit(
+            session,
+            config,
+            clock,
+            purpose=purpose,
+            identifier=str(account_id),
+            limit=config.auth_request_email_per_hour,
+            window=timedelta(hours=1),
+        )
