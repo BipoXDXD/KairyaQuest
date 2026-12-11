@@ -1230,16 +1230,37 @@ def test_acerto_de_conta_inexistente_recusa_sem_criar_buckets(
         assert counters(session) == {}
 
 
-@pytest.mark.parametrize("settlement_first", [True, False])
-def test_corrida_acerto_e_fim_da_chamada_devolve_a_vaga_uma_vez(
-    ai_factory: sessionmaker[Session], banco_migrado: Engine, settlement_first: bool
+@pytest.mark.parametrize(
+    ("call", "settlement_first", "requests", "tokens"),
+    [
+        ("finish", True, 1, 150),
+        ("finish", False, 1, 150),
+        # O acerto chega antes do envio: nada foi enviado, e o custo volta.
+        ("dispatch", True, 0, 0),
+        # O envio ja foi marcado: o acerto rele `dispatching` e mantem o custo.
+        ("dispatch", False, 1, 150),
+    ],
+)
+def test_corrida_acerto_e_chamada_devolve_a_vaga_uma_vez(
+    ai_factory: sessionmaker[Session],
+    banco_migrado: Engine,
+    call: str,
+    settlement_first: bool,
+    requests: int,
+    tokens: int,
 ) -> None:
     """Quem chega depois espera a trava do usuario e rele o estado.
 
     A vaga de outro aluno fica em uso: uma devolucao dupla a levaria a zero."""
     user, other = account(ai_factory), account(ai_factory)
     with ai_factory() as session:
-        reservation = reserve_in_state(session, user, AIReservationState.DISPATCHING)
+        reservation = reserve_in_state(
+            session,
+            user,
+            AIReservationState.RESERVED
+            if call == "dispatch"
+            else AIReservationState.DISPATCHING,
+        )
         reserve_in_state(session, other, AIReservationState.DISPATCHING)
         session.commit()
     connected = threading.Event()
@@ -1251,7 +1272,12 @@ def test_corrida_acerto_e_fim_da_chamada_devolve_a_vaga_uma_vez(
         )
         session.execute(delete(User).where(User.id == user))
 
-    def finish(session: Session) -> None:
+    def advance(session: Session) -> None:
+        if call == "dispatch":
+            service.mark_ai_dispatched(
+                session, reservation_id=reservation.id, clock=lambda: NOW
+            )
+            return
         service.finalize_ai_request(
             session,
             reservation_id=reservation.id,
@@ -1266,14 +1292,14 @@ def test_corrida_acerto_e_fim_da_chamada_devolve_a_vaga_uma_vez(
             connected.set()
             if settlement_first:
                 with pytest.raises(AIReservationNotFoundError):
-                    finish(session)
+                    advance(session)
             else:
                 settle(session)
             session.commit()
 
     with ai_factory() as holder, ThreadPoolExecutor(max_workers=1) as executor:
         holder_pid = holder.scalar(text("SELECT pg_backend_pid()"))
-        (settle if settlement_first else finish)(holder)
+        (settle if settlement_first else advance)(holder)
         task = executor.submit(waiting)
         try:
             assert connected.wait(10)
@@ -1284,8 +1310,8 @@ def test_corrida_acerto_e_fim_da_chamada_devolve_a_vaga_uma_vez(
     with ai_factory() as session:
         assert counters(session) == {
             "global:concurrency": (0, 0, 1),
-            "global:day:2026-12-05": (2, 300, 0),
-            "global:minute:2026-12-05T15:00+00:00": (2, 300, 0),
+            "global:day:2026-12-05": (1 + requests, 150 + tokens, 0),
+            "global:minute:2026-12-05T15:00+00:00": (1 + requests, 150 + tokens, 0),
             f"user:{other}:concurrency": (0, 0, 1),
             f"user:{other}:day:2026-12-05": (1, 150, 0),
         }

@@ -33,7 +33,9 @@ from integration.provedor_falso import (
     dados_do_contexto,
 )
 from kairyaquest.core.errors import MensagemEmAndamentoError, OperacaoReutilizadaError
-from kairyaquest.modules.ai_usage.domain import AIRequestKind
+from kairyaquest.modules.ai_usage.domain import AIRequestKind, AIReservationState
+from kairyaquest.modules.ai_usage.errors import AIReservationNotFoundError
+from kairyaquest.modules.ai_usage.models import AIReservationRecord
 from kairyaquest.modules.ai_usage.service import reserve_ai_request
 from kairyaquest.modules.missions.cycle_service import (
     NovaDiaria,
@@ -48,6 +50,7 @@ from kairyaquest.modules.tutoring.domain import (
     RESPOSTA_LONGA,
     CodigoDoStream,
     EstadoDaAcao,
+    Papel,
     StatusDaMensagem,
 )
 from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
@@ -501,6 +504,87 @@ def test_desconexao_com_a_conta_excluida_fecha_sem_erro(
 
     gerador.close()
     assert restos_da_conta(fabrica, conta) == ({}, 1)
+
+
+# --- A conta viva com linha faltando: defeito, e nao fim normal -----------
+
+
+def _apagar_reserva(fabrica: sessionmaker[Session], conta: int) -> None:
+    """A reserva some sem a exclusao da conta: a vaga fica presa."""
+    with fabrica() as sessao:
+        sessao.execute(
+            delete(AIReservationRecord).where(AIReservationRecord.user_id == conta)
+        )
+        sessao.commit()
+
+
+def _status_da_resposta(fabrica: sessionmaker[Session], conta: int) -> StatusDaMensagem:
+    with fabrica() as sessao:
+        return sessao.scalars(
+            select(TutorMessage.status).where(
+                TutorMessage.user_id == conta, TutorMessage.role == Papel.TUTORA
+            )
+        ).one()
+
+
+def test_reserva_ausente_no_despacho_com_a_conta_viva_propaga(
+    fabrica: sessionmaker[Session], tutoria: Tutoria, conta: int
+) -> None:
+    provedor = _ProvedorComAcaoNoFim()
+    gerador = _turno_da_conta(fabrica, replace(tutoria, provedor=provedor), conta)
+    assert isinstance(next(gerador), PerguntaGravada)
+    _apagar_reserva(fabrica, conta)
+
+    with pytest.raises(AIReservationNotFoundError):
+        next(gerador)
+    assert provedor.chamadas == 0
+    assert _status_da_resposta(fabrica, conta) is StatusDaMensagem.GERANDO
+
+
+@pytest.mark.parametrize("provedor_falha", [True, False], ids=["falha", "final"])
+def test_reserva_ausente_no_fim_do_turno_com_a_conta_viva_propaga(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    conta: int,
+    provedor_falha: bool,
+) -> None:
+    def antes_do_fim() -> None:
+        _apagar_reserva(fabrica, conta)
+        if provedor_falha:
+            raise ProvedorIndisponivelError("o provedor caiu")
+
+    provedor = _ProvedorComAcaoNoFim(antes_do_fim)
+    gerador = _turno_da_conta(fabrica, replace(tutoria, provedor=provedor), conta)
+
+    with pytest.raises(AIReservationNotFoundError):
+        list(gerador)
+    assert _status_da_resposta(fabrica, conta) is StatusDaMensagem.GERANDO
+
+
+def test_resposta_ausente_com_a_conta_viva_nao_liquida_a_reserva(
+    fabrica: sessionmaker[Session], tutoria: Tutoria, conta: int
+) -> None:
+    def apagar_resposta() -> None:
+        with fabrica() as sessao:
+            sessao.execute(
+                delete(TutorMessage).where(
+                    TutorMessage.user_id == conta, TutorMessage.role == Papel.TUTORA
+                )
+            )
+            sessao.commit()
+
+    provedor = _ProvedorComAcaoNoFim(apagar_resposta)
+    gerador = _turno_da_conta(fabrica, replace(tutoria, provedor=provedor), conta)
+
+    with pytest.raises(AssertionError):
+        list(gerador)
+    with fabrica() as sessao:
+        estado = sessao.scalar(
+            select(AIReservationRecord.state).where(
+                AIReservationRecord.user_id == conta
+            )
+        )
+    assert estado is AIReservationState.DISPATCHING
 
 
 # --- O reenvio -------------------------------------------------------------
