@@ -52,8 +52,8 @@ TABLES: Mapping[str, TableRule] = {
             "canonical_email": "forma normalizada do e-mail já exportado",
             "password_hash": _SEGREDO,
             "security_generation": _SEGREDO,
-            "created_at": "controle interno da credencial",
-            "updated_at": "controle interno da credencial",
+            "created_at": "no cadastro, repete a data de criação da conta já exportada",
+            "updated_at": "data técnica: muda com a senha e com a verificação",
         },
     ),
     "user_oauth_identities": TableRule(

@@ -47,6 +47,10 @@ def export_account(session: Session, *, user_id: int, clock: Clock) -> ExportFil
     escolhido antes da primeira instrucao. Encerrar a transacao cabe a quem
     chama.
     """
+    if session.in_transaction():
+        # O SQLAlchemy so avisaria e seguiria no isolamento anterior: o arquivo
+        # sairia incoerente com cara de correto.
+        raise RuntimeError("a exportacao exige uma sessao sem transacao aberta")
     session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     exported_at = clock().astimezone(UTC)
     leitor = _Leitor(session, user_id)

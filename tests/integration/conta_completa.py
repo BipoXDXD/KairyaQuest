@@ -4,7 +4,7 @@ Serve a exportacao e a exclusao. Os textos trazem aspas, emoji e quebra de
 linha de proposito: e o que um arquivo mal serializado perderia.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -86,8 +86,8 @@ from kairyaquest.modules.users.auth_models import (
 )
 from kairyaquest.modules.users.models import User, UserCoachingPreference
 
-# O segredo com que as chaves de `auth_rate_buckets` sao pseudonimizadas aqui;
-# um teste HTTP precisa configurar o app com o mesmo valor.
+# O segredo padrao das chaves de `auth_rate_buckets`. Um teste cujo app use outro
+# `auth_abuse_secret` passa o dele em `segredo`.
 SEGREDO_DE_ABUSO = "a" * 32
 PERGUNTA = 'O que é "😀"?\nExplique'
 TEXTO = 'Li o capítulo "Laços" 😀\ne resumi'
@@ -133,11 +133,15 @@ def criar_conta_vazia(session: Session, *, email: str, agora: datetime) -> Conta
 
 
 def criar_conta_completa(
-    session: Session, *, email: str, agora: datetime
+    session: Session,
+    *,
+    email: str,
+    agora: datetime,
+    segredo: str = SEGREDO_DE_ABUSO,
 ) -> ContaDeTeste:
     """Grava ao menos uma linha por tabela do aluno; quem chama commita."""
     conta = criar_conta_vazia(session, email=email, agora=agora)
-    _gravar_acesso(session, conta, agora)
+    _gravar_acesso(session, conta, agora, segredo)
     missao, plano = _gravar_missoes(session, conta, agora)
     baralho = _gravar_flashcards(session, conta, missao, agora)
     _gravar_materias(session, conta, missao, baralho, agora)
@@ -145,7 +149,9 @@ def criar_conta_completa(
     return conta
 
 
-def _gravar_acesso(session: Session, conta: ContaDeTeste, agora: datetime) -> None:
+def _gravar_acesso(
+    session: Session, conta: ContaDeTeste, agora: datetime, segredo: str
+) -> None:
     depois = agora + timedelta(hours=1)
     session.add_all(
         [
@@ -207,7 +213,7 @@ def _gravar_acesso(session: Session, conta: ContaDeTeste, agora: datetime) -> No
                 )
                 for scope, chave in zip(
                     ("login.email", "password_change.email"),
-                    _chaves_de_limite(conta),
+                    _chaves_de_limite(conta, segredo),
                     strict=True,
                 )
             ),
@@ -563,22 +569,22 @@ def _gravar_tutoria(
     session.flush()
 
 
-def _chaves_de_limite(conta: ContaDeTeste) -> tuple[str, str]:
+def _chaves_de_limite(conta: ContaDeTeste, segredo: str) -> tuple[str, str]:
     """As chaves derivadas do e-mail e do `account_id`, nesta ordem."""
-    segredo = SEGREDO_DE_ABUSO.encode()
+    chave = segredo.encode()
     return (
-        pseudonymize_identifier(conta.email.casefold(), secret=segredo),
-        pseudonymize_identifier(str(conta.account_id), secret=segredo),
+        pseudonymize_identifier(conta.email.casefold(), secret=chave),
+        pseudonymize_identifier(str(conta.account_id), secret=chave),
     )
 
 
-def _da_conta(tabela: Table, conta: ContaDeTeste) -> ColumnElement[bool]:
+def _da_conta(tabela: Table, conta: ContaDeTeste, segredo: str) -> ColumnElement[bool]:
     """As linhas da conta em `tabela`, sem consultar `users`: o filtro precisa
     valer depois da exclusao, e e assim que uma linha esquecida aparece."""
     if tabela.name == "users":
         return tabela.c.id == conta.id
     if tabela.name == "auth_rate_buckets":
-        return tabela.c.key_hash.in_(_chaves_de_limite(conta))
+        return tabela.c.key_hash.in_(_chaves_de_limite(conta, segredo))
     if tabela.name == "ai_usage_buckets":
         return tabela.c.key.startswith(f"user:{conta.id}:")
     if TABLES[tabela.name].erase is Erase.VIA_MISSION:
@@ -600,12 +606,16 @@ def _tabelas_do_aluno() -> list[Table]:
     ]
 
 
-def contar_linhas(engine: Engine, conta: ContaDeTeste) -> dict[str, int]:
+def contar_linhas(
+    engine: Engine, conta: ContaDeTeste, *, segredo: str = SEGREDO_DE_ABUSO
+) -> dict[str, int]:
     """Quantas linhas da conta restam em cada tabela nao global."""
     with engine.connect() as conexao:
         return {
             tabela.name: conexao.execute(
-                select(func.count()).select_from(tabela).where(_da_conta(tabela, conta))
+                select(func.count())
+                .select_from(tabela)
+                .where(_da_conta(tabela, conta, segredo))
             ).scalar_one()
             for tabela in _tabelas_do_aluno()
         }
@@ -617,18 +627,23 @@ def conta_gravada(
     *,
     email: str,
     agora: datetime,
-    criar: Callable[..., ContaDeTeste] = criar_conta_completa,
+    completa: bool = True,
+    segredo: str = SEGREDO_DE_ABUSO,
 ) -> Iterator[ContaDeTeste]:
     """Commita a conta e apaga tudo dela ao final: o banco e da suite inteira.
 
     Uma fixture que a use junto com `fabrica` precisa depender de `fabrica`, para
     sair antes dela (`limpar_guarda_ia` apaga as reservas das sugestoes)."""
     with Session(engine) as session:
-        conta = criar(session, email=email, agora=agora)
+        conta = (
+            criar_conta_completa(session, email=email, agora=agora, segredo=segredo)
+            if completa
+            else criar_conta_vazia(session, email=email, agora=agora)
+        )
         session.commit()
     try:
         yield conta
     finally:
         with engine.begin() as conexao:
             for tabela in reversed(_tabelas_do_aluno()):
-                conexao.execute(delete(tabela).where(_da_conta(tabela, conta)))
+                conexao.execute(delete(tabela).where(_da_conta(tabela, conta, segredo)))

@@ -16,7 +16,6 @@ from integration.conta_completa import (
     ContaDeTeste,
     conta_gravada,
     contar_linhas,
-    criar_conta_vazia,
 )
 from kairyaquest.core.base import Base
 from kairyaquest.modules.missions.domain import MissionState, MissionType
@@ -204,7 +203,7 @@ def test_conta_vazia_exporta_listas_vazias(
     banco_migrado: Engine, fabrica: Fabrica
 ) -> None:
     with conta_gravada(
-        banco_migrado, email="vazia@example.org", agora=AGORA, criar=criar_conta_vazia
+        banco_migrado, email="vazia@example.org", agora=AGORA, completa=False
     ) as vazia:
         _, _, dados = _exportar(fabrica, vazia)
     assert dados["account"]["identities"] == []
@@ -259,6 +258,33 @@ def test_repr_do_arquivo_nao_mostra_o_conteudo() -> None:
 def test_conta_inexistente_nao_gera_arquivo(fabrica: Fabrica) -> None:
     with fabrica() as s, pytest.raises(NoResultFound):
         export_account(s, user_id=2**31 - 1, clock=lambda: AGORA)
+
+
+def test_sessao_com_transacao_aberta_e_recusada(
+    conta: ContaDeTeste, fabrica: Fabrica
+) -> None:
+    """O isolamento ja nao pode mudar: seguir daria um arquivo incoerente com
+    cara de correto."""
+    with fabrica() as s:
+        s.execute(select(1))
+        with pytest.raises(RuntimeError, match="transacao aberta"):
+            export_account(s, user_id=conta.id, clock=lambda: AGORA)
+
+
+def test_limites_da_conta_seguem_o_segredo_informado(
+    banco_migrado: Engine, fabrica: Fabrica
+) -> None:
+    """`contar_linhas` acha os limites de um app com outro segredo."""
+    segredo = "b" * 32
+    with conta_gravada(
+        banco_migrado, email="caio@example.org", agora=AGORA, segredo=segredo
+    ) as caio:
+        com_o_segredo = contar_linhas(banco_migrado, caio, segredo=segredo)
+        com_o_padrao = contar_linhas(banco_migrado, caio)
+    depois = contar_linhas(banco_migrado, caio, segredo=segredo)
+    assert com_o_segredo["auth_rate_buckets"] == 2
+    assert com_o_padrao["auth_rate_buckets"] == 0
+    assert not any(depois.values()), depois
 
 
 def test_arquivo_e_um_retrato_coerente(
