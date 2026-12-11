@@ -9,6 +9,21 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from sqlalchemy import ColumnElement, Table, select
+
+# Registram no `Base.metadata` as tabelas classificadas, mesmo quando este modulo
+# e importado sozinho.
+import kairyaquest.modules.ai_usage.models
+import kairyaquest.modules.flashcards.models
+import kairyaquest.modules.missions.models
+import kairyaquest.modules.privacy.models
+import kairyaquest.modules.progression.models
+import kairyaquest.modules.subjects.models
+import kairyaquest.modules.tutoring.models
+import kairyaquest.modules.users.auth_models
+import kairyaquest.modules.users.models  # noqa: F401
+from kairyaquest.core.base import Base
+
 
 class Erase(StrEnum):
     """Como achar as linhas de um aluno na hora de apagar."""
@@ -299,4 +314,19 @@ TABLES: Mapping[str, TableRule] = {
     "user_checkin_dismissals": TableRule(
         Erase.OWNER, reason="sem valor de histórico: aviso dispensado no dia"
     ),
+    "account_deletions": TableRule(
+        Erase.GLOBAL,
+        reason="registro sem dados pessoais, que precisa sobreviver à conta",
+    ),
 }
+
+
+def owned_by(table: Table, user_id: int) -> ColumnElement[bool]:
+    """As linhas do aluno em uma tabela `OWNER` ou `VIA_MISSION`."""
+    if TABLES[table.name].erase is Erase.VIA_MISSION:
+        missions = Base.metadata.tables["missions"]
+        return table.c.mission_id.in_(
+            select(missions.c.id).where(missions.c.user_id == user_id)
+        )
+    owner = table.c.id if table.name == "users" else table.c.user_id
+    return owner == user_id

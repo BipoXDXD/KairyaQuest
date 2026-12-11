@@ -5,6 +5,7 @@ import pytest
 import kairyaquest.main  # noqa: F401  (registra todos os modelos)
 from kairyaquest.core.base import Base
 from kairyaquest.modules.privacy.classification import TABLES, Erase
+from kairyaquest.modules.privacy.deletion_service import ERASE_ORDER
 
 
 def test_toda_tabela_esta_classificada() -> None:
@@ -32,6 +33,25 @@ def test_tabela_global_nao_tem_dono() -> None:
         if regra.erase is Erase.GLOBAL
         and "user_id" in Base.metadata.tables[nome].columns
     ]
+
+
+def test_ordem_cobre_toda_tabela_apagavel_e_respeita_as_fks() -> None:
+    especiais = {Erase.GLOBAL, Erase.RATE_KEYS, Erase.AI_SETTLEMENT}
+    assert len(ERASE_ORDER) == len(set(ERASE_ORDER))
+    assert set(ERASE_ORDER) == {
+        nome for nome, regra in TABLES.items() if regra.erase not in especiais
+    }
+    posicao = {nome: i for i, nome in enumerate(ERASE_ORDER)}
+    fora_de_ordem = [
+        (filha, fk.column.table.name)
+        for filha in ERASE_ORDER
+        for fk in Base.metadata.tables[filha].foreign_keys
+        if fk.column.table.name != filha
+        and fk.column.table.name in posicao
+        and posicao[filha] >= posicao[fk.column.table.name]
+    ]
+    assert fora_de_ordem == []
+    assert ERASE_ORDER[-1] == "users"
 
 
 def test_segredos_nunca_sao_exportados() -> None:

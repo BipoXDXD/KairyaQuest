@@ -18,7 +18,7 @@ from kairyaquest.core.config import Settings
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 from kairyaquest.core.database import create_engine_from_url
 from kairyaquest.modules.ai_usage.domain import AIPolicy
-from kairyaquest.modules.ai_usage.service import settle_and_delete_account_usage
+from kairyaquest.modules.privacy.deletion_service import erase_account
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.models import TutorMessage
 from kairyaquest.modules.tutoring.service import Tutoria
@@ -58,28 +58,18 @@ def limpar_guarda_ia(engine: Engine) -> None:
 
 
 def apagar_conta(fabrica: Callable[[], Session], user_id: int, *, clock: Clock) -> None:
-    """Simula a exclusao da conta: OUTRA conexao apaga tudo e commita.
+    """A exclusao real, em OUTRA conexao, ja commitada.
 
-    Segue a ordem da exclusao real: trava o usuario, apaga os filhos (as
-    sugestoes antes das reservas que elas referenciam), acerta a guarda de IA
-    e so entao apaga `users`.
+    Sem `identifiers`: quem usa isto nao cria limites de tentativas.
     """
     with fabrica() as sessao:
-        sessao.execute(
-            text("SELECT id FROM users WHERE id = :u FOR UPDATE"), {"u": user_id}
-        ).one()
-        for tabela in (
-            "flashcard_suggestions",
-            "tutor_messages",
-            "missions",
-            "auth_sessions",
-            "user_credentials",
-        ):
-            sessao.execute(
-                text(f"DELETE FROM {tabela} WHERE user_id = :u"), {"u": user_id}
-            )
-        settle_and_delete_account_usage(sessao, user_id=user_id, clock=clock)
-        sessao.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})
+        erase_account(
+            sessao,
+            user_id=user_id,
+            identifiers=(),
+            abuse_secret=b"a" * 32,
+            clock=clock,
+        )
         sessao.commit()
 
 

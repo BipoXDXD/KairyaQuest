@@ -16,7 +16,9 @@ down_revision: str | None = "0021"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 
-_TABELAS_COM_PROPOSITO = ("auth_tokens", "email_intentions")
+# A ordem em que o worker de e-mail usa as duas: a intencao, depois o token. Na
+# ordem inversa, a migracao e um envio em andamento poderiam se travar.
+_TABELAS_COM_PROPOSITO = ("email_intentions", "auth_tokens")
 
 
 def _trocar_check_de_proposito(condicao: str) -> None:
@@ -42,6 +44,14 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     conexao = op.get_bind()
+    # Antes das contagens: sem isto, uma linha gravada entre a contagem e o DDL
+    # passaria pela guarda. `account_deletions` e a primeira tabela que a exclusao
+    # de conta le: na frente das outras, a espera por uma exclusao em andamento
+    # nao segura nada de que ela precise.
+    op.execute(
+        "LOCK TABLE account_deletions, email_intentions, auth_tokens "
+        "IN ACCESS EXCLUSIVE MODE"
+    )
     for tabela in _TABELAS_COM_PROPOSITO:
         linhas = conexao.execute(
             sa.text(f"SELECT count(*) FROM {tabela} WHERE purpose = 'account_deletion'")

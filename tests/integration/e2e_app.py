@@ -33,6 +33,7 @@ from kairyaquest.modules.flashcards.dependencies import (
 from kairyaquest.modules.tutoring.dependencies import get_tutoria
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.service import Tutoria
+from kairyaquest.modules.users.auth_dependencies import email_available
 from kairyaquest.modules.users.email_worker import EmailWorker
 
 
@@ -157,8 +158,12 @@ google_oauth_e2e = LoopbackGoogleOAuthClient()
 google_oauth_e2e.reset()
 app_de_producao.state.google_oauth_client = google_oauth_e2e
 fake_email_enabled = os.environ.get("KAIRYAQUEST_E2E_FAKE_EMAIL") == "1"
+# A configuracao real fica desligada acima; quem entrega aqui e o consumidor falso.
+app_de_producao.dependency_overrides[email_available] = lambda: fake_email_enabled
 if fake_email_enabled:
     vars(main_module)["start_email_worker"] = _start_loopback_email_worker
+# A limpeza diaria apaga pelo relogio real; aqui o relogio e controlado.
+vars(main_module)["start_cleanup_worker"] = lambda: None
 
 
 def _resetar_e2e() -> None:

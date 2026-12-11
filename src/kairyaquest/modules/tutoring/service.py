@@ -1613,8 +1613,9 @@ def _travar_conta(session: Session, user_id: int, resposta_id: int) -> bool:
     """Trava a linha do usuario; `False` se a conta foi excluida.
 
     A exclusao ja apagou a conversa e acertou a reserva: nao ha o que gravar.
-    So a ausencia da CONTA e fim normal. Com ela viva, reserva ou resposta
-    ausente e defeito, e sobe: calada, deixaria uma vaga global presa.
+    So a ausencia da CONTA e fim normal. Com ela viva, reserva ausente e defeito,
+    e sobe: calada, deixaria uma vaga global presa. A resposta ausente so sobe em
+    `_completar`; em `_encerrar`, o `UPDATE` nao acha linha e a reserva e liquidada.
     """
     conta = session.scalar(select(User.id).where(User.id == user_id).with_for_update())
     if conta is None:

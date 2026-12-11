@@ -141,8 +141,9 @@ curl -fsSI http://127.0.0.1:8080/ready | grep -i 'x-request-id'
 ## 6. Observabilidade e Correlação (`X-Request-ID`)
 
 - Toda resposta HTTP (incluindo `4xx` e `500`) recebe e ecoa `X-Request-ID` sanitizado (`^[A-Za-z0-9._-]{1,64}$`; cabeçalhos inválidos ou ausentes recebem UUID4 hex novo).
-- A API emite logs JSON em linha única para `stderr` contendo `timestamp`, `level`, `logger`, `message`, `event`, `request_id`, `entry_point` (`http` ou `email_worker`) e campos permitidos (`method`, `path` com template de rota sem query string, `status`, `duration_ms`, `kind`, `outcome`, `reservation_id`).
+- A API emite logs JSON em linha única para `stderr` contendo `timestamp`, `level`, `logger`, `message`, `event`, `request_id`, `entry_point` (`http`, `email_worker` ou `privacy_cleanup`) e campos permitidos (`method`, `path` com template de rota sem query string, `status`, `duration_ms`, `kind`, `outcome`, `reservation_id`).
 - Senhas, tokens, cookies, cabeçalho `Authorization`, query strings e e-mails são bloqueados por allowlist estrita no formatador (`core/log.py`).
+- A cada subida da API e depois a cada 24 horas, a limpeza diária apaga os registros de `account_deletions` com mais de 245 dias e os limites de tentativas vencidos. Cada uma das duas limpezas (`kind`: `deletion_records` ou `rate_buckets`) registra `privacy_cleanup_completed`, com a quantidade na mensagem, ou `privacy_cleanup_failed`, com `error_type` e `sqlstate`. Uma falha não derruba a API nem impede a outra limpeza; a próxima rodada tenta de novo.
 
 Inspeção rápida de logs por `request_id`:
 
@@ -164,13 +165,273 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
 
 Teste regularmente a restauração em um banco isolado de verificação; nunca confie em backup não restaurado.
 
+### Retenção: 30 dias
+
+Mantenha os dumps por 30 dias. A política de privacidade informa cópias de segurança por até 7 meses (30 dias de dumps, mais as cópias mensais do backup da VPS), e `account_deletions` guarda cada exclusão por 245 dias para cobrir esse prazo. Aumentar a retenção exige rever os três juntos.
+
+Liste o que passou do prazo:
+
+```bash
+find backups -maxdepth 1 -name 'kq-*.dump' -mmin +43200 -print
+```
+
+Apagar dumps em produção exige autorização do responsável sobre essa lista. Só então repita o comando com `-delete` no lugar de `-print`.
+
 ### Restore (emergência)
+
+Um dump antigo traz de volta contas que os alunos já excluíram. Por isso o registro das exclusões sai do banco **antes** da restauração e é reaplicado **antes** de reabrir o tráfego.
+
+- Siga a ordem, um bloco por vez, na mesma sessão de `bash`. Não avance se um bloco falhar ou se a saída não for a descrita.
+- Use a imagem atual da API: ela precisa conter a migração `0022` e o comando do passo 6.
+- Os passos 2 e 3 rodam **uma vez só**. Para recomeçar depois deles, vá a [Se a restauração falhar](#se-a-restauração-falhar).
+
+**1. Pare a aplicação** e suspenda o agendamento dos dumps até o passo 7.
 
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yaml stop api web
+```
+
+Veja quais bancos existem. Em perda total, ou se o `postgres` estiver fora do ar, suba só ele antes (seção 5, passo 1):
+
+```bash
 docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
-  pg_restore -U kairyaquest -d kairyaquest --clean --if-exists < backups/<arquivo>.dump
+  psql -U kairyaquest -d postgres -At \
+  -c "SELECT datname FROM pg_database WHERE datname LIKE 'kairyaquest%' ORDER BY 1"
+```
+
+Use a primeira linha da tabela que servir. Nomes terminados em data já foram postos de lado, e `kairyaquest_registro` é só auxiliar: ignore-os. Em qualquer outra combinação, pare.
+
+| Bancos na lista | O que houve | O que fazer |
+|---|---|---|
+| `kairyaquest_descartado`, sem `kairyaquest` | O desfazer parou entre os dois `RENAME` | Em [Desfazer a restauração](#desfazer-a-restauração), defina `ANTES` com o nome que está na lista e continue do segundo `RENAME` |
+| `kairyaquest_anterior`, com ou sem `kairyaquest` | Uma restauração parou antes de reabrir o tráfego; `kairyaquest` está incompleto | Ponha `kairyaquest_pre_restauracao` de lado, se existir, e vá a [Se a restauração falhar](#se-a-restauração-falhar) |
+| `kairyaquest` e `kairyaquest_pre_restauracao` | Uma restauração terminou sem o passo 8; `kairyaquest` é o banco em uso | Ponha o outro de lado e siga para o passo 2 |
+| `kairyaquest` e `kairyaquest_descartado` | Uma restauração foi desfeita; `kairyaquest` é o banco em uso | Rode o último bloco do passo 2 com `ORIGEM=kairyaquest_descartado` e os passos 5 e 6, sem a comparação; repetir não faz mal. Se faltar a tabela, ele nunca recebeu tráfego: pule essa parte. Depois ponha o outro de lado e siga para o passo 2 |
+| Só `kairyaquest` | Situação normal | Siga para o passo 2 |
+
+Pôr de lado só troca o nome, sem apagar nada:
+
+```bash
+NOME=kairyaquest_pre_restauracao  # ou kairyaquest_descartado
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d postgres -v ON_ERROR_STOP=1 \
+  -c "ALTER DATABASE $NOME RENAME TO ${NOME}_$(date -u +%Y%m%dt%H%M%Sz)"
+```
+
+**2. Salve o registro das exclusões.** Se o banco atual ainda responde, confira nele a versão do esquema, as contas e as exclusões:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 -At \
+  -c 'SELECT version_num FROM alembic_version' \
+  -c 'SELECT count(*) FROM user_credentials' \
+  -c 'SELECT count(*) FROM account_deletions'
+```
+
+Com **zero contas** (segundo número), pare: este não é o banco de produção. Um total muito abaixo do esperado também pede investigação antes de seguir.
+
+Se o banco se perdeu, traga para `backups/` os dumps que estiverem em outra cópia e extraia o registro do **mais novo**, mesmo que vá restaurar outro. A data vem do nome do arquivo, porque copiar muda a do sistema:
+
+```bash
+ls -l backups/kq-[0-9]*.dump | tail -n 5
+RECENTE="$(ls backups/kq-[0-9]*.dump | tail -n 1)"; echo "mais novo: $RECENTE"
+```
+
+Se ele for de mais de 6 horas antes da perda, falta algum: procure antes de seguir.
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  dropdb -U kairyaquest --if-exists kairyaquest_registro
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  createdb -U kairyaquest kairyaquest_registro
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  pg_restore -U kairyaquest -d kairyaquest_registro --exit-on-error \
+  --table=alembic_version --table=account_deletions < "$RECENTE"
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest_registro -v ON_ERROR_STOP=1 -At \
+  -c 'SELECT version_num FROM alembic_version' \
+  -c 'SELECT count(*) FROM account_deletions'
+```
+
+Nos dois casos, grave o registro, sempre em um arquivo novo, e anote o nome. A contagem do fim tem de ser igual à de `account_deletions` acima:
+
+```bash
+ORIGEM=kairyaquest  # em perda total: kairyaquest_registro
+REGISTRO="backups/account_deletions-$(date -u +%Y%m%dT%H%M%SZ).sql"
+set -o noclobber
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  pg_dump -U kairyaquest --data-only --inserts --on-conflict-do-nothing \
+  --table=account_deletions "$ORIGEM" > "$REGISTRO" && echo "registro salvo em $REGISTRO"
+set +o noclobber
+grep -c '^INSERT INTO' "$REGISTRO"
+```
+
+A falta da tabela (`relation "account_deletions" does not exist` ou `no matching tables were found`) só é aceitável se a consulta mostrou `version_num` **menor que `0022`**: essa origem nunca teve exclusões, e o passo 5 é dispensado. Com `0022` ou maior, ou sem versão, a origem está errada ou incompleta: pare e use outra.
+
+> [!WARNING]
+> Em perda total, escapam as exclusões feitas depois do dump mais recente: uma janela de até 6 horas, o intervalo entre os dumps. Procure o evento `account_deleted` nos logs que restarem; o passo 5 mostra como incluir essas contas.
+
+**3. Restaure em um banco vazio.** O banco atual fica de lado, como `kairyaquest_anterior`. Não use `pg_restore --clean` sobre ele: as tabelas criadas depois do dump continuariam lá e o passo 4 falharia.
+
+Os dois bancos vão coexistir. Veja o tamanho do atual e o espaço livre:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d postgres -At \
+  -c "SELECT pg_size_pretty(pg_database_size('kairyaquest'))"
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  df -h /var/lib/postgresql
+```
+
+Siga só se o espaço livre (`Avail`) for pelo menos o dobro do tamanho do banco. Em perda total o banco atual está vazio: exija 20 vezes o tamanho do dump, que é comprimido. Se faltar, libere espaço fora do PostgreSQL antes de continuar.
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d postgres -v ON_ERROR_STOP=1 \
+  -c 'ALTER DATABASE kairyaquest RENAME TO kairyaquest_anterior'
+```
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  createdb -U kairyaquest kairyaquest &&
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  pg_restore -U kairyaquest -d kairyaquest --exit-on-error < backups/<arquivo>.dump &&
+echo "restaurado"
+```
+
+Sem `restaurado` no fim, vá a [Se a restauração falhar](#se-a-restauração-falhar).
+
+**4. Leve o esquema à versão atual.**
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic upgrade head
+```
+
+**5. Carregue o registro.** Linhas que o dump já tinha são ignoradas.
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 --single-transaction \
+  < "$REGISTRO"
+```
+
+Só em perda total, inclua também cada `account_id` achado nos logs, com o horário do evento:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 -c "
+    INSERT INTO account_deletions (account_id, token_hash, deleted_at)
+    VALUES ('<account_id>', 'log:<account_id>', '<timestamp>')
+    ON CONFLICT DO NOTHING"
+```
+
+Confira o total. Ele não pode ser menor que a contagem do passo 2:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 -At \
+  -c 'SELECT count(*) FROM account_deletions'
+```
+
+**6. Reaplique as exclusões.** O comando imprime só quantas contas apagou. Se falhar, corrija a causa e rode de novo: ele continua de onde parou.
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api \
+  python -m kairyaquest.modules.privacy.reapply
+```
+
+Rode uma segunda vez e confira que a saída é `0`. Isso não prova que o registro estava completo; quem prova é a comparação com o banco anterior:
+
+```bash
+(
+  set -e
+  ANTES=kairyaquest_anterior  # no passo 8: kairyaquest_pre_restauracao
+  registros() {
+    docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+      psql -U kairyaquest -d "$1" -v ON_ERROR_STOP=1 -At -c "
+        SELECT account_id FROM account_deletions
+         WHERE deleted_at > now() - interval '244 days'"
+  }
+  anterior="$(registros "$ANTES")"
+  novo="$(registros kairyaquest)"
+  faltam="$(LC_ALL=C comm -23 \
+    <(printf '%s\n' "$anterior" | sed '/^$/d' | LC_ALL=C sort) \
+    <(printf '%s\n' "$novo" | sed '/^$/d' | LC_ALL=C sort))"
+  printf 'faltam %s\n' "$(printf '%s' "$faltam" | grep -c . || true)"
+)
+```
+
+Só continue com `faltam 0`. Com outro número, rode o último bloco do passo 2 com `ORIGEM=kairyaquest_anterior` e repita os passos 5 e 6. Se o bloco der erro porque `kairyaquest_anterior` não tem a tabela, a comparação não se aplica em dois casos: perda total, em que ele é o banco vazio da subida e vale a contagem do passo 5; ou versão menor que `0022`, conferida no passo 2. Registros com mais de 244 dias ficam de fora porque a limpeza diária pode já tê-los apagado.
+
+**7. Reabra o tráfego** e reative o agendamento dos dumps. O banco anterior muda de nome antes: enquanto `kairyaquest_anterior` existir, `kairyaquest` ainda não recebeu gravações e pode ser refeito; depois daqui, não.
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d postgres -v ON_ERROR_STOP=1 \
+  -c 'ALTER DATABASE kairyaquest_anterior RENAME TO kairyaquest_pre_restauracao' &&
 docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait api web
+```
+
+Se só o `up` falhar, repita só ele.
+
+**8. Apague o banco anterior**, depois de validar `/ready` e o acesso. Esta etapa não tem volta. Repita antes a comparação do passo 6, com `ANTES=kairyaquest_pre_restauracao`, e só continue com `faltam 0` ou em uma das duas exceções descritas lá. Faça o mesmo com os bancos postos de lado no passo 1 e apague também os outros arquivos `backups/account_deletions-*.sql`.
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  dropdb -U kairyaquest kairyaquest_pre_restauracao
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  dropdb -U kairyaquest --if-exists kairyaquest_registro
+rm "$REGISTRO"
+```
+
+#### Se a restauração falhar
+
+Se foi o `RENAME` que falhou, nada mudou: corrija a causa (em geral, uma conexão aberta) e rode-o de novo.
+
+Se a falha veio depois dele, o banco de antes está inteiro em `kairyaquest_anterior`. **Não repita o passo 2 nem o `RENAME`:** até o passo 7, `kairyaquest` é o banco novo, vazio ou incompleto, e um registro tirado dele deixaria contas excluídas voltarem. Apague só o banco novo e restaure outra vez. O bloco se recusa a apagar se `kairyaquest_anterior` não existir, como acontece depois do passo 7:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest_anterior -At -c 'SELECT current_database()' &&
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  dropdb -U kairyaquest --if-exists kairyaquest &&
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  createdb -U kairyaquest kairyaquest &&
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  pg_restore -U kairyaquest -d kairyaquest --exit-on-error < backups/<arquivo>.dump &&
+echo "restaurado"
+```
+
+Continue do passo 4, com o mesmo `$REGISTRO`. Em outra sessão, defina a variável de novo com o nome anotado. Se ele se perdeu ou há dúvida, rode só o último bloco do passo 2 com `ORIGEM=kairyaquest_anterior` (em perda total, `kairyaquest_registro`).
+
+#### Desfazer a restauração
+
+Possível só antes do passo 8, e **não se aplica em perda total**: o banco anterior está vazio, e o bloco se recusa a trocá-lo. O banco restaurado sai do caminho como `kairyaquest_descartado` e o anterior volta ao nome original.
+
+> [!WARNING]
+> Depois do passo 7, desfazer perde tudo o que os alunos gravaram desde a reabertura, e as contas excluídas nesse intervalo voltam. Nesse caso, pare `api` e `web` (passo 1) e rode antes o último bloco do passo 2 com `ORIGEM=kairyaquest`. Só continue com `registro salvo`.
+
+```bash
+ANTES=kairyaquest_pre_restauracao  # antes do passo 7: kairyaquest_anterior
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d "$ANTES" -v ON_ERROR_STOP=1 -At \
+  -c 'SELECT count(*) FROM user_credentials' | grep -x '[1-9][0-9]*' &&
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d postgres -v ON_ERROR_STOP=1 \
+  -c 'ALTER DATABASE kairyaquest RENAME TO kairyaquest_descartado'
+```
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d postgres -v ON_ERROR_STOP=1 \
+  -c "ALTER DATABASE $ANTES RENAME TO kairyaquest"
+```
+
+Depois do passo 7, rode os passos 5 e 6, sem a comparação; se o registro se perdeu, gere outro com `ORIGEM=kairyaquest_descartado`. Suba `api` e `web` só com o `up` do passo 7, valide e apague o banco descartado:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  dropdb -U kairyaquest kairyaquest_descartado
 ```
 
 ---
@@ -179,9 +440,54 @@ docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait api web
 
 1. **Antes de qualquer deploy com migração:** tire um `pg_dump -Fc` e registre os digests atuais (`KAIRYAQUEST_API_IMAGE` e `KAIRYAQUEST_WEB_IMAGE`).
 2. **Rollback apenas de aplicação (migração compatível):**
+   - Se a imagem anterior não conhece a exclusão de conta (anterior à migração `0022`), cancele antes os e-mails de exclusão ainda não enviados, como descrito abaixo.
    - Restaure os digests anteriores em `.env.prod`.
    - Execute `docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait api web`.
 3. **Rollback com reversão de schema (somente se necessário e validado):**
    - Pare `api` e `web`.
-   - Execute `alembic downgrade <revisao_anterior>` ou restaure o dump pré-deploy.
+   - Execute `alembic downgrade <revisao_anterior>` com a imagem atual, ou restaure o dump pré-deploy.
+   - Restaurar um dump, mesmo o pré-deploy, segue a seção 7 inteira, com a imagem atual da API. Depois do passo 6, prepare a imagem anterior como no item 2, mas reabra pelo passo 7, nunca só com o `up`; o esquema fica na versão atual.
+   - A `0022` tem regra própria de downgrade, descrita abaixo.
    - Suba os digests anteriores e valide `/ready`.
+
+### Cancelar os e-mails de exclusão antes de voltar a imagem
+
+O consumidor de e-mail anterior à `0022` não conhece o propósito `account_deletion`: pararia na primeira intenção desse tipo e seguraria todos os e-mails, inclusive os de redefinição de senha. Pare a API antes, para que nenhuma intenção nova apareça:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml stop api web
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 -c "
+    UPDATE email_intentions
+       SET state = 'cancelled', lease_id = NULL, lease_expires_at = NULL
+     WHERE purpose = 'account_deletion' AND state IN ('pending', 'sending')"
+```
+
+Quem pediu a exclusão e não recebeu o link precisa pedir de novo quando a versão nova voltar.
+
+### Downgrade da `0022`
+
+A migração recusa o downgrade se houver:
+
+- qualquer registro em `account_deletions`. Nesse caso, não faça o downgrade nem apague os registros: sem eles, restaurar um backup traria as contas excluídas de volta. Volte só a aplicação (item 2);
+- qualquer linha com o propósito `account_deletion` em `email_intentions` ou `auth_tokens`, em qualquer estado, inclusive cancelada, enviada, usada ou vencida. Cancelar as intenções, como acima, não basta.
+
+Confira os três totais, com `api` e `web` parados:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 -At \
+  -c 'SELECT count(*) FROM account_deletions' \
+  -c "SELECT count(*) FROM email_intentions WHERE purpose = 'account_deletion'" \
+  -c "SELECT count(*) FROM auth_tokens WHERE purpose = 'account_deletion'"
+```
+
+Só com o primeiro em `0`, apague as linhas das outras duas tabelas e faça o downgrade. Os links de exclusão já enviados deixam de funcionar:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 --single-transaction \
+  -c "DELETE FROM email_intentions WHERE purpose = 'account_deletion'" \
+  -c "DELETE FROM auth_tokens WHERE purpose = 'account_deletion'"
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic downgrade 0021
+```

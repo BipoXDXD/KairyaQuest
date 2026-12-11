@@ -61,3 +61,16 @@ def _consumidor_email_inerte_no_harness_geral() -> Iterator[None]:
             guarda.setenv(f"KAIRYAQUEST_{name}", value)
         guarda.setattr(main, "start_email_worker", lambda: None)
         yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _limpeza_diaria_inerte_no_harness_geral() -> Iterator[None]:
+    """A limpeza usa a engine e o relogio reais, fora dos overrides HTTP.
+
+    Ligada, cada teste que sobe o app apagaria linhas vencidas do banco que os
+    outros testes estao usando. Os testes dela constroem o worker ou substituem
+    este ponto de partida.
+    """
+    with pytest.MonkeyPatch.context() as guarda:
+        guarda.setattr(main, "start_cleanup_worker", lambda: None)
+        yield

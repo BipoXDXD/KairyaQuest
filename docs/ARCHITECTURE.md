@@ -70,7 +70,7 @@ KairyaQuest/
 │       ├── tutoring/          # conversa, provedor e propostas confirmáveis
 │       ├── progression/       # XP, níveis e conquistas
 │       ├── evaluation/        # avaliação das evidências pela tutora
-│       ├── privacy/           # exportação dos dados do aluno
+│       ├── privacy/           # exportação dos dados e exclusão da conta
 │       └── users/             # idioma do usuário e /api/me
 ├── alembic/                   # migrações; versões 0001 a 0012
 ├── tests/                     # testes Python unitários e de integração
@@ -319,23 +319,40 @@ tem uma exceção à regra "não trata erro": a `RotaQueRecusaCampoExtra` troca 
 `RequestValidationError` com `extra_forbidden` por `CampoDesconhecidoError`,
 sem montar resposta; o 400 continua sendo traduzido em `main.py`.
 
-**O módulo `privacy` (Fase 8).** Entrega ao aluno os próprios dados e não tem
-tabela própria:
+**O módulo `privacy` (Fase 8).** Entrega ao aluno os próprios dados e apaga a
+conta. A única tabela própria é `account_deletions`, o registro sem dados
+pessoais de cada exclusão:
 
 - `classification.py` (`TABLES`) diz, para **toda** tabela do `Base.metadata`,
   quais colunas saem no arquivo, quais ficam fora e por quê, e como as linhas do
   aluno são achadas para apagar. Tabela ou coluna nova sem classificação reprova
   `tests/unit/test_privacy_classification.py`;
+- `deletion_service.py` (`confirm_account_deletion`) apaga a conta em uma
+  transação, sem depender de cascata. `LOCK_ORDER` e `ERASE_ORDER` fixam a ordem
+  das travas e dos `DELETE`s: fluxo novo que trave uma linha do aluno e depois
+  `users` precisa entrar em `LOCK_ORDER`;
 - `export_service.py` (`export_account`) monta o JSON em uma transação
   `REPEATABLE READ`, com uma consulta por tabela;
 - `router.py` expõe `GET /api/me/export`: `200` com o arquivo em anexo
   (`kairyaquest-export-AAAA-MM-DD.json`, data em UTC), `401` sem sessão e `429`
   depois de 3 exportações por hora na mesma conta (`enforce_account_limit`). Não
-  há limite por origem: alunos na mesma rede dividem o IP.
+  há limite por origem: alunos na mesma rede dividem o IP. Expõe também
+  `POST /api/me/deletion-request`, que pede o link por e-mail sem apagar nada, e
+  `POST /api/account-deletion/confirm`, pública, que exclui a conta do link;
+- `cleanup.py` e `cleanup_worker.py` apagam, ao iniciar o processo e a cada 24
+  horas, os registros de exclusão vencidos e os `auth_rate_buckets` expirados;
+- `reapply.py` (`python -m kairyaquest.modules.privacy.reapply`) apaga de novo as
+  contas excluídas que um backup restaurado trouxe de volta
+  (`docs/deploy/production.md`, seção 7).
+
+A conta pode sumir no meio de uma requisição. `account_guard`
+(`users/auth_dependencies.py`) troca por `401` o erro que isso causa, e
+só quando confirma que a conta não existe mais. Ela usa `scope="function"` para
+terminar antes do primeiro byte de uma resposta em stream.
 
 Arestas: `privacy` importa os modelos de `users`, `missions`, `progression`,
-`subjects`, `flashcards` e `tutoring`, além das dependências de autenticação de
-`users`. Só `main.py` o importa, e por isso não forma par nos dois sentidos.
+`subjects`, `flashcards`, `tutoring` e `ai_usage`, além das dependências de
+autenticação de `users`. Só `main.py` o importa, e por isso não forma par nos dois sentidos.
 
 **`evaluation/errors.py`, e por que `core/` não tem módulos.**
 `AvaliacaoFalhouError(falha)` é o erro da falha **já gravada** (E13). Nasceu em

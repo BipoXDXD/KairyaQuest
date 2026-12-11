@@ -248,6 +248,7 @@ def test_json_formatter_emite_campos_permitidos_e_bloqueia_pii_e_segredos() -> N
             record.duration_ms = 12.5
             record.kind = AIRequestKind.CHAT
             record.reservation_id = uuid_val
+            record.account_id = uuid_val
             record.replay = False
             record.nan_field = math.nan  # not in allowlist
             record.input_tokens = math.nan  # in allowlist, non-finite -> omitted/None
@@ -282,6 +283,7 @@ def test_json_formatter_emite_campos_permitidos_e_bloqueia_pii_e_segredos() -> N
     assert payload["entry_point"] == "http"
     assert payload["method"] == "GET"
     assert payload["path"] == "/api/missions"
+    assert payload["account_id"] == str(uuid_val)
     assert payload["status"] == 200
     assert payload["duration_ms"] == 12.5
     assert payload["kind"] == "chat"

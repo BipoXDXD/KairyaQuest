@@ -31,6 +31,7 @@ FORMATO = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 SAFE_LOG_FIELDS: tuple[str, ...] = (
     "event",
+    "account_id",
     "method",
     "path",
     "route",
