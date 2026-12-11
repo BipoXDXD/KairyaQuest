@@ -118,6 +118,10 @@ Com tudo junto:
   sem mudança de código.
 - `make check` completo: executado pelo hook do próprio commit; o commit só existe
   porque ele passou.
+- O primeiro push foi barrado: cobertura de 99,94%, com 4199 testes aprovados. O ramo de
+  disputa no `INSERT` de `flashcards/sync.py`, anterior a este PR, só era coberto quando
+  dois pedidos se encontravam por sorte. `test_flashcards_concurrency.py` agora força o
+  encontro, com a espera confirmada pelo PostgreSQL. O código da sincronização não mudou.
 
 ### Ensaio de restauração
 
