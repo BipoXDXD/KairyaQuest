@@ -694,6 +694,44 @@ def test_desconexao_com_a_conta_excluida_fecha_sem_erro(
     assert restos_da_conta(fabrica, conta) == ({}, 1)
 
 
+def test_conversa_que_termina_depois_de_a_reserva_vencer_fica_completa(
+    fabrica: sessionmaker[Session], tutoria: Tutoria, conta: int
+) -> None:
+    def vencer_a_reserva() -> None:
+        """Outro aluno reserva no prazo da resposta e recolhe a vaga."""
+        with fabrica() as sessao:
+            reserve_ai_request(
+                sessao,
+                user_id=ESTUDANTE,
+                kind=AIRequestKind.CHAT,
+                operation_id="reserva-no-prazo",
+                fingerprint="reserva-no-prazo",
+                estimated_input_tokens=1,
+                max_output_tokens=1,
+                policy=POLITICA_DE_TESTE,
+                clock=lambda: AGORA + tutoria.limite + FOLGA_DO_ORFAO,
+            )
+            sessao.commit()
+            estados.append(_estado_da_reserva(sessao, conta))
+
+    estados: list[AIReservationState] = []
+    provedor = _ProvedorComAcaoNoFim(vencer_a_reserva)
+    *_, final = _turno_da_conta(fabrica, replace(tutoria, provedor=provedor), conta)
+
+    assert estados == [AIReservationState.EXPIRED]
+    assert isinstance(final, RespostaConcluida)
+    assert final.mensagem.content == "meio"
+    assert _status_da_resposta(fabrica, conta) is StatusDaMensagem.COMPLETA
+    with fabrica() as sessao:
+        assert _estado_da_reserva(sessao, conta) is AIReservationState.SUCCEEDED
+
+
+def _estado_da_reserva(sessao: Session, conta: int) -> AIReservationState:
+    return sessao.scalars(
+        select(AIReservationRecord.state).where(AIReservationRecord.user_id == conta)
+    ).one()
+
+
 # --- A conta viva com linha faltando: defeito, e nao fim normal -----------
 
 

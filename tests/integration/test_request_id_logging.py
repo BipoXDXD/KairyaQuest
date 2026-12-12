@@ -6,7 +6,7 @@ import json
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import Request
@@ -284,7 +284,12 @@ def test_ai_usage_service_emite_eventos_estruturados_sem_pii(
                 policy=policy,
                 clock=lambda: now,
             )
-        ai_service.mark_ai_dispatched(session, reservation_id=res.id, clock=lambda: now)
+        ai_service.mark_ai_dispatched(
+            session,
+            reservation_id=res.id,
+            clock=lambda: now,
+            response_window=timedelta(seconds=84),
+        )
         ai_service.finalize_ai_request(
             session,
             reservation_id=res.id,

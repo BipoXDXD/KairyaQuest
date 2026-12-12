@@ -28,12 +28,17 @@ from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
 from kairyaquest.modules.tutoring.schemas import (
     ConfirmRead,
     RequestEvaluationProposal,
+    SplitMissionPart,
     SplitMissionProposal,
     SubmitActivityProposal,
 )
 from kairyaquest.modules.tutoring.tool_definitions import (
+    DESCRICAO_DA_DIVISAO,
+    DESCRICAO_DA_FERRAMENTA,
+    DESCRICAO_DO_PLANO,
     esquema_da_avaliacao,
     esquema_da_divisao,
+    esquema_da_proposta,
     esquema_do_envio,
 )
 
@@ -64,6 +69,36 @@ def test_esquemas_novos_sao_limpos_e_proibem_campos_extras() -> None:
         for definicao in esquema.get("$defs", {}).values():
             assert "description" not in definicao
             assert "title" not in definicao
+
+
+@pytest.mark.parametrize("campo", ["instructions", "completion_criterion"])
+def test_parte_da_divisao_aceita_500_e_recusa_501(campo: str) -> None:
+    cheia = SplitMissionPart.model_validate(_parte_valida() | {campo: "😀" * 500})
+    assert getattr(cheia, campo) == "😀" * 500
+
+    with pytest.raises(ValidationError) as erro:
+        SplitMissionPart.model_validate(_parte_valida() | {campo: "😀" * 501})
+    assert [(e["loc"], e["type"]) for e in erro.value.errors()] == [
+        ((campo,), "string_too_long")
+    ]
+
+
+@pytest.mark.parametrize("campo", ["instructions", "completion_criterion"])
+def test_esquemas_mostram_ao_modelo_o_teto_de_500(campo: str) -> None:
+    parte = esquema_da_divisao()["$defs"]["SplitMissionPart"]
+    for esquema in (esquema_da_proposta(), parte):
+        assert esquema["properties"][campo]["maxLength"] == 500
+
+
+@pytest.mark.parametrize(
+    "descricao", [DESCRICAO_DA_FERRAMENTA, DESCRICAO_DO_PLANO, DESCRICAO_DA_DIVISAO]
+)
+def test_descricao_de_quem_escreve_missao_diz_o_limite_dos_textos(
+    descricao: str,
+) -> None:
+    assert descricao.endswith(
+        " Cada instructions e cada completion_criterion tem no máximo 500 caracteres."
+    )
 
 
 def test_split_mission_proposal_aceita_2_a_5_partes_e_rejeita_invalidas() -> None:

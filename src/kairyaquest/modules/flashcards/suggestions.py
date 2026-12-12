@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable, Mapping
+from datetime import timedelta
 from functools import cache
 from importlib.resources import files
 from typing import Any
@@ -160,6 +161,7 @@ def suggest_flashcards(
     policy: AIPolicy,
     provider: ProvedorEstruturado | None,
     clock: Clock,
+    response_window: timedelta,
 ) -> SuggestionRead:
     """Reserva cota A7, despacha fora de transacao e persiste proposta revisavel."""
     fingerprint = operation_fingerprint(
@@ -260,7 +262,12 @@ def suggest_flashcards(
 
     with fabrica() as session:
         try:
-            mark_ai_dispatched(session, reservation_id=reservation_id, clock=clock)
+            mark_ai_dispatched(
+                session,
+                reservation_id=reservation_id,
+                clock=clock,
+                response_window=response_window,
+            )
         except AIReservationStateError as erro:
             sug = session.execute(
                 select(FlashcardSuggestion).where(

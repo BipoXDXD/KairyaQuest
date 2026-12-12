@@ -32,8 +32,8 @@ from integration.palco_da_exclusao import (
 from kairyaquest.core.config import ConfiguracaoDeAuth
 from kairyaquest.core.log import JsonLogFormatter
 from kairyaquest.core.request_context import bind_request_context
-from kairyaquest.modules.ai_usage.domain import AIRequestKind
-from kairyaquest.modules.ai_usage.models import AIUsageBucket
+from kairyaquest.modules.ai_usage.domain import AIRequestKind, AIReservationState
+from kairyaquest.modules.ai_usage.models import AIReservationRecord, AIUsageBucket
 from kairyaquest.modules.ai_usage.service import mark_ai_dispatched, reserve_ai_request
 from kairyaquest.modules.missions.models import Mission
 from kairyaquest.modules.privacy.deletion_service import (
@@ -61,6 +61,7 @@ from kairyaquest.modules.users.models import User
 
 Fabrica = sessionmaker[Session]
 CHAVE = SEGREDO_DE_ABUSO.encode()
+JANELA = timedelta(seconds=84)
 
 
 # As contas pedem `fabrica` so pela ordem da limpeza (ver `conta_gravada`).
@@ -336,7 +337,12 @@ def test_chamada_de_ia_em_voo_devolve_a_vaga_global(
                 policy=POLITICA_DE_TESTE,
                 clock=lambda: AGORA,
             )
-            mark_ai_dispatched(s, reservation_id=reserva.id, clock=lambda: AGORA)
+            mark_ai_dispatched(
+                s,
+                reservation_id=reserva.id,
+                clock=lambda: AGORA,
+                response_window=JANELA,
+            )
             s.commit()
 
     def vagas() -> int:
@@ -354,3 +360,51 @@ def test_chamada_de_ia_em_voo_devolve_a_vaga_global(
     assert vagas() == antes + 1
     _excluir(fabrica, emitir_link(banco_migrado, ana))
     assert vagas() == antes == 1
+
+
+def test_exclusao_com_reserva_vencida_nao_devolve_a_vaga_de_novo(
+    fabrica: Fabrica, banco_migrado: Engine, ana: ContaDeTeste, bia: ContaDeTeste
+) -> None:
+    def reservar(conta: ContaDeTeste, agora: datetime) -> UUID:
+        with fabrica() as s:
+            reserva = reserve_ai_request(
+                s,
+                user_id=conta.id,
+                kind=AIRequestKind.CHAT,
+                operation_id=f"vencida-{conta.id}",
+                fingerprint="vencida",
+                estimated_input_tokens=50,
+                max_output_tokens=100,
+                policy=POLITICA_DE_TESTE,
+                clock=lambda: agora,
+            )
+            s.commit()
+            return reserva.id
+
+    def contadores_globais() -> dict[str, tuple[int, int, int]]:
+        with fabrica() as s:
+            return {
+                b.key: (b.requests, b.tokens, b.active)
+                for b in s.scalars(
+                    select(AIUsageBucket).where(AIUsageBucket.key.startswith("global:"))
+                )
+            }
+
+    da_ana = reservar(ana, AGORA)
+    with fabrica() as s:
+        mark_ai_dispatched(
+            s, reservation_id=da_ana, clock=lambda: AGORA, response_window=JANELA
+        )
+        s.commit()
+    # A reserva da Bia recolhe a vaga da Ana e ocupa a propria.
+    reservar(bia, AGORA + JANELA)
+    with fabrica() as s:
+        vencida = s.get_one(AIReservationRecord, da_ana)
+        assert vencida.state is AIReservationState.EXPIRED
+    antes = contadores_globais()
+    assert antes["global:concurrency"] == (0, 0, 1)
+    (do_dia,) = [v for k, v in antes.items() if k.startswith("global:day:")]
+    assert do_dia == (2, 300, 0)
+
+    _excluir(fabrica, emitir_link(banco_migrado, ana))
+    assert contadores_globais() == antes

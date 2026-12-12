@@ -179,6 +179,12 @@ class MissionListQuery(BaseModel):
         return (self.after_deadline, self.after_id)
 
 
+# Teto de cada texto da missao (instrucao e criterio), o mesmo do plano semanal:
+# as duas gravam na mesma tabela, e `test_checks_da_missao.py` prende os dois
+# limites aos CHECKs do banco. Conta pontos de codigo, como `char_length`.
+TAMANHO_MAXIMO_DO_TEXTO_DA_MISSAO = 500
+
+
 class MissionCreate(BaseModel):
     """O que a API aceita para criar uma missao.
 
@@ -203,8 +209,12 @@ class MissionCreate(BaseModel):
     alto obriga o cliente a ser explicito UMA vez.
     """
 
-    instructions: TextoPersistivel = Field(min_length=1)
-    completion_criterion: TextoPersistivel = Field(min_length=1)
+    instructions: TextoPersistivel = Field(
+        min_length=1, max_length=TAMANHO_MAXIMO_DO_TEXTO_DA_MISSAO
+    )
+    completion_criterion: TextoPersistivel = Field(
+        min_length=1, max_length=TAMANHO_MAXIMO_DO_TEXTO_DA_MISSAO
+    )
     difficulty: int = Field(ge=DIFICULDADE_MINIMA, le=DIFICULDADE_MAXIMA)
     estimated_minutes: int = Field(ge=MINUTOS_MINIMOS, le=MAIOR_INTEIRO_DA_COLUNA)
     deadline: PrazoComFuso

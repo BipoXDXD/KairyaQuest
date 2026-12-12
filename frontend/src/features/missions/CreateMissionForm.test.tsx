@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -162,6 +162,162 @@ describe('CreateMissionForm', () => {
     expect(screen.getByTestId('create-mission-instructions')).toHaveValue('')
     await waitFor(async () => {
       expect(await readCreateMissionDraft(scopeA)).toBeNull()
+    })
+  })
+
+  describe.each([
+    ['create-mission-instructions', 'create-mission-criterion'],
+    ['create-mission-criterion', 'create-mission-instructions'],
+  ])('limite de 500 caracteres em %s', (longField, otherField) => {
+    it('avisa ao colar, não envia, foca o campo e libera ao encurtar', async () => {
+      const fetchMock = routeFetch({
+        'POST /api/missions': () => Response.json(createdMission, { status: 201 }),
+      })
+      const onCreated = vi.fn()
+      const view = renderWithI18n(<CreateMissionForm defaultOpen onCreated={onCreated} />)
+      const field = screen.getByTestId(longField)
+      const pasted = 'a'.repeat(501)
+
+      fireEvent.change(screen.getByTestId(otherField), { target: { value: 'Outro campo' } })
+      fireEvent.change(screen.getByTestId('create-mission-deadline'), {
+        target: { value: futureDeadlineInput() },
+      })
+      fireEvent.change(field, { target: { value: pasted } })
+
+      expect(field).toHaveValue(pasted)
+      expect(field).toBeInvalid()
+      expect(field).toHaveAccessibleDescription(/Passou 1 caractere do limite de 500\.$/)
+      expect((await axe.run(view.container)).violations).toEqual([])
+
+      fireEvent.submit(screen.getByTestId('create-mission-form'))
+      expect(field).toHaveFocus()
+      expect(requestsTo(fetchMock, 'POST /api/missions')).toHaveLength(0)
+
+      fireEvent.change(field, { target: { value: 'a'.repeat(500) } })
+      expect(field).toBeValid()
+      expect(screen.queryByText('Passou 1 caractere do limite de 500.')).not.toBeInTheDocument()
+      fireEvent.submit(screen.getByTestId('create-mission-form'))
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+      expect(requestsTo(fetchMock, 'POST /api/missions')).toHaveLength(1)
+    })
+  })
+
+  it.each([
+    ['instructions', 'O que você vai estudar: Use até 500 caracteres.'],
+    ['criterion', 'Critério de conclusão: Use até 500 caracteres.'],
+  ])('anuncia o limite de %s uma vez por aparição, e não a cada tecla', (name, message) => {
+    renderWithI18n(<CreateMissionForm defaultOpen onCreated={vi.fn()} />)
+    const field = screen.getByTestId(`create-mission-${name}`)
+    const region = within(screen.getByTestId(`create-mission-${name}-limit`)).getByRole('status')
+    const type = (length: number) =>
+      fireEvent.change(field, { target: { value: 'a'.repeat(length) } })
+    const observer = new MutationObserver(() => undefined)
+    observer.observe(region, { childList: true, characterData: true, subtree: true })
+
+    type(500)
+    expect(region).toHaveTextContent(/^$/)
+    expect(observer.takeRecords()).toHaveLength(0)
+
+    type(501)
+    expect(region).toHaveTextContent(message)
+    expect(observer.takeRecords()).not.toHaveLength(0)
+    type(502)
+    type(503)
+    expect(observer.takeRecords()).toHaveLength(0)
+
+    type(500)
+    expect(region).toHaveTextContent(/^$/)
+    observer.takeRecords()
+    type(501)
+    expect(region).toHaveTextContent(message)
+    expect(observer.takeRecords()).not.toHaveLength(0)
+    observer.disconnect()
+  })
+
+  it('a região do limite existe com o formulário fechado e só fala com ele aberto', () => {
+    renderWithI18n(<CreateMissionForm onCreated={vi.fn()} />)
+    const region = within(screen.getByTestId('create-mission-instructions-limit')).getByRole(
+      'status',
+    )
+    expect(region).toHaveTextContent(/^$/)
+
+    const toggle = screen.getByTestId('create-mission-toggle')
+    fireEvent.click(toggle)
+    fireEvent.change(screen.getByTestId('create-mission-instructions'), {
+      target: { value: 'a'.repeat(501) },
+    })
+    expect(region).toHaveTextContent('Use até 500 caracteres.')
+    fireEvent.click(toggle)
+    expect(region).toHaveTextContent(/^$/)
+    fireEvent.click(toggle)
+    expect(region).toHaveTextContent('Use até 500 caracteres.')
+  })
+
+  it('a cada envio recusado o foco vai ao primeiro campo com erro', () => {
+    renderWithI18n(<CreateMissionForm defaultOpen onCreated={vi.fn()} />)
+    const form = screen.getByTestId('create-mission-form')
+
+    fireEvent.submit(form)
+    expect(screen.getByTestId('create-mission-instructions')).toHaveFocus()
+
+    fireEvent.change(screen.getByTestId('create-mission-instructions'), {
+      target: { value: 'Tarefa' },
+    })
+    fireEvent.change(screen.getByTestId('create-mission-criterion'), {
+      target: { value: 'Critério' },
+    })
+    fireEvent.submit(form)
+    expect(screen.getByTestId('create-mission-deadline')).toHaveFocus()
+  })
+
+  it.each([
+    [
+      'pt-BR' as const,
+      'Descreva a tarefa com clareza, em até 500 caracteres.',
+      'Como você saberá que concluiu, em até 500 caracteres.',
+      'Passou 1 caractere do limite de 500.',
+      'Passaram 12 caracteres do limite de 500.',
+    ],
+    [
+      'en' as const,
+      'Describe the task clearly, in up to 500 characters.',
+      "How you'll know it's done, in up to 500 characters.",
+      '1 character over the 500 limit.',
+      '12 characters over the 500 limit.',
+    ],
+  ])('diz o limite na ajuda e no erro (%s)', (locale, instructions, criterion, one, other) => {
+    renderWithI18n(<CreateMissionForm defaultOpen onCreated={vi.fn()} />, { locale })
+    expect(screen.getByText(instructions)).toBeVisible()
+    expect(screen.getByText(criterion)).toBeVisible()
+    expect(screen.queryByText(one)).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByTestId('create-mission-instructions'), {
+      target: { value: 'a'.repeat(501) },
+    })
+    expect(screen.getByText(one)).toBeVisible()
+    // Emojis e espacos em volta: conta o texto aparado, em pontos de codigo.
+    fireEvent.change(screen.getByTestId('create-mission-criterion'), {
+      target: { value: `  ${'😀'.repeat(512)} ` },
+    })
+    expect(screen.getByText(other)).toBeVisible()
+  })
+
+  it('rascunho salvo com 600 caracteres reabre inteiro, editável e com erro', async () => {
+    const long = 'a'.repeat(600)
+    await saveCreateMissionDraft(scopeA, { ...emptyCreateMissionDraft(), instructions: long }, null)
+    renderWithI18n(<CreateMissionForm scope={scopeA} onCreated={vi.fn()} />)
+
+    const field = await screen.findByTestId('create-mission-instructions')
+    expect(field).toHaveValue(long)
+    expect(field).toBeEnabled()
+    expect(field).toHaveAccessibleDescription(/Passaram 100 caracteres do limite de 500\.$/)
+    // Os campos que a pessoa ainda nao tentou enviar seguem sem cobranca.
+    expect(screen.queryByText('Preencha este campo.')).not.toBeInTheDocument()
+
+    fireEvent.change(field, { target: { value: 'Texto curto' } })
+    expect(field).toBeValid()
+    await waitFor(async () => {
+      expect((await readCreateMissionDraft(scopeA))?.payload.instructions).toBe('Texto curto')
     })
   })
 

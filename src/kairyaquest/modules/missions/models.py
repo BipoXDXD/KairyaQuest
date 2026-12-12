@@ -179,6 +179,14 @@ class Mission(Base):
     # cria-las de novo, e ninguem le um autogenerate ruidoso com atencao.
     __table_args__ = (
         CheckConstraint(f"state IN ({_ESTADOS_SQL})", name="ck_missions_state"),
+        # O mesmo 500 do schema: importa-lo de la criaria ciclo entre os modulos.
+        CheckConstraint(
+            "char_length(instructions) <= 500", name="ck_missions_instructions"
+        ),
+        CheckConstraint(
+            "char_length(completion_criterion) <= 500",
+            name="ck_missions_completion_criterion",
+        ),
         CheckConstraint("difficulty >= 1", name="ck_missions_difficulty"),
         CheckConstraint("estimated_minutes > 0", name="ck_missions_estimated_minutes"),
         Index("ix_missions_user_id", "user_id"),

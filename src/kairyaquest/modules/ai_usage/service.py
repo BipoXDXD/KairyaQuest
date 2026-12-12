@@ -47,6 +47,10 @@ _TERMINAL = frozenset(
         AIReservationState.RELEASED,
     }
 )
+# Enviada ao provedor e ainda com a vaga: o custo fica, a vaga volta uma vez.
+_DISPATCHED_HOLDING_SLOT = frozenset(
+    {AIReservationState.DISPATCHING, AIReservationState.UNKNOWN}
+)
 
 
 def _bucket(
@@ -125,18 +129,53 @@ def _release(session: Session, record: AIReservationRecord, now: datetime) -> No
     session.flush()
 
 
-def _expire(session: Session, now: datetime) -> None:
+def _log_finalized(record: AIReservationRecord, outcome: str) -> None:
+    _log.info(
+        "ai_request_finalized",
+        extra={
+            "event": "ai_request_finalized",
+            "kind": record.kind.value,
+            "reservation_id": record.id,
+            "outcome": outcome,
+            "state": record.state.value,
+            "accounted_tokens": record.accounted_tokens,
+            "input_tokens": record.observed_input_tokens,
+            "output_tokens": record.observed_output_tokens,
+        },
+    )
+
+
+def _expire(session: Session, now: datetime) -> list[AIReservationRecord]:
+    """Recolhe as vagas vencidas de todos os alunos, sob a trava global.
+
+    `RESERVED` devolve tudo: nada foi enviado. A despachada devolve so a vaga,
+    porque o provedor pode ter cobrado; a resposta atrasada ainda acerta o custo.
+
+    Devolve as despachadas que venceram, para quem chama registrar no log so
+    depois dos tetos: a recusa reverte a expiracao junto com a transacao.
+    """
     expired = session.scalars(
         select(AIReservationRecord)
         .where(
-            AIReservationRecord.state == AIReservationState.RESERVED,
+            AIReservationRecord.state.in_(
+                {AIReservationState.RESERVED, *_DISPATCHED_HOLDING_SLOT}
+            ),
             AIReservationRecord.expires_at <= now,
         )
         .order_by(AIReservationRecord.id)
         .execution_options(populate_existing=True)
     ).all()
+    dispatched = []
     for record in expired:
-        _release(session, record, now)
+        if record.state == AIReservationState.RESERVED:
+            _release(session, record, now)
+            continue
+        _adjust(session, record, requests=0, tokens=0, active=-1)
+        record.state = AIReservationState.EXPIRED
+        record.finished_at = record.finished_at or now
+        dispatched.append(record)
+    session.flush()
+    return dispatched
 
 
 def _scoped(
@@ -275,7 +314,7 @@ def reserve_ai_request(
     if existing is not None:
         return _replay(existing, fingerprint, estimated_input_tokens, max_output_tokens)
     now = _now(clock)
-    _expire(session, now)
+    expired = _expire(session, now)
     local = now.astimezone(_SAO_PAULO)
     day = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
     minute = now.replace(second=0, microsecond=0)
@@ -298,6 +337,8 @@ def reserve_ai_request(
     )
     session.add(record)
     _adjust(session, record, requests=1, tokens=estimate, active=1)
+    for old in expired:
+        _log_finalized(old, AIReservationState.EXPIRED.value)
     _log.info(
         "ai_request_reserved",
         extra={
@@ -329,14 +370,25 @@ def _locked_record(session: Session, reservation_id: UUID) -> AIReservationRecor
     ).scalar_one()
 
 
-def mark_ai_dispatched(session: Session, *, reservation_id: UUID, clock: Clock) -> None:
-    """Faz um único handoff; o commit deste estado deve anteceder o HTTP externo."""
+def mark_ai_dispatched(
+    session: Session,
+    *,
+    reservation_id: UUID,
+    clock: Clock,
+    response_window: timedelta,
+) -> None:
+    """Faz um único handoff; o commit deste estado deve anteceder o HTTP externo.
+
+    O prazo passa a ser o da resposta: vencida a `response_window`, a próxima
+    reserva de qualquer aluno recolhe a vaga, sem devolver o custo.
+    """
     record = _locked_record(session, reservation_id)
     now = _now(clock)
     if record.state != AIReservationState.RESERVED or now >= record.expires_at:
         raise AIReservationStateError()
     record.state = AIReservationState.DISPATCHING
     record.dispatched_at = now
+    record.expires_at = now + response_window
     session.flush()
     _log.info(
         "ai_request_dispatched",
@@ -357,7 +409,11 @@ def finalize_ai_request(
     observed_usage: AIObservedUsage | None,
     clock: Clock,
 ) -> None:
-    """Liquida uma vez. UNKNOWN retém custo/vaga até reconciliação confiável."""
+    """Liquida uma vez.
+
+    UNKNOWN retém o custo até a reconciliação e a vaga até o prazo da resposta.
+    Sobre EXPIRED, cuja vaga já voltou, só o custo e o estado final mudam.
+    """
     outcome = AIOutcome(outcome)
     if outcome == AIOutcome.NOT_DISPATCHED and observed_usage is not None:
         if observed_usage.input_tokens + observed_usage.output_tokens > 0:
@@ -386,22 +442,15 @@ def finalize_ai_request(
         if record.state != AIReservationState.RESERVED:
             raise AIReservationStateError()
         _release(session, record, now)
-        _log.info(
-            "ai_request_finalized",
-            extra={
-                "event": "ai_request_finalized",
-                "kind": record.kind.value,
-                "reservation_id": record.id,
-                "outcome": outcome.value,
-                "state": record.state.value,
-                "accounted_tokens": record.accounted_tokens,
-            },
-        )
+        _log_finalized(record, outcome.value)
         return
-    if record.state not in {AIReservationState.DISPATCHING, AIReservationState.UNKNOWN}:
+    expired = record.state == AIReservationState.EXPIRED
+    if not expired and record.state not in _DISPATCHED_HOLDING_SLOT:
         raise AIReservationStateError()
     unknown = outcome == AIOutcome.UNKNOWN
-    if record.state == AIReservationState.UNKNOWN and unknown:
+    if unknown and expired:
+        target = AIReservationState.EXPIRED
+    if unknown and record.state == target:
         known_tokens = (record.observed_input_tokens or 0) + (
             record.observed_output_tokens or 0
         )
@@ -424,26 +473,14 @@ def finalize_ai_request(
         record,
         requests=0,
         tokens=accounted - record.accounted_tokens,
-        active=0 if unknown else -1,
+        active=0 if unknown or expired else -1,
     )
     record.accounted_tokens = accounted
     if record.state != target:
         record.finished_at = now
     record.state = target
     session.flush()
-    _log.info(
-        "ai_request_finalized",
-        extra={
-            "event": "ai_request_finalized",
-            "kind": record.kind.value,
-            "reservation_id": record.id,
-            "outcome": outcome.value,
-            "state": record.state.value,
-            "accounted_tokens": record.accounted_tokens,
-            "input_tokens": record.observed_input_tokens,
-            "output_tokens": record.observed_output_tokens,
-        },
-    )
+    _log_finalized(record, outcome.value)
 
 
 def settle_and_delete_account_usage(
@@ -453,7 +490,8 @@ def settle_and_delete_account_usage(
 
     `RESERVED` devolve vaga, requisicao e tokens: nada foi enviado.
     `DISPATCHING` e `UNKNOWN` devolvem so a vaga, porque o provedor ja recebeu o
-    pedido, e o custo fica nos totais globais. As terminais ja devolveram a delas.
+    pedido, e o custo fica nos totais globais. `EXPIRED` e as terminais ja
+    devolveram a delas.
 
     Precondicoes de quem chama: apagar antes as `flashcard_suggestions` da conta,
     que referenciam as reservas; e deixar esta por ultimo entre as travas, porque
@@ -472,7 +510,7 @@ def settle_and_delete_account_usage(
     for record in records:
         if record.state == AIReservationState.RESERVED:
             _release(session, record, now)
-        elif record.state not in _TERMINAL:
+        elif record.state in _DISPATCHED_HOLDING_SLOT:
             _adjust(session, record, requests=0, tokens=0, active=-1)
     session.execute(
         delete(AIReservationRecord).where(AIReservationRecord.user_id == user_id)

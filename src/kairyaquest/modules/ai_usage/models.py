@@ -69,7 +69,7 @@ class AIReservationRecord(Base):
         ),
         CheckConstraint(
             "state IN ('reserved', 'dispatching', 'succeeded', 'failed', "
-            "'unknown', 'released')",
+            "'unknown', 'released', 'expired')",
             name="ck_ai_reservations_state",
         ),
         CheckConstraint(

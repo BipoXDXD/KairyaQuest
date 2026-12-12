@@ -483,6 +483,48 @@ describe('TutorPanel: estados da conversa', () => {
     expect(input()).toHaveValue('')
   })
 
+  it.each([
+    {
+      locale: 'pt-BR' as const,
+      text: 'A Kairya está indisponível agora. Esta tentativa não foi enviada. Tente de novo em alguns minutos.',
+      unknown: 'Não deu para saber',
+      retry: 'Tentar de novo',
+    },
+    {
+      locale: 'en' as const,
+      text: "Kairya is unavailable right now. This attempt wasn't sent. Try again in a few minutes.",
+      unknown: "Couldn't tell whether",
+      retry: 'Try again',
+    },
+  ])(
+    'P7h o 503 ai_unavailable diz que a tentativa nao foi enviada ($locale)',
+    async ({ locale, text, unknown, retry }) => {
+      mountPanel(
+        { [SEND]: preStreamError(503, { code: 'ai_unavailable' }) },
+        'desktop',
+        vi.fn(),
+        locale,
+      )
+      const field = await screen.findByTestId('tutor-input')
+      await waitFor(() => {
+        expect(field).toBeEnabled()
+      })
+      await waitFor(() => {
+        expect(screen.queryByTestId('tutor-history-loading')).not.toBeInTheDocument()
+      })
+      fireEvent.change(field, { target: { value: 'Minha dúvida' } })
+      fireEvent.click(sendButton())
+
+      const failure = await screen.findByTestId('tutor-failure')
+      expect(failure).toHaveTextContent(text)
+      expect(failure).not.toHaveTextContent(unknown)
+      expect(screen.getByTestId('tutor-retry')).toHaveTextContent(retry)
+      expect(screen.getByTestId('tutor-retry')).toBeEnabled()
+      expect(field).toHaveValue('Minha dúvida')
+      expect(field).toBeEnabled()
+    },
+  )
+
   it('P8 o status que falha oferece tentar de novo', async () => {
     const { fetchMock } = mountPanel({
       [STATUS]: (_init, call) =>

@@ -1232,9 +1232,9 @@ export const en = {
   'missions.create.subtitle':
     'Set task, completion criterion, estimate, and deadline in Brasília time.',
   'missions.create.field.instructions': 'What you will study',
-  'missions.create.field.instructionsHelp': 'Describe the task clearly.',
+  'missions.create.field.instructionsHelp': 'Describe the task clearly, in up to {max} characters.',
   'missions.create.field.criterion': 'Done when',
-  'missions.create.field.criterionHelp': 'How you will know it is finished.',
+  'missions.create.field.criterionHelp': "How you'll know it's done, in up to {max} characters.",
   'missions.create.field.difficulty': 'Difficulty',
   'missions.create.field.difficultyOption': '{n} of {max}',
   'missions.create.field.estimatedMinutes': 'Estimated duration (minutes)',
@@ -1245,6 +1245,9 @@ export const en = {
   'missions.create.field.deadlineHelp': 'In the future, up to {days} days ahead.',
   'missions.create.error.required': 'Fill in this field.',
   'missions.create.error.invalidChars': 'Remove invalid characters from this field.',
+  'missions.create.error.tooLong': 'Use up to {max} characters.',
+  'missions.create.error.tooLong.one': '1 character over the {max} limit.',
+  'missions.create.error.tooLong.other': '{count} characters over the {max} limit.',
   'missions.create.error.minutesRange': 'Enter a whole number between {min} and {max} minutes.',
   'missions.create.error.missingDeadline': 'Enter the deadline date and time.',
   'missions.create.error.nonexistentTime':

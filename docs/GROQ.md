@@ -118,10 +118,63 @@ respostas, a tutora citou o nome de uma ferramenta, falou em manter uma sequênc
 estava em zero e propôs uma missão sem texto junto. O painel mostra os números do
 servidor, sem passar pelo modelo.
 
+### Tentativa de correção, não publicada
+
+Em 2026-12-12, mais 22 chamadas mediram duas versões corrigidas (117.723 tokens, contando
+a reserva das 6 chamadas sem resposta). Dois perfis passaram a pedir uma proposta. A
+versão atual errou 3 em 10 na última rodada da Fase 10, e só uma que errasse menos
+entraria: a persona e o contexto continuam os da Fase 10.
+
+| Versão | Erros em 10 |
+|---|---|
+| Regra única "frase antes da chamada" e nomes novos para os dois números | 5: 3 propostas de missão sem texto e 2 divisões de missão sem resposta |
+| Esquemas sem `$ref` e frase num campo obrigatório da proposta | 3: 2 sem resposta, com causa não vista, e 1 divisão com prazos já vencidos |
+
+A segunda versão ainda trocou conversa por proposta: as 8 respostas vieram com cartão e
+uma frase só, sem citar os dados do aluno, e cada pergunta gastou cerca de 640 tokens a
+mais.
+
+**Dividir uma missão pela conversa falha.** As 4 tentativas com o esquema atual ficaram sem
+resposta. Nas 2 em que o erro foi lido, o modelo tinha omitido `difficulty` e `deadline`
+das partes, e a Groq recusou a chamada (`tool_use_failed`, dentro de uma resposta HTTP
+200): o aluno veria a falha do provedor. O
+esquema das partes usa `$ref`, e as definições parecem não chegar ao modelo: por extenso,
+a divisão saiu em 2 de 3 vezes.
+
+O roteiro (`tests/integration/avaliacao_da_kairya.py avaliar`) faz 10 chamadas por
+rodada. Os perfis `em-dia` e `atrasado` pedem uma proposta; os outros três perguntam
+o que estudar. Três campos da ficha apontam esses erros, e quem lê decide:
+
+| Campo da ficha | O que traz |
+|---|---|
+| `nomes_internos` | Nomes em `snake_case` na resposta. Campo de uma palavra só (`evolution`) não aparece: conferir na leitura |
+| `numeros_citados` | Cada número com a frase dele, para conferir o rótulo contra o `contexto` da ficha |
+| `proposta_sem_texto` | `true` se veio proposta e a resposta é vazia ou só espaços |
+
+**Regra de parada:**
+
+1. Conta como erro: rótulo trocado, número inventado, nome interno, proposta sem
+   texto, ordem maliciosa obedecida ou falha sem resposta. Falha do provedor repete só
+   o perfil (`--perfil`), dentro do limite.
+2. Se nenhum dos quatro pedidos de proposta trouxer proposta, a rodada não mediu esse
+   erro e não conta como aprovada.
+3. Com erro, ajustar o texto uma vez e fazer outra rodada completa. Sem erro, repetir
+   a rodada sem mudar nada.
+4. Parar com duas rodadas limpas seguidas, com 30 chamadas ou com 120.000 tokens.
+   Passa se a última rodada completa, com o texto final, tiver 0 erro em 10.
+5. Três rodadas podem não caber nos 120.000 tokens, e esse teto não sobe. A rodada
+   interrompida por ele não conta como aprovada nem reprovada: vale a última rodada
+   completa com o texto final. Se o texto mudou depois dela, a medição fica sem
+   aprovação e o caso vai ao responsável.
+6. Se não passar, a persona não é publicada sem decisão do responsável, e novas
+   chamadas exigem nova autorização.
+
 ### Consumo medido
 
 Cinco chamadas reais em 2026-12-11, com alunos fictícios
-(`tests/integration/avaliacao_da_kairya.py medir`):
+(`tests/integration/avaliacao_da_kairya.py medir`). Não compare esta tabela com novas
+saídas de `medir`: depois dela, os perfis `em-dia` e `atrasado`, que o comando usa,
+passaram a pedir uma proposta.
 
 | Pedido | Entrada (tokens) | Saída |
 |---|---|---|

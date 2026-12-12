@@ -1,5 +1,6 @@
 """Reservas reais de IA: orçamento compartilhado, transições e concorrência."""
 
+import logging
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -38,6 +39,7 @@ from kairyaquest.modules.users.models import User
 from .conftest import alembic_config
 
 NOW = datetime(2026, 12, 5, 15, 0, 20, tzinfo=UTC)
+JANELA = timedelta(seconds=84)
 POLICY = AIPolicy(100, 1000, 10000, 100000, 100, 10000, 10, 100, 30)
 
 
@@ -84,6 +86,22 @@ def reserve(
         estimated_input_tokens=input_tokens,
         max_output_tokens=output_tokens,
         policy=policy,
+        clock=lambda: now,
+    )
+
+
+def finalize(
+    session: Session,
+    identifier: UUID,
+    outcome: AIOutcome,
+    usage: AIObservedUsage | None,
+    now: datetime,
+) -> None:
+    service.finalize_ai_request(
+        session,
+        reservation_id=identifier,
+        outcome=outcome,
+        observed_usage=usage,
         clock=lambda: now,
     )
 
@@ -220,7 +238,10 @@ def test_finalizacao_conhecida_ajusta_uma_vez_e_devolve_concorrencia(
     with ai_factory() as session:
         reservation = reserve(session, user)
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
+            session,
+            reservation_id=reservation.id,
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
         session.commit()
         service.finalize_ai_request(
@@ -247,51 +268,44 @@ def test_finalizacao_conhecida_ajusta_uma_vez_e_devolve_concorrencia(
         assert stored(session, reservation.id).finished_at == NOW + timedelta(seconds=2)
 
 
-def test_unknown_conserva_estimativa_e_vaga_ate_reconciliacao_explicita(
+def test_unknown_conserva_a_vaga_ate_o_prazo_e_a_estimativa_ate_a_reconciliacao(
     ai_factory: sessionmaker[Session],
 ) -> None:
     user = account(ai_factory)
+    policy = replace(POLICY, user_concurrency=1)
+    prazo = NOW + JANELA
+    antes_do_prazo = prazo - timedelta(seconds=1)
     with ai_factory() as session:
         reservation = reserve(session, user)
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
-        )
-        service.finalize_ai_request(
             session,
             reservation_id=reservation.id,
-            outcome=AIOutcome.UNKNOWN,
-            observed_usage=None,
-            clock=lambda: NOW + timedelta(seconds=1),
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
+        for instante in (NOW + timedelta(seconds=1), antes_do_prazo):
+            finalize(session, reservation.id, AIOutcome.UNKNOWN, None, instante)
         before = counters(session)
-        service.finalize_ai_request(
-            session,
-            reservation_id=reservation.id,
-            outcome=AIOutcome.UNKNOWN,
-            observed_usage=None,
-            clock=lambda: NOW + timedelta(days=10),
-        )
-        assert counters(session) == before
         assert before["global:day:2026-12-05"] == (1, 50, 0)
         assert before["global:concurrency"] == (0, 0, 1)
         with pytest.raises(AILimitExceededError):
-            reserve(
-                session,
-                user,
-                operation="new",
-                now=NOW + timedelta(days=10),
-                policy=replace(POLICY, user_concurrency=1),
-            )
-        service.finalize_ai_request(
+            reserve(session, user, operation="new", now=antes_do_prazo, policy=policy)
+        assert counters(session) == before
+
+        reserve(session, user, operation="new", now=prazo, policy=policy)
+        assert counters(session)["global:day:2026-12-05"] == (2, 100, 0)
+        assert counters(session)["global:concurrency"] == (0, 0, 1)
+
+        finalize(
             session,
-            reservation_id=reservation.id,
-            outcome=AIOutcome.SUCCEEDED,
-            observed_usage=AIObservedUsage(10, 5),
-            clock=lambda: NOW + timedelta(days=10),
+            reservation.id,
+            AIOutcome.SUCCEEDED,
+            AIObservedUsage(10, 5),
+            NOW + timedelta(days=10),
         )
-        assert counters(session)["global:concurrency"] == (0, 0, 0)
-        assert counters(session)["global:day:2026-12-05"] == (1, 15, 0)
-        assert counters(session)[f"user:{user}:day:2026-12-05"] == (1, 15, 0)
+        assert counters(session)["global:concurrency"] == (0, 0, 1)
+        assert counters(session)["global:day:2026-12-05"] == (2, 65, 0)
+        assert counters(session)[f"user:{user}:day:2026-12-05"] == (2, 65, 0)
         assert stored(session, reservation.id).state == "succeeded"
 
 
@@ -313,7 +327,10 @@ def test_liberacao_pre_despacho_idempotente_e_sem_novo_dispatch(
         assert stored(session, reservation.id).state == "released"
         with pytest.raises(AIReservationStateError):
             service.mark_ai_dispatched(
-                session, reservation_id=reservation.id, clock=lambda: NOW
+                session,
+                reservation_id=reservation.id,
+                clock=lambda: NOW,
+                response_window=JANELA,
             )
         replay = reserve(session, user)
         assert replay.replay and replay.state == AIReservationState.RELEASED
@@ -382,7 +399,10 @@ def test_not_dispatched_recusa_consumo_positivo_sem_alterar_reserva_ou_contadore
             )
         elif state in {"dispatching", "unknown"}:
             service.mark_ai_dispatched(
-                session, reservation_id=reservation.id, clock=lambda: NOW
+                session,
+                reservation_id=reservation.id,
+                clock=lambda: NOW,
+                response_window=JANELA,
             )
             if state == "unknown":
                 service.finalize_ai_request(
@@ -419,7 +439,10 @@ def test_not_dispatched_zero_ou_none_nunca_libera_dispatching_ou_unknown(
     with ai_factory() as session:
         reservation = reserve(session, user)
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
+            session,
+            reservation_id=reservation.id,
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
         if state is not None:
             service.finalize_ai_request(
@@ -457,6 +480,7 @@ def test_mark_na_fronteira_ttl_recusa_sem_transformar_em_despachada(
                 session,
                 reservation_id=reservation.id,
                 clock=lambda: NOW + timedelta(seconds=seconds),
+                response_window=JANELA,
             )
         assert stored(session, reservation.id).state == "reserved"
         assert counters(session)["global:day:2026-12-05"] == (1, 50, 0)
@@ -481,7 +505,7 @@ def test_ttl_recupera_reserva_nunca_despachada_de_outra_conta(
         assert counters(session)[f"user:{a}:concurrency"] == (0, 0, 0)
 
 
-def test_mark_commit_separado_e_dispatching_nao_expira(
+def test_mark_commit_separado_e_dispatching_so_expira_no_prazo_da_resposta(
     ai_factory: sessionmaker[Session],
 ) -> None:
     a, b = account(ai_factory), account(ai_factory)
@@ -492,6 +516,7 @@ def test_mark_commit_separado_e_dispatching_nao_expira(
             session,
             reservation_id=reservation.id,
             clock=lambda: NOW + timedelta(seconds=29),
+            response_window=JANELA,
         )
         with ai_factory() as observer:
             assert stored(observer, reservation.id).state == "reserved"
@@ -500,7 +525,10 @@ def test_mark_commit_separado_e_dispatching_nao_expira(
             assert stored(observer, reservation.id).state == "dispatching"
         with pytest.raises(AIReservationStateError):
             service.mark_ai_dispatched(
-                session, reservation_id=reservation.id, clock=lambda: NOW
+                session,
+                reservation_id=reservation.id,
+                clock=lambda: NOW,
+                response_window=JANELA,
             )
         with pytest.raises(AIReservationStateError):
             service.finalize_ai_request(
@@ -510,14 +538,13 @@ def test_mark_commit_separado_e_dispatching_nao_expira(
                 observed_usage=None,
                 clock=lambda: NOW,
             )
+        prazo = NOW + timedelta(seconds=29) + JANELA
+        policy = replace(POLICY, global_concurrency=1)
         with pytest.raises(AILimitExceededError):
-            reserve(
-                session,
-                b,
-                now=NOW + timedelta(days=1),
-                policy=replace(POLICY, global_concurrency=1),
-            )
+            reserve(session, b, now=prazo - timedelta(seconds=1), policy=policy)
         assert stored(session, reservation.id).state == "dispatching"
+        reserve(session, b, now=prazo, policy=policy)
+        assert stored(session, reservation.id).state == "expired"
 
 
 def test_janela_diaria_e_civil_e_minuto_utc_sem_estornar_janela_nova(
@@ -528,7 +555,9 @@ def test_janela_diaria_e_civil_e_minuto_utc_sem_estornar_janela_nova(
     after = before + timedelta(seconds=1)
     with ai_factory() as session:
         old = reserve(session, user, now=before)
-        service.mark_ai_dispatched(session, reservation_id=old.id, clock=lambda: before)
+        service.mark_ai_dispatched(
+            session, reservation_id=old.id, clock=lambda: before, response_window=JANELA
+        )
         reserve(session, user, operation="new-day", now=after)
         service.finalize_ai_request(
             session,
@@ -665,7 +694,10 @@ def test_clock_depois_da_espera_e_releitura_de_estado(
             connected.set()
             with pytest.raises(AIReservationStateError):
                 service.mark_ai_dispatched(
-                    session, reservation_id=reservation.id, clock=lambda: now[0]
+                    session,
+                    reservation_id=reservation.id,
+                    clock=lambda: now[0],
+                    response_window=JANELA,
                 )
             assert stored(session, reservation.id).state == "reserved"
             session.rollback()
@@ -689,7 +721,10 @@ def test_identificador_inexistente_recusa_sem_criar_buckets(
     with ai_factory() as session:
         actions: tuple[Callable[[], None], ...] = (
             lambda: service.mark_ai_dispatched(
-                session, reservation_id=uuid4(), clock=lambda: NOW
+                session,
+                reservation_id=uuid4(),
+                clock=lambda: NOW,
+                response_window=JANELA,
             ),
             lambda: service.finalize_ai_request(
                 session,
@@ -753,7 +788,10 @@ def test_finalizacao_incompativel_nao_altera_consumo(
         reservation = reserve(session, user)
         if state in {"succeeded", "unknown"}:
             service.mark_ai_dispatched(
-                session, reservation_id=reservation.id, clock=lambda: NOW
+                session,
+                reservation_id=reservation.id,
+                clock=lambda: NOW,
+                response_window=JANELA,
             )
             service.finalize_ai_request(
                 session,
@@ -792,7 +830,10 @@ def test_finalizacao_com_usage_divergente_nao_reescreve_medicao_pronta(
     with ai_factory() as session:
         reservation = reserve(session, user)
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
+            session,
+            reservation_id=reservation.id,
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
         service.finalize_ai_request(
             session,
@@ -821,7 +862,10 @@ def test_unknown_com_usage_parcial_maior_nao_perde_custo_na_reconciliacao_sem_me
     with ai_factory() as session:
         reservation = reserve(session, user)
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
+            session,
+            reservation_id=reservation.id,
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
         service.finalize_ai_request(
             session,
@@ -857,7 +901,10 @@ def test_unknown_repetido_incorpora_maior_custo_e_bloqueia_orcamento_global(
     with ai_factory() as session:
         reservation = reserve(session, a, policy=policy)
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
+            session,
+            reservation_id=reservation.id,
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
         service.finalize_ai_request(
             session,
@@ -918,7 +965,10 @@ def test_unknown_repetido_atualiza_janelas_originais_sem_alterar_as_novas(
     with ai_factory() as session:
         reservation = reserve(session, a)
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
+            session,
+            reservation_id=reservation.id,
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
         service.finalize_ai_request(
             session,
@@ -942,7 +992,9 @@ def test_unknown_repetido_atualiza_janelas_originais_sem_alterar_as_novas(
         assert counts["global:day:2026-12-06"] == (1, 50, 0)
         assert counts["global:minute:2026-12-06T15:00+00:00"] == (1, 50, 0)
         assert counts[f"user:{b}:day:2026-12-06"] == (1, 50, 0)
-        assert counts["global:concurrency"] == (0, 0, 2)
+        # A reserva do dia seguinte recolheu a vaga da antiga, ja vencida.
+        assert counts["global:concurrency"] == (0, 0, 1)
+        assert stored(session, reservation.id).state == "expired"
         assert stored(session, fresh.id).state == "reserved"
 
 
@@ -953,7 +1005,10 @@ def test_unknown_repetido_reverte_observacao_e_contadores_juntos_no_rollback(
     with ai_factory() as session:
         reservation = reserve(session, user)
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
+            session,
+            reservation_id=reservation.id,
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
         service.finalize_ai_request(
             session,
@@ -996,7 +1051,10 @@ def test_corrida_mark_e_liberacao_tem_um_so_efeito(
 
     def mark(session: Session) -> None:
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
+            session,
+            reservation_id=reservation.id,
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
 
     def release(session: Session) -> None:
@@ -1061,7 +1119,10 @@ def test_corrida_ttl_e_mark_nao_libera_tentativa_despachada(
 
     def mark(session: Session) -> None:
         service.mark_ai_dispatched(
-            session, reservation_id=old.id, clock=lambda: NOW + timedelta(seconds=29)
+            session,
+            reservation_id=old.id,
+            clock=lambda: NOW + timedelta(seconds=29),
+            response_window=JANELA,
         )
 
     def cleanup_and_reserve(session: Session) -> None:
@@ -1097,6 +1158,258 @@ def test_corrida_ttl_e_mark_nao_libera_tentativa_despachada(
         assert counters(session)["global:day:2026-12-05"] == (1, 50, 0)
 
 
+UMA_VAGA = replace(POLICY, global_concurrency=1)
+DESPACHO = NOW + timedelta(seconds=1)
+PRAZO = DESPACHO + JANELA
+
+
+def reserve_and_dispatch(session: Session, user: int) -> AIReservation:
+    """Reserva em `NOW` e despacha um segundo depois: vence em `PRAZO`."""
+    reservation = reserve(session, user, policy=UMA_VAGA)
+    service.mark_ai_dispatched(
+        session,
+        reservation_id=reservation.id,
+        clock=lambda: DESPACHO,
+        response_window=JANELA,
+    )
+    return reservation
+
+
+@pytest.mark.parametrize("com_unknown", [False, True])
+def test_despachada_vencida_devolve_so_a_vaga(
+    ai_factory: sessionmaker[Session],
+    caplog: pytest.LogCaptureFixture,
+    com_unknown: bool,
+) -> None:
+    a, b = account(ai_factory), account(ai_factory)
+    fim_desconhecido = NOW + timedelta(seconds=55)
+    with ai_factory() as session:
+        old = reserve_and_dispatch(session, a)
+        if com_unknown:
+            finalize(session, old.id, AIOutcome.UNKNOWN, None, fim_desconhecido)
+        session.commit()
+        with pytest.raises(AILimitExceededError):
+            reserve(session, b, now=PRAZO - timedelta(seconds=1), policy=UMA_VAGA)
+        session.rollback()
+
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger=service.__name__):
+            reserve(session, b, now=PRAZO, policy=UMA_VAGA)
+        row = stored(session, old.id)
+        assert row.state == "expired"
+        assert row.accounted_tokens == 50
+        assert row.finished_at == (fim_desconhecido if com_unknown else PRAZO)
+        assert counters(session)["global:concurrency"] == (0, 0, 1)
+        assert counters(session)["global:day:2026-12-05"] == (2, 100, 0)
+        assert counters(session)[f"user:{a}:concurrency"] == (0, 0, 0)
+    (log,) = [
+        vars(r) for r in caplog.records if r.getMessage() == "ai_request_finalized"
+    ]
+    assert log["reservation_id"] == old.id
+    assert (log["outcome"], log["state"]) == ("expired", "expired")
+    assert log["accounted_tokens"] == 50
+
+
+@pytest.mark.parametrize("state", ["dispatching", "unknown"])
+def test_presa_com_prazo_antigo_e_liberada_por_outro_aluno(
+    ai_factory: sessionmaker[Session], state: str
+) -> None:
+    a, b = account(ai_factory), account(ai_factory)
+    prazo_antigo = NOW + timedelta(seconds=30)
+    with ai_factory() as session:
+        old = reserve_and_dispatch(session, a)
+        if state == "unknown":
+            finalize(session, old.id, AIOutcome.UNKNOWN, None, DESPACHO)
+        # O codigo anterior nao renovava o prazo da reserva no despacho.
+        session.execute(
+            text("UPDATE ai_reservations SET expires_at=:e WHERE id=:id"),
+            {"e": prazo_antigo, "id": old.id},
+        )
+        session.commit()
+        assert stored(session, old.id).state == state
+
+        reserve(session, b, now=prazo_antigo, policy=UMA_VAGA)
+        assert stored(session, old.id).state == "expired"
+        assert counters(session)["global:concurrency"] == (0, 0, 1)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "usage", "state", "tokens"),
+    [
+        (AIOutcome.SUCCEEDED, AIObservedUsage(100, 50), "succeeded", 150),
+        (AIOutcome.SUCCEEDED, None, "succeeded", 50),
+        (AIOutcome.FAILED, None, "failed", 50),
+        (AIOutcome.UNKNOWN, None, "expired", 50),
+        (AIOutcome.UNKNOWN, AIObservedUsage(100, 50), "expired", 150),
+    ],
+)
+def test_resposta_atrasada_acerta_o_custo_sem_devolver_a_vaga_de_novo(
+    ai_factory: sessionmaker[Session],
+    outcome: AIOutcome,
+    usage: AIObservedUsage | None,
+    state: str,
+    tokens: int,
+) -> None:
+    a, b = account(ai_factory), account(ai_factory)
+    chegada = PRAZO + timedelta(seconds=1)
+    with ai_factory() as session:
+        old = reserve_and_dispatch(session, a)
+        reserve(session, b, now=PRAZO, policy=UMA_VAGA)
+        # A segunda chegada igual nao muda nada.
+        for atraso in range(2):
+            finalize(
+                session, old.id, outcome, usage, chegada + timedelta(seconds=atraso)
+            )
+            row = stored(session, old.id)
+            assert (row.state, row.accounted_tokens) == (state, tokens)
+            assert row.finished_at == (PRAZO if state == "expired" else chegada)
+            counts = counters(session)
+            assert counts[f"user:{a}:day:2026-12-05"] == (1, tokens, 0)
+            assert counts[f"user:{a}:concurrency"] == (0, 0, 0)
+            assert counts["global:day:2026-12-05"] == (2, 50 + tokens, 0)
+            assert counts["global:concurrency"] == (0, 0, 1)
+
+
+def test_unknown_menor_sobre_expirada_conserva_o_maior_consumo(
+    ai_factory: sessionmaker[Session],
+) -> None:
+    a, b = account(ai_factory), account(ai_factory)
+    with ai_factory() as session:
+        old = reserve_and_dispatch(session, a)
+        reserve(session, b, now=PRAZO, policy=UMA_VAGA)
+        for usage in (AIObservedUsage(100, 50), AIObservedUsage(1, 1), None):
+            finalize(session, old.id, AIOutcome.UNKNOWN, usage, PRAZO)
+            row = stored(session, old.id)
+            assert (row.state, row.accounted_tokens) == ("expired", 150)
+            assert (row.observed_input_tokens, row.observed_output_tokens) == (100, 50)
+
+
+def test_nao_despachada_sobre_expirada_recusa_sem_alterar_nada(
+    ai_factory: sessionmaker[Session],
+) -> None:
+    a, b = account(ai_factory), account(ai_factory)
+    with ai_factory() as session:
+        old = reserve_and_dispatch(session, a)
+        reserve(session, b, now=PRAZO, policy=UMA_VAGA)
+        before_row, before = tuple(stored(session, old.id)), counters(session)
+        with pytest.raises(AIReservationStateError):
+            finalize(session, old.id, AIOutcome.NOT_DISPATCHED, None, PRAZO)
+        assert tuple(stored(session, old.id)) == before_row
+        assert counters(session) == before
+
+
+def test_reserva_recusada_nao_registra_a_expiracao_desfeita(
+    ai_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
+) -> None:
+    """O rollback da recusa desfaz a expiracao: o log so pode sair na que vale."""
+    a, b = account(ai_factory), account(ai_factory)
+
+    def expiracoes() -> list[UUID]:
+        return [
+            vars(r)["reservation_id"]
+            for r in caplog.records
+            if vars(r).get("outcome") == "expired"
+        ]
+
+    with ai_factory() as session:
+        old = reserve_and_dispatch(session, a)
+        session.commit()
+        with caplog.at_level(logging.INFO, logger=service.__name__):
+            for _ in range(2):
+                with pytest.raises(AILimitExceededError):
+                    reserve(
+                        session,
+                        b,
+                        now=PRAZO,
+                        policy=replace(UMA_VAGA, global_daily_requests=1),
+                    )
+                session.rollback()
+            assert stored(session, old.id).state == "dispatching"
+            assert expiracoes() == []
+
+            reserve(session, b, now=PRAZO, policy=UMA_VAGA)
+        assert expiracoes() == [old.id]
+
+
+@pytest.mark.parametrize(
+    ("rival", "rival_first", "state", "tokens", "vagas"),
+    [
+        ("finish", True, "succeeded", 150, 1),
+        ("finish", False, "succeeded", 150, 1),
+        # As duas reservas sao equivalentes: uma ordem basta.
+        ("reserve", False, "expired", 50, 2),
+        ("settle", True, None, 50, 1),
+        ("settle", False, None, 50, 1),
+    ],
+)
+def test_corrida_com_a_expiracao_devolve_a_vaga_uma_vez(
+    ai_factory: sessionmaker[Session],
+    banco_migrado: Engine,
+    rival: str,
+    rival_first: bool,
+    state: str | None,
+    tokens: int,
+    vagas: int,
+) -> None:
+    """A reserva de `b` recolhe a vaga de `a` contra quem mexe na mesma linha.
+
+    As vagas novas ficam em uso: uma devolucao dupla apareceria na contagem."""
+    a, b, c = (account(ai_factory) for _ in range(3))
+    policy = replace(POLICY, global_concurrency=vagas)
+    with ai_factory() as session:
+        old = reserve_and_dispatch(session, a)
+        session.commit()
+    connected = threading.Event()
+    pid: list[int] = []
+
+    def finish(session: Session) -> None:
+        finalize(session, old.id, AIOutcome.SUCCEEDED, AIObservedUsage(100, 50), PRAZO)
+
+    def reserve_other(session: Session) -> None:
+        reserve(session, c, now=PRAZO, policy=policy)
+
+    def settle(session: Session) -> None:
+        service.settle_and_delete_account_usage(session, user_id=a, clock=lambda: PRAZO)
+        session.execute(delete(User).where(User.id == a))
+
+    def expire_and_reserve(session: Session) -> None:
+        reserve(session, b, now=PRAZO, policy=policy)
+        assert rival_first or stored(session, old.id).state == "expired"
+
+    act = {"finish": finish, "reserve": reserve_other, "settle": settle}[rival]
+    first, second = (
+        (act, expire_and_reserve) if rival_first else (expire_and_reserve, act)
+    )
+
+    def competing() -> None:
+        with ai_factory() as session:
+            pid.append(session.scalar(text("SELECT pg_backend_pid()")))
+            connected.set()
+            second(session)
+            session.commit()
+
+    with ai_factory() as holder, ThreadPoolExecutor(max_workers=1) as executor:
+        holder_pid = holder.scalar(text("SELECT pg_backend_pid()"))
+        first(holder)
+        task = executor.submit(competing)
+        try:
+            assert connected.wait(10)
+            wait_blocked(banco_migrado, pid[0], holder_pid)
+        finally:
+            holder.commit()
+        task.result(10)
+    with ai_factory() as session:
+        counts = counters(session)
+        assert counts["global:concurrency"] == (0, 0, vagas)
+        assert counts["global:day:2026-12-05"] == (1 + vagas, tokens + 50 * vagas, 0)
+        if state is None:
+            assert not [key for key in counts if key.startswith(f"user:{a}:")]
+        else:
+            assert stored(session, old.id).state == state
+            assert counts[f"user:{a}:day:2026-12-05"] == (1, tokens, 0)
+            assert counts[f"user:{a}:concurrency"] == (0, 0, 0)
+
+
 def test_finalizacao_reverte_estado_e_contadores_juntos_no_rollback(
     ai_factory: sessionmaker[Session],
 ) -> None:
@@ -1104,7 +1417,10 @@ def test_finalizacao_reverte_estado_e_contadores_juntos_no_rollback(
     with ai_factory() as session:
         reservation = reserve(session, user)
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
+            session,
+            reservation_id=reservation.id,
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
         session.commit()
         service.finalize_ai_request(
@@ -1136,9 +1452,15 @@ def reserve_in_state(
         return reservation
     if state != AIReservationState.RELEASED:
         service.mark_ai_dispatched(
-            session, reservation_id=reservation.id, clock=lambda: NOW
+            session,
+            reservation_id=reservation.id,
+            clock=lambda: NOW,
+            response_window=JANELA,
         )
-    if state != AIReservationState.DISPATCHING:
+    if state == AIReservationState.EXPIRED:
+        # Direto na varredura: uma reserva nova deixaria outros contadores.
+        service._expire(session, NOW + JANELA)
+    elif state != AIReservationState.DISPATCHING:
         service.finalize_ai_request(
             session,
             reservation_id=reservation.id,
@@ -1163,6 +1485,7 @@ def reserve_in_state(
         (AIReservationState.SUCCEEDED, 1, 150),
         (AIReservationState.FAILED, 1, 150),
         (AIReservationState.RELEASED, 0, 0),
+        (AIReservationState.EXPIRED, 1, 150),
     ],
 )
 def test_acerto_devolve_a_vaga_e_so_o_custo_nao_enviado(
@@ -1275,7 +1598,10 @@ def test_corrida_acerto_e_chamada_devolve_a_vaga_uma_vez(
     def advance(session: Session) -> None:
         if call == "dispatch":
             service.mark_ai_dispatched(
-                session, reservation_id=reservation.id, clock=lambda: NOW
+                session,
+                reservation_id=reservation.id,
+                clock=lambda: NOW,
+                response_window=JANELA,
             )
             return
         service.finalize_ai_request(

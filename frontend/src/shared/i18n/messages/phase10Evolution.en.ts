@@ -5,6 +5,9 @@ export const phase10EvolutionEn = {
   'tutoring.messageFailure.aiLimit.today.recovery': 'Try again after midnight, Brasília time.',
   'tutoring.messageFailure.aiLimit.unknown': 'Kairya has reached her usage limit.',
   'tutoring.messageFailure.aiLimit.unknown.recovery': 'Try again later.',
+  'tutoring.messageFailure.aiUnavailable.message':
+    "Kairya is unavailable right now. This attempt wasn't sent.",
+  'tutoring.messageFailure.aiUnavailable.recovery': 'Try again in a few minutes.',
   'tutoring.messageFailure.limitRenewed.message': 'The daily usage limit was renewed.',
   'tutoring.messageFailure.limitRenewed.recovery': 'You can now send your question.',
   'tutoring.messageFailure.limitRenewed.send': 'Send question',

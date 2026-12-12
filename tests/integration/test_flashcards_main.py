@@ -364,6 +364,8 @@ def test_sugestoes_flashcards_no_main_app_com_politica_real_e_handlers_a7(
         if name.startswith("KAIRYAQUEST_AI_"):
             monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
+    # Fora do `.env`, a janela da resposta ainda le `Settings`; a engine e do harness.
+    monkeypatch.setenv("KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://u:p@h/d")
 
     provider = _FakeProvider(
         {"candidates": [{"question": "Q1", "answer": "A1", "subject": "ED"}]}

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { useActivity, useFlightActivity } from '../../shared/activity/useActivity'
 import { ApiError } from '../../shared/api/client'
 import type { MessageKey } from '../../shared/i18n/catalog'
+import { plural } from '../../shared/i18n/plural'
+import { useLocale } from '../../shared/i18n/useLocale'
 import { useT, type Translate } from '../../shared/i18n/useT'
 import { isoToSaoPauloCivil } from '../../shared/lib/deadline'
 import type { SessionScope } from '../../shared/types/account'
@@ -10,6 +12,7 @@ import {
   MAX_DEADLINE_DAYS,
   MAX_DIFFICULTY,
   MAX_ESTIMATE_MINUTES,
+  MAX_MISSION_TEXT_LENGTH,
   MIN_ESTIMATE_MINUTES,
   type Mission,
 } from '../../shared/types/mission'
@@ -21,11 +24,13 @@ import {
   discardCreateMissionDraft,
   emptyCreateMissionDraft,
   isCreateMissionDraftEmpty,
+  missionTextExcess,
   readCreateMissionDraft,
   saveCreateMissionDraft,
   toMissionCreateInput,
   validateCreateMissionDraft,
   type CreateMissionDraft,
+  type CreateMissionField,
   type CreateMissionFieldError,
 } from './createMissionDraft'
 
@@ -41,6 +46,8 @@ export interface CreateMissionFormProps {
   defaultOpen?: boolean
   onCreated: (mission: Mission) => void
 }
+
+type MissionTextField = 'instructions' | 'completionCriterion'
 
 type SubmitFailure = {
   kind: 'retryable' | 'reusedKey' | 'validation'
@@ -90,6 +97,8 @@ function fieldErrorText(
       return t('missions.create.error.required')
     case 'invalidChars':
       return t('missions.create.error.invalidChars')
+    case 'tooLong':
+      return t('missions.create.error.tooLong', { max: MAX_MISSION_TEXT_LENGTH })
     case 'minutesRange':
       return t('missions.create.error.minutesRange', {
         min: MIN_ESTIMATE_MINUTES,
@@ -131,6 +140,7 @@ function ScopedCreateMissionForm({
   onCreated,
 }: CreateMissionFormProps) {
   const t = useT()
+  const { locale } = useLocale()
   const formId = useId()
   const difficultyLabelId = `${formId}-difficulty-label`
   const presetsLabelId = `${formId}-presets-label`
@@ -157,6 +167,15 @@ function ScopedCreateMissionForm({
   const writeChainRef = useRef<Promise<void>>(Promise.resolve())
   const pendingKeyRef = useRef<string | null>(null)
   const inFlightRef = useRef(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const [refusedSubmits, setRefusedSubmits] = useState(0)
+
+  // Depois do render, quando os erros do envio recusado ja estao nos campos.
+  useEffect(() => {
+    if (refusedSubmits > 0) {
+      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+    }
+  }, [refusedSubmits])
 
   useEffect(() => {
     mountedRef.current = true
@@ -262,6 +281,7 @@ function ScopedCreateMissionForm({
 
     const issues = validateCreateMissionDraft(draft, nowMs)
     if (Object.keys(issues).length > 0) {
+      setRefusedSubmits((count) => count + 1)
       return
     }
 
@@ -299,7 +319,24 @@ function ScopedCreateMissionForm({
     }
   }
 
-  const issues = attempted ? validateCreateMissionDraft(draft, validationNowMs) : {}
+  const issues = validateCreateMissionDraft(draft, validationNowMs)
+  const errorOf = (field: CreateMissionField) =>
+    attempted ? fieldErrorText(issues[field], t) : undefined
+  // O texto longo demais aparece na hora, porque nao depende de a pessoa
+  // terminar de preencher; os outros erros esperam a primeira tentativa.
+  const textErrorOf = (field: MissionTextField) => {
+    if (issues[field] !== 'tooLong') return errorOf(field)
+    const count = missionTextExcess(draft[field])
+    const key = plural(locale, count, {
+      one: 'missions.create.error.tooLong.one',
+      other: 'missions.create.error.tooLong.other',
+    })
+    return t(key, { count, max: MAX_MISSION_TEXT_LENGTH })
+  }
+  // Sem o numero, que mudaria a cada tecla e faria o leitor de tela repetir.
+  // Vazio com o formulario fechado: reabrir com o texto longo volta a anunciar.
+  const limitAnnouncement = (field: MissionTextField, label: MessageKey) =>
+    open && issues[field] === 'tooLong' ? `${t(label)}: ${fieldErrorText('tooLong', t)}` : ''
   const minCivil = isoToSaoPauloCivil(new Date(validationNowMs || 0).toISOString())
   const maxCivil = isoToSaoPauloCivil(
     new Date(
@@ -333,6 +370,19 @@ function ScopedCreateMissionForm({
         </div>
       </div>
 
+      {/* Fora do formulario, para ja existirem quando o rascunho longo o abre. O
+          texto nao muda enquanto a pessoa digita, entao cada aparicao fala uma vez. */}
+      <div className="sr-only" data-testid="create-mission-instructions-limit">
+        <StatusLine tone="danger">
+          {limitAnnouncement('instructions', 'missions.create.field.instructions')}
+        </StatusLine>
+      </div>
+      <div className="sr-only" data-testid="create-mission-criterion-limit">
+        <StatusLine tone="danger">
+          {limitAnnouncement('completionCriterion', 'missions.create.field.criterion')}
+        </StatusLine>
+      </div>
+
       {draftLoading && (
         <StatusLine data-testid="create-mission-draft-loading">
           {t('missions.create.draft.loading')}
@@ -352,6 +402,7 @@ function ScopedCreateMissionForm({
       {open && (
         <Panel as="section" elevation="surface" aria-labelledby={`${formId}-title`}>
           <form
+            ref={formRef}
             noValidate
             data-testid="create-mission-form"
             onSubmit={(event) => void handleSubmit(event)}
@@ -386,8 +437,8 @@ function ScopedCreateMissionForm({
 
             <Field
               label={t('missions.create.field.instructions')}
-              help={t('missions.create.field.instructionsHelp')}
-              error={fieldErrorText(issues.instructions, t)}
+              help={t('missions.create.field.instructionsHelp', { max: MAX_MISSION_TEXT_LENGTH })}
+              error={textErrorOf('instructions')}
             >
               {(control) => (
                 <textarea
@@ -405,8 +456,8 @@ function ScopedCreateMissionForm({
 
             <Field
               label={t('missions.create.field.criterion')}
-              help={t('missions.create.field.criterionHelp')}
-              error={fieldErrorText(issues.completionCriterion, t)}
+              help={t('missions.create.field.criterionHelp', { max: MAX_MISSION_TEXT_LENGTH })}
+              error={textErrorOf('completionCriterion')}
             >
               {(control) => (
                 <input
@@ -459,7 +510,7 @@ function ScopedCreateMissionForm({
                   min: MIN_ESTIMATE_MINUTES,
                   max: MAX_ESTIMATE_MINUTES,
                 })}
-                error={fieldErrorText(issues.estimatedMinutes, t)}
+                error={errorOf('estimatedMinutes')}
               >
                 {(control) => (
                   <input
@@ -481,7 +532,7 @@ function ScopedCreateMissionForm({
               <Field
                 label={t('missions.create.field.deadline')}
                 help={t('missions.create.field.deadlineHelp', { days: MAX_DEADLINE_DAYS })}
-                error={fieldErrorText(issues.deadlineCivil, t)}
+                error={errorOf('deadlineCivil')}
               >
                 {(control) => (
                   <input

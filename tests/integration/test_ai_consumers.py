@@ -36,7 +36,7 @@ from kairyaquest.modules.ai_usage.domain import (
     AIRequestKind,
     AIReservationState,
 )
-from kairyaquest.modules.ai_usage.models import AIReservationRecord
+from kairyaquest.modules.ai_usage.models import AIReservationRecord, AIUsageBucket
 from kairyaquest.modules.ai_usage.service import (
     finalize_ai_request,
     mark_ai_dispatched,
@@ -62,6 +62,7 @@ from kairyaquest.modules.tutoring.provider import (
     Parada,
     ProvedorIndisponivelError,
     SaidaEstruturada,
+    TempoEsgotadoError,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import (
@@ -82,6 +83,9 @@ from kairyaquest.modules.users.models import User
 ORIGIN = "https://testserver"
 PASSWORD = "ConsumidoresIaForte!1"
 NOW = datetime(2031, 4, 15, 14, 0, tzinfo=UTC)
+
+LIMITE = timedelta(seconds=54)
+JANELA = timedelta(seconds=84)
 
 POLITICA_ABERTA = AIPolicy(
     user_daily_requests=100,
@@ -241,7 +245,7 @@ class _Harness:
             ),
             historico=20,
             turnos_por_dia=turnos_por_dia,
-            limite=timedelta(seconds=60),
+            limite=LIMITE,
             modelo=MODELO_GROQ,
             politica_ia=policy,
             max_tokens=max_tokens,
@@ -475,7 +479,9 @@ def test_cota_recusada_429_nao_deixa_geracao_ou_avaliacao_orfa(
         )
         s.commit()
     with harness.fabrica() as s:
-        mark_ai_dispatched(s, reservation_id=res.id, clock=harness.clock)
+        mark_ai_dispatched(
+            s, reservation_id=res.id, clock=harness.clock, response_window=JANELA
+        )
         s.commit()
     with harness.fabrica() as s:
         finalize_ai_request(
@@ -571,11 +577,11 @@ def test_chat_reserva_despacha_antes_do_primeiro_byte_e_replay_nao_gasta(
     harness: _Harness,
 ) -> None:
     user_id, email = harness.create_user("chat-happy")
-    vistos: list[tuple[AIReservationState, str, datetime | None]] = []
+    vistos: list[tuple[AIReservationState, str, datetime | None, datetime]] = []
     espiao = _ProvedorEspiao(
         harness.fabrica,
         on_chat=lambda rec: vistos.append(
-            (rec.state, rec.operation_id, rec.dispatched_at)
+            (rec.state, rec.operation_id, rec.dispatched_at, rec.expires_at)
         ),
     )
 
@@ -610,7 +616,7 @@ def test_chat_reserva_despacha_antes_do_primeiro_byte_e_replay_nao_gasta(
     assert len(vistos) == 1
     assert vistos[0][0] == AIReservationState.DISPATCHING
     assert vistos[0][1] == f"chat:{tutor_msg.id}"
-    assert vistos[0][2] == NOW
+    assert vistos[0][2:] == (NOW, NOW + JANELA)
 
     # Replay com politica fechada NAO cria reserva nem chama o provedor.
     with harness.client_for(
@@ -639,10 +645,12 @@ def test_avaliacao_reserva_despacha_antes_do_primeiro_byte_replay_e_retry(
     harness: _Harness,
 ) -> None:
     user_id, email = harness.create_user("eval-flow")
-    vistos: list[tuple[AIReservationState, str]] = []
+    vistos: list[tuple[AIReservationState, str, datetime | None, datetime]] = []
     espiao = _ProvedorEspiao(
         harness.fabrica,
-        on_eval=lambda rec: vistos.append((rec.state, rec.operation_id)),
+        on_eval=lambda rec: vistos.append(
+            (rec.state, rec.operation_id, rec.dispatched_at, rec.expires_at)
+        ),
     )
 
     with harness.client_for(
@@ -688,7 +696,12 @@ def test_avaliacao_reserva_despacha_antes_do_primeiro_byte_replay_e_retry(
         assert resp.status_code == 200
         assert espiao.eval_calls == 1
         assert vistos == [
-            (AIReservationState.DISPATCHING, f"evaluation:{mission_ok}:1")
+            (
+                AIReservationState.DISPATCHING,
+                f"evaluation:{mission_ok}:1",
+                NOW,
+                NOW + JANELA,
+            )
         ]
 
     # 3. Replay pronto com politica fechada NAO cria reserva nem chama provedor.
@@ -700,6 +713,54 @@ def test_avaliacao_reserva_despacha_antes_do_primeiro_byte_replay_e_retry(
         assert replay.json()["evaluation"]["state"] == "concluida"
         assert replay.json()["reward"] is not None
         assert espiao.eval_calls == 1
+
+
+def test_avaliacao_que_termina_depois_de_a_reserva_vencer_fica_gravada(
+    harness: _Harness,
+) -> None:
+    user_id, email = harness.create_user("eval-atrasada")
+    outro_id, _ = harness.create_user("eval-atrasada-outro")
+    estados: list[AIReservationState] = []
+
+    def estado_da_reserva(s: Session) -> AIReservationState:
+        return s.scalars(
+            select(AIReservationRecord.state).where(
+                AIReservationRecord.user_id == user_id
+            )
+        ).one()
+
+    def vencer_a_reserva(_rec: AIReservationRecord) -> None:
+        """Outro aluno reserva no prazo da resposta e recolhe a vaga."""
+        with harness.fabrica() as s:
+            reserve_ai_request(
+                s,
+                user_id=outro_id,
+                kind=AIRequestKind.CHAT,
+                operation_id="reserva-no-prazo",
+                fingerprint="reserva-no-prazo",
+                estimated_input_tokens=1,
+                max_output_tokens=1,
+                policy=POLITICA_ABERTA,
+                clock=lambda: NOW + JANELA,
+            )
+            s.commit()
+            estados.append(estado_da_reserva(s))
+
+    espiao = _ProvedorEspiao(harness.fabrica, on_eval=vencer_a_reserva)
+    with harness.client_for(email, tutoria=harness.tutoria(provedor=espiao)) as client:
+        mission_id = _criar_missao_concluida(client, harness)
+        resposta = client.post(f"/api/missions/{mission_id}/evaluation", json={})
+
+    assert estados == [AIReservationState.EXPIRED]
+    assert resposta.status_code == 200
+    with harness.fabrica() as s:
+        avaliacao = s.scalars(
+            select(MissionEvaluation).where(MissionEvaluation.mission_id == mission_id)
+        ).one()
+        assert avaliacao.state == EstadoDaAvaliacao.CONCLUIDA
+        assert avaliacao.feedback == "Veredito espiao."
+        assert estado_da_reserva(s) is AIReservationState.SUCCEEDED
+        assert s.get_one(AIUsageBucket, "global:concurrency").active == 1
 
 
 def test_chat_retry_apos_falha_cria_nova_tentativa_fisica(harness: _Harness) -> None:
@@ -765,7 +826,9 @@ def test_orcamento_compartilhado_entre_card_generation_chat_e_avaliacao(
         )
         s.commit()
     with harness.fabrica() as s:
-        mark_ai_dispatched(s, reservation_id=res.id, clock=harness.clock)
+        mark_ai_dispatched(
+            s, reservation_id=res.id, clock=harness.clock, response_window=JANELA
+        )
         s.commit()
     with harness.fabrica() as s:
         finalize_ai_request(
@@ -873,7 +936,7 @@ def test_concorrencia_compartilhada_entre_chat_em_andamento_e_avaliacao(
         assert depois.status_code == 200
 
 
-def test_crash_pos_despacho_conserva_unknown_sem_redispatch_automatico(
+def test_crash_pos_despacho_segura_a_vaga_so_ate_o_prazo_sem_redispatch(
     harness: _Harness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -897,13 +960,17 @@ def test_crash_pos_despacho_conserva_unknown_sem_redispatch_automatico(
         )
         assert bloqueada.status_code == 429
         assert bloqueada.json()["code"] == "ai_limit_exceeded"
+        assert espiao_crash_chat.chat_calls == 1
 
     with harness.fabrica() as s:
         rec = s.scalars(
             select(AIReservationRecord).where(AIReservationRecord.user_id == user_chat)
         ).one()
         assert rec.state == AIReservationState.UNKNOWN
-        assert espiao_crash_chat.chat_calls == 1
+
+    # A mesma conta volta a ser atendida no prazo da resposta, e nao antes.
+    _conversa_so_passa_no_prazo(harness, email_chat, politica_conc_1)
+    harness.clock_now = NOW
 
     # Mesmo comportamento para avaliacao apos despacho (falha inesperada pos-despacho)
     user_eval, email_eval = harness.create_user("crash-eval")
@@ -932,6 +999,47 @@ def test_crash_pos_despacho_conserva_unknown_sem_redispatch_automatico(
             select(AIReservationRecord).where(AIReservationRecord.user_id == user_eval)
         ).one()
         assert rec_eval.state == AIReservationState.UNKNOWN
+
+
+def _conversa_so_passa_no_prazo(
+    harness: _Harness, email: str, politica: AIPolicy
+) -> None:
+    """Um segundo antes de despacho + 84 s a vaga ainda falta; no prazo, ha vaga."""
+    espiao = _ProvedorEspiao(harness.fabrica)
+    tutoria = harness.tutoria(politica, provedor=espiao)
+    with harness.client_for(email, tutoria=tutoria) as client:
+        pergunta = {"client_message_id": "apos-a-falha", "content": "E agora?"}
+        harness.clock_now = NOW + JANELA - timedelta(seconds=1)
+        cedo = client.post("/api/tutoring/messages", json=pergunta)
+        assert cedo.status_code == 429
+        assert cedo.json()["code"] == "ai_limit_exceeded"
+        harness.clock_now = NOW + JANELA
+        no_prazo = client.post("/api/tutoring/messages", json=pergunta)
+        assert no_prazo.status_code == 200
+        assert _eventos_sse(no_prazo.text)[-1][0] == "done"
+
+
+def test_sugestao_com_tempo_esgotado_devolve_a_vaga_no_prazo(
+    harness: _Harness,
+) -> None:
+    _user_id, email = harness.create_user("sugestao-timeout")
+    politica = replace(POLITICA_ABERTA, user_concurrency=1)
+
+    class _ProvedorLento:
+        def generate_structured(
+            self, turno: Turno, ferramenta: Ferramenta, *, max_tokens: int, label: str
+        ) -> SaidaEstruturada:
+            raise TempoEsgotadoError("sem resposta")
+
+    with harness.client_for(email, tutoria=harness.tutoria()) as client:
+        app.dependency_overrides[get_ai_policy] = lambda: politica
+        app.dependency_overrides[get_flashcards_provider] = _ProvedorLento
+        sugestao = client.post(
+            "/api/flashcards/suggestions", json=_pedido_de_sugestao()
+        )
+    assert sugestao.status_code == 503
+
+    _conversa_so_passa_no_prazo(harness, email, politica)
 
 
 def test_fechamento_antes_do_despacho_libera_sem_consumir_cota(
@@ -1094,7 +1202,11 @@ def test_handlers_409_e_404_da_guarda_na_avaliacao(
 
     # 3. AIReservationNotFoundError -> 404 ai_reservation_not_found
     def _delete_then_mark(
-        session: Session, *, reservation_id: Any, clock: Clock
+        session: Session,
+        *,
+        reservation_id: Any,
+        clock: Clock,
+        response_window: timedelta,
     ) -> None:
         with harness.fabrica() as tmp:
             tmp.execute(
@@ -1103,7 +1215,12 @@ def test_handlers_409_e_404_da_guarda_na_avaliacao(
                 )
             )
             tmp.commit()
-        mark_ai_dispatched(session, reservation_id=reservation_id, clock=clock)
+        mark_ai_dispatched(
+            session,
+            reservation_id=reservation_id,
+            clock=clock,
+            response_window=response_window,
+        )
 
     monkeypatch.setattr(eval_service, "mark_ai_dispatched", _delete_then_mark)
     with harness.client_for(
@@ -1245,10 +1362,19 @@ def test_conta_excluida_antes_do_despacho_responde_404_sem_chamar_o_modelo(
     conta: list[int] = []
 
     def _excluir_e_despachar(
-        session: Session, *, reservation_id: Any, clock: Clock
+        session: Session,
+        *,
+        reservation_id: Any,
+        clock: Clock,
+        response_window: timedelta,
     ) -> None:
         apagar_conta(harness.fabrica, conta[-1], clock=clock)
-        mark_ai_dispatched(session, reservation_id=reservation_id, clock=clock)
+        mark_ai_dispatched(
+            session,
+            reservation_id=reservation_id,
+            clock=clock,
+            response_window=response_window,
+        )
 
     def _nao_chamar() -> None:
         raise AssertionError("o modelo nao pode ser chamado")

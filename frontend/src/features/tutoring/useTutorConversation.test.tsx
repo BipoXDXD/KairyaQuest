@@ -1843,32 +1843,39 @@ describe('useTutorConversation: recuperação local por conta', () => {
     await waitFor(async () => expect(await listOperations(scopeA)).toEqual([]))
   })
 
-  it('o 429 ai_limit_exceeded encerra a operação, guarda o rascunho e repete com o mesmo id', async () => {
-    const fetchMock = routeFetch({
-      [HISTORY]: () => Response.json([]),
-      [SEND]: (init, call) =>
-        call === 1
-          ? preStreamError(429, 'ai_limit_exceeded')(init, call)
-          : streamResponse([
-              sseFrame('user_message', question(10, 'Como estudar?', ID_1)),
-              sseFrame('done', answer(11, 10, 'Resposta')),
-            ]),
-    })
-    const { listOperations } = await import('../../shared/storage/pendingOperations')
-    const hook = renderHook(() => useTutorConversation(scopeA))
-    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
-    act(() => hook.result.current.setDraft('Como estudar?'))
-    act(() => hook.result.current.submit())
-    await waitFor(() => expect(hook.result.current.send.status).toBe('failed'))
-    expect(hook.result.current.draft).toBe('Como estudar?')
-    // Nada foi gravado no servidor: reabrir não pode mostrar resultado desconhecido.
-    expect(await listOperations(scopeA)).toEqual([])
+  it.each([
+    [429, 'ai_limit_exceeded'],
+    [503, 'ai_unavailable'],
+  ])(
+    'o %i %s encerra a operação, guarda o rascunho e repete com o mesmo id',
+    async (status, code) => {
+      const fetchMock = routeFetch({
+        [HISTORY]: () => Response.json([]),
+        [SEND]: (init, call) =>
+          call === 1
+            ? preStreamError(status, code)(init, call)
+            : streamResponse([
+                sseFrame('user_message', question(10, 'Como estudar?', ID_1)),
+                sseFrame('done', answer(11, 10, 'Resposta')),
+              ]),
+      })
+      const { listOperations } = await import('../../shared/storage/pendingOperations')
+      const hook = renderHook(() => useTutorConversation(scopeA))
+      await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+      act(() => hook.result.current.setDraft('Como estudar?'))
+      act(() => hook.result.current.submit())
+      await waitFor(() => expect(hook.result.current.send.status).toBe('failed'))
+      expect(hook.result.current.draft).toBe('Como estudar?')
+      // Nada foi gravado no servidor: reabrir não pode mostrar resultado desconhecido.
+      expect(await listOperations(scopeA)).toEqual([])
 
-    act(() => hook.result.current.retry())
-    await waitFor(() => expect(hook.result.current.send.status).toBe('idle'))
-    expect(sent(fetchMock, 2)).toEqual({ client_message_id: ID_1, content: 'Como estudar?' })
-    expect(sent(fetchMock, 2)).toEqual(sent(fetchMock, 1))
-  })
+      act(() => hook.result.current.retry())
+      await waitFor(() => expect(hook.result.current.send.status).toBe('idle'))
+      expect(sent(fetchMock, 2)).toEqual({ client_message_id: ID_1, content: 'Como estudar?' })
+      expect(sent(fetchMock, 2)).toEqual(sent(fetchMock, 1))
+      expect(hook.result.current.messages.map((m) => m.id)).toEqual([10, 11])
+    },
+  )
 
   it('failed_prepare_prevents_post e conserva o texto', async () => {
     const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
@@ -2882,6 +2889,7 @@ describe('useTutorConversation: recuperação local por conta', () => {
   it.each([
     [409, 'mensagem_em_andamento'],
     [503, 'provedor_nao_configurado'],
+    [503, 'ai_unavailable'],
     [429, 'limite_diario_da_tutoria'],
     [422, null],
   ])(

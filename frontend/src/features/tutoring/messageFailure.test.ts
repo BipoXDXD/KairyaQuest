@@ -30,6 +30,15 @@ describe('describePreStreamFailure', () => {
       },
     ],
     [
+      'ai_unavailable',
+      503,
+      {
+        message: 'tutoring.messageFailure.aiUnavailable.message',
+        recovery: 'tutoring.messageFailure.aiUnavailable.recovery',
+        action: 'retry',
+      },
+    ],
+    [
       'mensagem_em_andamento',
       409,
       {
@@ -116,6 +125,7 @@ describe('describePreStreamFailure', () => {
 
   it.each([
     ['rede fora', new ApiError('x', null, null)],
+    ['503 sem code, como o de um proxy', new ApiError('x', 503, null)],
     ['500 sem code', new ApiError('x', 500, null)],
     ['code de um backend mais novo', new ApiError('x', 409, 'code_novo')],
     ['422 com code desconhecido', new ApiError('x', 422, 'code_novo')],
