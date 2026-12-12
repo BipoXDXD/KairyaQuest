@@ -45,7 +45,10 @@ def atualizar_perfil(
     locale: Idioma | None = None,
     display_name: str | None = None,
 ) -> MeRead:
-    """Grava `locale` e/ou `display_name` num `UPDATE` atomico."""
+    """Grava `locale` e/ou `display_name` num `UPDATE` atomico.
+
+    Usuario inexistente falha alto (`NoResultFound`), como em `ler_idioma`.
+    """
     valores: dict[str, str] = {}
     if locale is not None:
         valores["locale"] = locale.value
@@ -53,17 +56,12 @@ def atualizar_perfil(
         valores["display_name"] = display_name
     if not valores:
         raise ValueError("ao menos um campo deve ser informado")
-    linhas = session.execute(
+    nome_gravado, locale_gravado = session.execute(
         update(User)
         .where(User.id == user_id)
         .values(**valores)
         .returning(User.display_name, User.locale)
-    ).all()
-    if len(linhas) != 1:
-        raise RuntimeError(
-            f"esperava 1 usuario com id {user_id}, o UPDATE afetou {len(linhas)}"
-        )
-    nome_gravado, locale_gravado = linhas[0]
+    ).one()
     return MeRead(
         display_name=nome_gravado,
         locale=None if locale_gravado is None else Idioma(locale_gravado),

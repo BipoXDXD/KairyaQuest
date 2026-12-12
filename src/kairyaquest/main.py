@@ -87,6 +87,7 @@ from kairyaquest.modules.flashcards.suggestions import cards_prompts
 from kairyaquest.modules.missions.cycle_router import router as cycle_router
 from kairyaquest.modules.missions.domain import FalhaDaAvaliacao, TransicaoIlegalError
 from kairyaquest.modules.missions.router import router as missions_router
+from kairyaquest.modules.privacy.cleanup_worker import start_cleanup_worker
 from kairyaquest.modules.privacy.router import router as privacy_router
 from kairyaquest.modules.progression.router import router as progression_router
 from kairyaquest.modules.subjects.router import router as subjects_router
@@ -124,11 +125,12 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
     configuracao entra no log.
 
     O desligamento tambem fecha o pool do banco (`descartar_engine`, pendencia
-    14). Com e-mail desabilitado ou sem configuração/cota, a partida não cria
-    engine nem thread. Opt-in completo inicia o consumidor em segundo plano;
-    a factory dele resolve a engine só no despacho. O `/health` continua sem
-    exigir banco. Se parar o consumidor ou fechar o pool falhar, o log ainda
-    é restaurado.
+    14). Com e-mail desabilitado ou sem configuração/cota, a partida não inicia
+    o consumidor de e-mail. A limpeza diária (`privacy/cleanup_worker.py`) inicia
+    sempre. Os dois rodam em segundo plano e resolvem a engine só na própria
+    thread: a partida não espera o banco, e o `/health` continua sem exigi-lo.
+    Se parar um deles ou fechar o pool falhar, o resto ainda é encerrado e o log,
+    restaurado.
 
     Antes de tudo, le e valida a persona e a rubrica de todo idioma: um
     prompt ausente ou vazio e defeito de build e derruba a partida com
@@ -147,8 +149,10 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
     configurar_logging(nivel, formato=config_log.log_format)
     _log.info("log configurado no nivel %s", nivel)
     email_worker = None
+    cleanup_worker = None
     try:
         email_worker = start_email_worker()
+        cleanup_worker = start_cleanup_worker()
         yield
     finally:
         try:
@@ -156,7 +160,11 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
                 if email_worker is not None and not email_worker.stop():
                     _log.warning("consumidor de e-mail ainda em voo; lease preservada")
             finally:
-                descartar_engine()
+                try:
+                    if cleanup_worker is not None and not cleanup_worker.stop():
+                        _log.warning("limpeza diaria ainda em andamento")
+                finally:
+                    descartar_engine()
         finally:
             for handler in raiz.handlers[:]:
                 if handler not in handlers_de_antes:
@@ -348,7 +356,7 @@ def _validacao_da_requisicao(request: Request, exc: RequestValidationError) -> R
     erros internos e de resposta continuam fora desta fronteira.
     """
     errors = exc.errors()
-    if request.url.path.startswith("/api/auth/"):
+    if request.url.path.startswith(("/api/auth/", "/api/account-deletion/")):
         # Nem loc/msg são refletidos: chaves extras e erros JSON podem conter PII.
         errors = [
             {
@@ -887,6 +895,19 @@ def _auth_unavailable(
     return JSONResponse(
         status_code=503,
         content={"detail": "autenticacao indisponivel", "code": "auth_unavailable"},
+    )
+
+
+@app.exception_handler(auth_errors.EmailUnavailableError)
+def _email_unavailable(
+    request: Request, exc: auth_errors.EmailUnavailableError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "envio de e-mail indisponivel",
+            "code": "email_unavailable",
+        },
     )
 
 

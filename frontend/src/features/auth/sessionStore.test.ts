@@ -433,8 +433,11 @@ it('login em voo anterior à confirmação de logout não reativa o namespace li
       Response.json(path.endsWith('/csrf') ? { csrf_token: 'csrf' } : account(idB)),
     ),
   )
-  await expect(store.bootstrap()).rejects.toMatchObject({ code: 'stale_session' })
-  expect(await db.readActiveSession()).toBeNull()
+  // O servidor aceitou o login de B: a sessão é nova, e só a de A ficou encerrada.
+  const b = await store.bootstrap()
+  expect(b).toMatchObject({ accountId: idB, sessionId: idB })
+  expect(b.epoch).toBeGreaterThan(a.epoch)
+  expect(await db.readActiveSession()).toEqual(b)
 })
 
 it.each([false, true])(
@@ -1192,4 +1195,113 @@ it('updateAccountDisplayName exige escopo ativo correspondente, aceita expectedS
   expect(offlineStore.getSnapshot()).toMatchObject({ status: 'offline', account: null })
   offlineStore.updateAccountDisplayName('Ignorado')
   expect(offlineStore.getSnapshot().account).toBeNull()
+})
+
+function stubLogin(id: string): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) =>
+      Response.json(path.endsWith('/csrf') ? { csrf_token: 'csrf' } : result(id)),
+    ),
+  )
+}
+const DEVICE_MARKS = [
+  'kairyaquest.lastGreeting',
+  'kairyaquest.lastStreak',
+  'kairyaquest.lanternRevealSeen',
+]
+function seedDeviceMarks(): void {
+  for (const key of DEVICE_MARKS) localStorage.setItem(key, '1')
+  localStorage.setItem('kairyaquest.sound', 'conservar')
+}
+const remainingMarks = () => DEVICE_MARKS.filter((key) => localStorage.getItem(key) !== null)
+it('purgeDeletedAccount encerra a conta excluída na memória, no banco e nas marcas do aparelho', async () => {
+  stubLogin(idA)
+  await store.login({ email: 'a', password: 'x' })
+  seedDeviceMarks()
+  await store.purgeDeletedAccount(idA)
+  expect(store.getSnapshot()).toMatchObject({ status: 'anonymous', scope: null })
+  expect(getSessionContext().scope).toBeNull()
+  expect(await db.readActiveSession()).toBeNull()
+  expect(remainingMarks()).toEqual([])
+  expect(localStorage.getItem('kairyaquest.sound')).toBe('conservar')
+})
+it('purgeDeletedAccount de A não altera a sessão, o contexto nem as marcas de B ativa', async () => {
+  stubLogin(idB)
+  const b = await store.login({ email: 'b', password: 'x' })
+  const contextB = getSessionContext()
+  const stateB = store.getSnapshot()
+  seedDeviceMarks()
+  await store.purgeDeletedAccount(idA)
+  expect(store.getSnapshot()).toBe(stateB)
+  expect(getSessionContext()).toBe(contextB)
+  expect(await db.readActiveSession()).toEqual(b)
+  expect(remainingMarks()).toEqual(DEVICE_MARKS)
+})
+it('purgeDeletedAccount de A conserva as marcas quando B entrou por outra aba', async () => {
+  stubLogin(idA)
+  await store.login({ email: 'a', password: 'x' })
+  const otherDb = await openLocalDatabase()
+  const epoch = await otherDb.reserveSessionEpoch()
+  const b = { accountId: idB, sessionId: idB, epoch, offlineUntil: '2035-01-01T00:00:00.000Z' }
+  await otherDb.activateSession(b)
+  seedDeviceMarks()
+  await store.purgeDeletedAccount(idA)
+  expect(store.getSnapshot().scope).toBeNull()
+  expect(await otherDb.readActiveSession()).toEqual(b)
+  expect(remainingMarks()).toEqual(DEVICE_MARKS)
+  otherDb.close()
+})
+it('purgeDeletedAccount limpa as marcas quando outra aba já bloqueou a sessão de A', async () => {
+  stubLogin(idA)
+  const a = await store.login({ email: 'a', password: 'x' })
+  await db.invalidateSession(a)
+  seedDeviceMarks()
+  await store.purgeDeletedAccount(idA)
+  expect(remainingMarks()).toEqual([])
+})
+it('purgeDeletedAccount sem conta ativa limpa o banco e as marcas, que podem ser da conta excluída', async () => {
+  seedDeviceMarks()
+  await store.purgeDeletedAccount(idA)
+  expect(remainingMarks()).toEqual([])
+  expect(localStorage.getItem('kairyaquest.sound')).toBe('conservar')
+  expect(await db.reserveSessionEpoch()).toBe(2)
+})
+it('purgeDeletedAccount com o banco indisponível avisa a falha e ainda encerra a memória', async () => {
+  stubLogin(idA)
+  await store.login({ email: 'a', password: 'x' })
+  db.close()
+  await expect(store.purgeDeletedAccount(idA)).rejects.toMatchObject({
+    code: 'transaction_inactive',
+  })
+  expect(store.getSnapshot()).toMatchObject({ status: 'anonymous', scope: null })
+  expect(getSessionContext().scope).toBeNull()
+})
+it('purgeDeletedAccount também encerra a sessão de A publicada durante a limpeza', async () => {
+  stubLogin(idA)
+  const purge = db.purgeAccount.bind(db)
+  vi.spyOn(db, 'purgeAccount').mockImplementation(async (accountId) => {
+    await store.login({ email: 'a', password: 'x' })
+    await purge(accountId)
+  })
+  await store.purgeDeletedAccount(idA)
+  expect(store.getSnapshot()).toMatchObject({ status: 'anonymous', scope: null })
+  expect(await db.readActiveSession()).toBeNull()
+})
+it('purgeDeletedAccount de A conserva as marcas de B aberta, mesmo com a sessão de B já bloqueada no banco', async () => {
+  stubLogin(idB)
+  const b = await store.login({ email: 'b', password: 'x' })
+  await db.invalidateSession(b)
+  seedDeviceMarks()
+  await store.purgeDeletedAccount(idA)
+  expect(store.getSnapshot().scope).toEqual(b)
+  expect(remainingMarks()).toEqual(DEVICE_MARKS)
+})
+it('purgeDeletedAccount tira a conta da memória mesmo se o banco nunca responder', async () => {
+  stubLogin(idA)
+  await store.login({ email: 'a', password: 'x' })
+  vi.spyOn(db, 'readActiveSession').mockReturnValue(new Promise(() => undefined))
+  void store.purgeDeletedAccount(idA)
+  expect(store.getSnapshot()).toMatchObject({ status: 'anonymous', scope: null })
+  expect(getSessionContext().scope).toBeNull()
 })

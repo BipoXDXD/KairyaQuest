@@ -22,10 +22,11 @@ from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import CheckConstraint, Engine, inspect
 
-# Os mesmos tres imports do alembic/env.py: sao eles que registram as tabelas
+# Os mesmos imports do alembic/env.py: sao eles que registram as tabelas
 # em Base.metadata. Se um modulo novo de modelos ficar de fora, a tabela dele
 # aparece no diff como `remove_table` -- a omissao nao passa calada.
 import kairyaquest.modules.missions.models  # noqa: F401
+import kairyaquest.modules.privacy.models  # noqa: F401
 import kairyaquest.modules.progression.models  # noqa: F401
 import kairyaquest.modules.subjects.models  # noqa: F401
 import kairyaquest.modules.tutoring.models  # noqa: F401

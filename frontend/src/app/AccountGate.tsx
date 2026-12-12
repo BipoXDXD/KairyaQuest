@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } fro
 import { flushSync } from 'react-dom'
 import { dispatchPendingRevocations, sessionStore, type SessionStore } from '../features/auth'
 import {
+  DeleteAccountPage,
   ForgotPasswordPage,
   LoginPage,
   RegisterPage,
@@ -9,13 +10,14 @@ import {
   VerifyEmailPage,
 } from '../pages/AccountPages'
 import { PrivacyPolicyPage, TermsOfUsePage } from '../pages/LegalPages'
-import { ACCOUNT_HEADING_ID, HEADQUARTERS_HEADING_ID, LEGAL_HEADING_ID } from '../pages/headings'
+import { ACCOUNT_HEADING_ID, LEGAL_HEADING_ID } from '../pages/headings'
 import type { WorkerRegistrationResult } from '../pwa/registerWorker'
 import { ApiError } from '../shared/api/client'
 import { ServerLocaleSync } from '../shared/i18n/ServerLocaleSync'
 import { useT } from '../shared/i18n/useT'
 import { LocalStorageError } from '../shared/storage/types'
 import { Button, LanguageSwitcher, Panel } from '../shared/ui'
+import type { Area } from './areas'
 import { navigate } from './navigationStore'
 import {
   APP_PATHS,
@@ -40,7 +42,8 @@ function isAuthRoute(route: AppRoute): boolean {
     route.kind === 'register' ||
     route.kind === 'verify-email' ||
     route.kind === 'forgot-password' ||
-    route.kind === 'reset-password'
+    route.kind === 'reset-password' ||
+    route.kind === 'delete-account'
   )
 }
 
@@ -83,6 +86,7 @@ export function AccountGate({
     safeReturnPath(window.location.pathname),
   )
   const mountedRef = useRef(true)
+  const [shellFocus, setShellFocus] = useState<Area | null>(null)
   useEffect(() => {
     mountedRef.current = true
     return () => {
@@ -175,16 +179,19 @@ export function AccountGate({
     document.getElementById(ACCOUNT_HEADING_ID)?.focus()
   }
 
-  const navigateLegal = (path: string) => {
+  const navigateWithFocus = (path: string) => {
+    const targetRoute = parseAppRoute(path)
+    // O app chega por `lazy`: o título só existe depois, e é o `AppShell` que o foca.
+    const area =
+      authenticated && (targetRoute.kind === 'headquarters' || targetRoute.kind === 'sessions')
+        ? targetRoute.kind
+        : null
     flushSync(() => {
+      setShellFocus(area)
       navigate(path)
     })
-    const targetRoute = parseAppRoute(path)
-    const headingId = isLegalRoute(targetRoute)
-      ? LEGAL_HEADING_ID
-      : targetRoute.kind === 'headquarters'
-        ? HEADQUARTERS_HEADING_ID
-        : ACCOUNT_HEADING_ID
+    if (area !== null) return
+    const headingId = isLegalRoute(targetRoute) ? LEGAL_HEADING_ID : ACCOUNT_HEADING_ID
     document.getElementById(headingId)?.focus()
   }
 
@@ -211,15 +218,26 @@ export function AccountGate({
   )
 
   if (route.kind === 'privacy') {
-    return <PrivacyPolicyPage authenticated={authenticated} onNavigate={navigateLegal} />
+    return <PrivacyPolicyPage authenticated={authenticated} onNavigate={navigateWithFocus} />
   }
   if (route.kind === 'terms') {
-    return <TermsOfUsePage authenticated={authenticated} onNavigate={navigateLegal} />
+    return <TermsOfUsePage authenticated={authenticated} onNavigate={navigateWithFocus} />
   }
   if (route.kind === 'register' && !authenticated) return <RegisterPage {...publicProps} />
   if (route.kind === 'verify-email') return <VerifyEmailPage {...publicProps} />
   if (route.kind === 'forgot-password') return <ForgotPasswordPage {...publicProps} />
   if (route.kind === 'reset-password') return <ResetPasswordPage {...publicProps} />
+  if (route.kind === 'delete-account') {
+    return (
+      <DeleteAccountPage
+        store={store}
+        homeHref={APP_PATHS.headquarters}
+        loginHref={APP_PATHS.login}
+        accountHref={APP_PATHS.sessions}
+        onNavigate={navigateWithFocus}
+      />
+    )
+  }
 
   if (authenticated && session.scope !== null) {
     return (
@@ -234,6 +252,7 @@ export function AccountGate({
             offline={session.status === 'offline'}
             store={store}
             workerRegistration={workerRegistration}
+            initialFocus={shellFocus}
             onLoggedOut={() => navigateIfMounted(APP_PATHS.login, true)}
           />
         </Suspense>

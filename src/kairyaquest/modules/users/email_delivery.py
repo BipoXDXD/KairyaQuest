@@ -3,7 +3,7 @@
 import hashlib
 import smtplib
 import ssl
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage as MimeEmailMessage
@@ -20,9 +20,9 @@ from sqlalchemy.orm import Session
 from kairyaquest.core.clock import Clock
 from kairyaquest.core.config import ConfiguracaoDeEmail
 from kairyaquest.modules.users.auth_domain import (
-    AccountState,
     AuthTokenPurpose,
     EmailIntentionState,
+    purpose_allows,
 )
 from kairyaquest.modules.users.auth_models import (
     AuthRateBucket,
@@ -276,11 +276,7 @@ def _eligible(
     assert user is not None
     return (
         credential.security_generation == intention.credential_generation
-        and user.state in (AccountState.PENDING_VERIFICATION, AccountState.ACTIVE)
-        and (
-            intention.purpose == AuthTokenPurpose.PASSWORD_RESET
-            or user.state == AccountState.PENDING_VERIFICATION
-        )
+        and purpose_allows(intention.purpose, user.state)
     )
 
 
@@ -397,6 +393,44 @@ def _reserve(
         return _Reservation(intention.id, intention.user_id, lease_id, token)
 
 
+@dataclass(frozen=True)
+class _Template:
+    path: str
+    subject: str
+    body: str
+
+
+_TEMPLATES: Mapping[AuthTokenPurpose, _Template] = {
+    AuthTokenPurpose.EMAIL_VERIFICATION: _Template(
+        path="/account/verify-email",
+        subject="Confirme seu e-mail",
+        body=(
+            "Confirme seu e-mail no KairyaQuest:\n\n{link}\n\n"
+            "Se não pediu, ignore esta mensagem."
+        ),
+    ),
+    AuthTokenPurpose.PASSWORD_RESET: _Template(
+        path="/account/reset-password",
+        subject="Redefina sua senha",
+        body=(
+            "Redefina sua senha no KairyaQuest:\n\n{link}\n\n"
+            "Se não pediu, ignore esta mensagem."
+        ),
+    ),
+    AuthTokenPurpose.ACCOUNT_DELETION: _Template(
+        path="/account/delete",
+        subject="Confirme a exclusão da sua conta",
+        body=(
+            "Confirme a exclusão da sua conta no KairyaQuest:\n\n{link}\n\n"
+            "Ao confirmar, sua conta e todo o histórico de estudo são apagados. "
+            "Não dá para desfazer. O link vale por 30 minutos.\n\n"
+            "Se não foi você, ignore esta mensagem: nada será apagado. Por "
+            "segurança, troque sua senha ou encerre as sessões em Conta."
+        ),
+    ),
+}
+
+
 def _message(
     factory: SessionFactory,
     reservation: _Reservation,
@@ -432,18 +466,13 @@ def _message(
             return DispatchResult.EXPIRED
         if intention.lease_expires_at is None or intention.lease_expires_at <= now:
             return DispatchResult.IDLE
-        verify = intention.purpose == AuthTokenPurpose.EMAIL_VERIFICATION
-        path = "/account/verify-email" if verify else "/account/reset-password"
-        subject = "Confirme seu e-mail" if verify else "Redefina sua senha"
+        template = _TEMPLATES[intention.purpose]
         base = str(config.email_public_base_url).rstrip("/")
-        link = f"{base}{path}#token={reservation.token}"
+        link = f"{base}{template.path}#token={reservation.token}"
         return EmailMessage(
             recipient=credential.delivery_email,
-            subject=subject,
-            body=(
-                f"{subject} no KairyaQuest:\n\n{link}\n\n"
-                "Se não pediu, ignore esta mensagem."
-            ),
+            subject=template.subject,
+            body=template.body.format(link=link),
         )
 
 

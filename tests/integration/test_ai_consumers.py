@@ -18,6 +18,7 @@ from sqlalchemy import Engine, create_engine, delete, func, select, text
 from sqlalchemy.exc import InternalError
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.conftest import apagar_conta, restos_da_conta
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
     Roteiro,
@@ -41,6 +42,11 @@ from kairyaquest.modules.ai_usage.service import (
     mark_ai_dispatched,
     reserve_ai_request,
 )
+from kairyaquest.modules.flashcards.dependencies import (
+    get_ai_policy,
+    get_flashcards_provider,
+)
+from kairyaquest.modules.flashcards.models import FlashcardSuggestion
 from kairyaquest.modules.missions.domain import EstadoDaAvaliacao
 from kairyaquest.modules.missions.models import Mission, MissionEvaluation
 from kairyaquest.modules.progression.models import UserAchievement, XpEntry
@@ -54,6 +60,7 @@ from kairyaquest.modules.tutoring.provider import (
     Ferramenta,
     Fim,
     Parada,
+    ProvedorIndisponivelError,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import (
@@ -241,6 +248,12 @@ class _Harness:
 
     def cleanup(self) -> None:
         with self.fabrica() as session:
+            # Antes das reservas, que elas referenciam.
+            session.execute(
+                delete(FlashcardSuggestion).where(
+                    FlashcardSuggestion.user_id.in_(self.user_ids)
+                )
+            )
             session.execute(text("DELETE FROM ai_reservations"))
             session.execute(text("DELETE FROM ai_usage_buckets"))
             if self.mission_ids:
@@ -1106,6 +1119,160 @@ def test_handlers_409_e_404_da_guarda_na_avaliacao(
             select(MissionEvaluation).where(MissionEvaluation.mission_id == m_not_found)
         ).one()
         assert ev_nf.state == EstadoDaAvaliacao.FALHOU
+
+
+class _ProvedorQueExcluiAConta:
+    """A conta some enquanto o modelo trabalha; so entao ele responde."""
+
+    def __init__(
+        self, excluir: Callable[[], None], saida: dict[str, Any] | Exception
+    ) -> None:
+        self._excluir = excluir
+        self._saida = saida
+
+    def _responder(self) -> dict[str, Any]:
+        self._excluir()
+        if isinstance(self._saida, Exception):
+            raise self._saida
+        return self._saida
+
+    def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
+        raise AssertionError("este provedor nao conversa")
+
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+        return self._responder()
+
+    def generate_structured(
+        self, turno: Turno, ferramenta: Ferramenta, *, max_tokens: int, label: str
+    ) -> dict[str, Any] | None:
+        return self._responder()
+
+
+def _ocupar_vaga_de_outro_aluno(harness: _Harness) -> None:
+    """A vaga alheia denuncia uma devolucao dupla: ela levaria `active` a zero."""
+    outro_id, _ = harness.create_user("vaga-alheia")
+    with harness.fabrica() as s:
+        reserve_ai_request(
+            s,
+            user_id=outro_id,
+            kind=AIRequestKind.CHAT,
+            operation_id="vaga-alheia",
+            fingerprint="vaga-alheia",
+            estimated_input_tokens=1,
+            max_output_tokens=1,
+            policy=POLITICA_ABERTA,
+            clock=harness.clock,
+        )
+        s.commit()
+
+
+@pytest.mark.parametrize(
+    "saida",
+    [
+        {"verdict": "atende", "feedback": "Entrega completa."},
+        ProvedorIndisponivelError("o provedor caiu"),
+    ],
+    ids=["veredito", "falha"],
+)
+def test_avaliacao_com_conta_excluida_durante_a_chamada_responde_404(
+    harness: _Harness, saida: dict[str, Any] | Exception
+) -> None:
+    user_id, email = harness.create_user("excluida-avaliacao")
+    _ocupar_vaga_de_outro_aluno(harness)
+    provedor = _ProvedorQueExcluiAConta(
+        lambda: apagar_conta(harness.fabrica, user_id, clock=harness.clock), saida
+    )
+
+    with harness.client_for(email, tutoria=harness.tutoria(provedor=provedor)) as c:
+        mission_id = _criar_missao_concluida(c, harness)
+        resposta = c.post(f"/api/missions/{mission_id}/evaluation", json={})
+
+    assert resposta.status_code == 404
+    assert resposta.json()["code"] == CodigoDeErro.AI_RESERVATION_NOT_FOUND
+    assert restos_da_conta(harness.fabrica, user_id) == ({}, 1)
+
+
+@pytest.mark.parametrize(
+    "saida",
+    [
+        {"candidates": [{"question": "Q", "answer": "A", "subject": "Grafos"}]},
+        ProvedorIndisponivelError("o provedor caiu"),
+    ],
+    ids=["candidatos", "falha"],
+)
+def test_sugestoes_com_conta_excluida_durante_a_chamada_respondem_404(
+    harness: _Harness, saida: dict[str, Any] | Exception
+) -> None:
+    user_id, email = harness.create_user("excluida-sugestoes")
+    _ocupar_vaga_de_outro_aluno(harness)
+    provedor = _ProvedorQueExcluiAConta(
+        lambda: apagar_conta(harness.fabrica, user_id, clock=harness.clock), saida
+    )
+
+    with harness.client_for(email, tutoria=harness.tutoria()) as client:
+        app.dependency_overrides[get_ai_policy] = lambda: POLITICA_ABERTA
+        app.dependency_overrides[get_flashcards_provider] = lambda: provedor
+        resposta = client.post(
+            "/api/flashcards/suggestions", json=_pedido_de_sugestao()
+        )
+
+    assert resposta.status_code == 404
+    assert resposta.json()["code"] == CodigoDeErro.AI_RESERVATION_NOT_FOUND
+    assert restos_da_conta(harness.fabrica, user_id) == ({}, 1)
+
+
+def _pedido_de_sugestao() -> dict[str, Any]:
+    return {
+        "operation_id": str(uuid4()),
+        "subject": "Grafos",
+        "source_text": "BFS usa fila.",
+        "count": 1,
+    }
+
+
+def test_conta_excluida_antes_do_despacho_responde_404_sem_chamar_o_modelo(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Entre a reserva commitada e o despacho: o modelo nunca e chamado."""
+    import kairyaquest.modules.evaluation.service as eval_service
+    import kairyaquest.modules.flashcards.suggestions as sug_service
+
+    _ocupar_vaga_de_outro_aluno(harness)
+    conta: list[int] = []
+
+    def _excluir_e_despachar(
+        session: Session, *, reservation_id: Any, clock: Clock
+    ) -> None:
+        apagar_conta(harness.fabrica, conta[-1], clock=clock)
+        mark_ai_dispatched(session, reservation_id=reservation_id, clock=clock)
+
+    def _nao_chamar() -> None:
+        raise AssertionError("o modelo nao pode ser chamado")
+
+    monkeypatch.setattr(eval_service, "mark_ai_dispatched", _excluir_e_despachar)
+    monkeypatch.setattr(sug_service, "mark_ai_dispatched", _excluir_e_despachar)
+    provedor = _ProvedorQueExcluiAConta(_nao_chamar, {})
+
+    user_id, email = harness.create_user("excluida-antes-avaliacao")
+    conta.append(user_id)
+    with harness.client_for(email, tutoria=harness.tutoria(provedor=provedor)) as c:
+        mission_id = _criar_missao_concluida(c, harness)
+        avaliacao = c.post(f"/api/missions/{mission_id}/evaluation", json={})
+    assert avaliacao.status_code == 404
+    assert avaliacao.json()["code"] == CodigoDeErro.MISSAO_NAO_ENCONTRADA
+    assert restos_da_conta(harness.fabrica, user_id) == ({}, 1)
+
+    user_id, email = harness.create_user("excluida-antes-sugestoes")
+    conta.append(user_id)
+    with harness.client_for(email, tutoria=harness.tutoria()) as client:
+        app.dependency_overrides[get_ai_policy] = lambda: POLITICA_ABERTA
+        app.dependency_overrides[get_flashcards_provider] = lambda: provedor
+        sugestao = client.post(
+            "/api/flashcards/suggestions", json=_pedido_de_sugestao()
+        )
+    assert sugestao.status_code == 404
+    assert sugestao.json()["code"] == CodigoDeErro.AI_RESERVATION_NOT_FOUND
+    assert restos_da_conta(harness.fabrica, user_id) == ({}, 1)
 
 
 def test_erro_nao_transitorio_na_gravacao_final_do_stream_propaga(

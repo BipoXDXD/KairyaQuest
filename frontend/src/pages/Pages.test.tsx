@@ -284,4 +284,42 @@ describe('Pages: Drafts e AccountPages', () => {
     setSessionContext({ scope: null, csrfToken: null })
     view.unmount()
   })
+
+  it('SessionsPage leva o e-mail da conta ao pedido de exclusão e não o repete ao trocar de aba', async () => {
+    const scope = { ...scopeA, sessionId: '55555555-5555-4555-8555-555555555555' }
+    setSessionContext({ scope, csrfToken: 'csrf-data' })
+    let answer!: (response: Response) => void
+    const fetchMock = routeFetch({
+      'POST /api/me/deletion-request': () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve
+        }),
+      'GET /api/auth/sessions': () => Response.json({ sessions: [] }),
+    })
+    const account = {
+      display_name: 'Ana',
+      locale: 'pt-BR' as const,
+      account_id: scope.accountId,
+      session_id: scope.sessionId,
+      email: 'ana@example.org',
+      email_verified: true,
+      offline_until: scope.offlineUntil,
+    }
+    const view = renderWithI18n(<SessionsPage scope={scope} account={account} />)
+
+    fireEvent.click(screen.getByTestId('account-tab-data'))
+    fireEvent.click(screen.getByTestId('account-deletion-request'))
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar link' }))
+    fireEvent.click(screen.getByTestId('account-tab-sessions'))
+    expect(await screen.findByText('Nenhuma sessão encontrada.')).toBeVisible()
+    await act(async () => {
+      answer(Response.json({ status: 'accepted' }, { status: 202 }))
+    })
+    fireEvent.click(screen.getByTestId('account-tab-data'))
+
+    expect(await screen.findByText(/O link chegará em ana@example\.org e vale/)).toBeVisible()
+    expect(requestsTo(fetchMock, 'POST /api/me/deletion-request')).toHaveLength(1)
+    setSessionContext({ scope: null, csrfToken: null })
+    view.unmount()
+  })
 })

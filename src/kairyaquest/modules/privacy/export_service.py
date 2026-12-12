@@ -12,21 +12,12 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, MappingResult, Table, select
+from sqlalchemy import MappingResult, select
 from sqlalchemy.orm import Session
 
-# Registram no `Base.metadata` as tabelas lidas aqui, mesmo quando este modulo
-# e importado sozinho.
-import kairyaquest.modules.flashcards.models
-import kairyaquest.modules.missions.models
-import kairyaquest.modules.progression.models
-import kairyaquest.modules.subjects.models
-import kairyaquest.modules.tutoring.models
-import kairyaquest.modules.users.auth_models
-import kairyaquest.modules.users.models  # noqa: F401
 from kairyaquest.core.base import Base
 from kairyaquest.core.clock import Clock
-from kairyaquest.modules.privacy.classification import TABLES, Erase
+from kairyaquest.modules.privacy.classification import TABLES, owned_by
 
 SCHEMA_VERSION = 1
 
@@ -110,18 +101,9 @@ class _Leitor:
         tabela = Base.metadata.tables[nome]
         return self._session.execute(
             select(*(tabela.c[c] for c in (*TABLES[nome].exported, *extras)))
-            .where(self._do_aluno(tabela))
+            .where(owned_by(tabela, self._user_id))
             .order_by(*tabela.primary_key.columns)
         ).mappings()
-
-    def _do_aluno(self, tabela: Table) -> ColumnElement[bool]:
-        if TABLES[tabela.name].erase is Erase.VIA_MISSION:
-            missoes = Base.metadata.tables["missions"]
-            return tabela.c.mission_id.in_(
-                select(missoes.c.id).where(missoes.c.user_id == self._user_id)
-            )
-        dono = tabela.c.id if tabela.name == "users" else tabela.c.user_id
-        return dono == self._user_id
 
 
 def _unica(linhas: list[Linha]) -> Linha | None:

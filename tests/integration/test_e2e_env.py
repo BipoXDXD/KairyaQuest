@@ -630,3 +630,44 @@ print(json.dumps({
         "worker_starts": 1,
         "prod_has_e2e": False,
     }
+
+
+def test_e2e_app_nao_liga_a_limpeza_diaria(tmp_path: Path) -> None:
+    """Ela usa o relogio real, e o E2E, um relogio controlado no banco de teste."""
+    probe = """
+from starlette.testclient import TestClient
+from kairyaquest.modules.privacy.cleanup_worker import CleanupWorker
+
+iniciadas = []
+CleanupWorker.start = lambda worker: iniciadas.append(worker)
+
+from integration.e2e_app import app
+with TestClient(app) as client:
+    assert client.get("/health").status_code == 200
+print(len(iniciadas))
+"""
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.lower().startswith("kairyaquest_")
+    }
+    environment.update(
+        {
+            "PYTHONPATH": str(SCRIPT.parent.parent / "tests"),
+            "KAIRYAQUEST_DATABASE_URL": (
+                "postgresql+psycopg://synthetic:synthetic@127.0.0.1:9/isolated_test"
+            ),
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+        }
+    )
+    resultado = subprocess.run(
+        [sys.executable, "-B", "-c", probe],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert resultado.returncode == 0, resultado.stderr
+    assert resultado.stdout.strip() == "0"

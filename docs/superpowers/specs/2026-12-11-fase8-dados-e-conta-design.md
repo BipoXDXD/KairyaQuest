@@ -217,6 +217,9 @@ some a cada deploy.
 
 As linhas com mais de 8 meses, acima da cópia mais antiga de backup (seção 8), são
 apagadas a cada nova exclusão. A política menciona esse registro.
+Uma limpeza na subida do app e a cada 24 horas faz o mesmo, para o prazo valer
+sem depender de outra exclusão. Ela apaga também os contadores de tentativas
+(`auth_rate_buckets`) vencidos.
 
 Também sai um log `account_deleted` com `account_id` e `X-Request-ID`, incluídos na
 allowlist. Nunca e-mail, nome ou token.
@@ -269,7 +272,8 @@ no outro.
 - As capacidades de saída pendentes são indexadas por sessão, não por conta. Só a
   da sessão local conhecida é removida; as outras não têm dados de estudo.
 - As marcas `lastGreeting`, `lastStreak` e `lanternRevealSeen` do `localStorage`
-  são do aparelho. São removidas só se a conta ativa for a excluída. Idioma, som e
+  são do aparelho. São removidas se a conta ativa for a excluída ou se não houver
+  conta ativa (sessão já vencida). Com outra conta ativa, ficam. Idioma, som e
   painel permanecem.
 - Se outra conta estiver aberta no navegador, ela não é afetada.
 - Se a limpeza local falhar, a tela confirma a exclusão no servidor e orienta a
@@ -292,8 +296,9 @@ alternativo e informa os prazos abaixo, com nova data de revisão.
 Os prazos se somam: um dump de até 30 dias pode entrar na cópia mensal, que dura 6
 meses. A cópia mais antiga tem, portanto, cerca de 7 meses.
 
-Texto proposto: cópias de segurança criptografadas podem conservar os dados por
-até 7 meses, são usadas só para recuperação de desastre e depois são descartadas.
+Texto proposto: cópias de segurança podem conservar os dados por até 7 meses. As
+que ficam fora do servidor são criptografadas (os dumps na VPS não são). Todas são
+usadas só para recuperação de desastre e depois são descartadas.
 
 **Restauração:** voltar um dump antigo ressuscitaria contas excluídas. Antes de
 restaurar, copia-se `account_deletions` do banco atual ou, se ele se perdeu, do dump

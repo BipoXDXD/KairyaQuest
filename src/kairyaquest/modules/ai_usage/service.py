@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -443,4 +443,41 @@ def finalize_ai_request(
             "input_tokens": record.observed_input_tokens,
             "output_tokens": record.observed_output_tokens,
         },
+    )
+
+
+def settle_and_delete_account_usage(
+    session: Session, *, user_id: int, clock: Clock
+) -> None:
+    """Acerta e apaga o uso de IA de uma conta que sera excluida. Nao commita.
+
+    `RESERVED` devolve vaga, requisicao e tokens: nada foi enviado.
+    `DISPATCHING` e `UNKNOWN` devolvem so a vaga, porque o provedor ja recebeu o
+    pedido, e o custo fica nos totais globais. As terminais ja devolveram a delas.
+
+    Precondicoes de quem chama: apagar antes as `flashcard_suggestions` da conta,
+    que referenciam as reservas; e deixar esta por ultimo entre as travas, porque
+    o bucket global segura as chamadas de IA de todos os alunos ate o commit.
+    Quem chama apaga `users` depois, na mesma transacao: a trava dessa linha,
+    tomada aqui, impede que uma chamada em andamento reserve de novo ate la.
+    """
+    _lock(session, user_id)
+    now = _now(clock)
+    records = session.scalars(
+        select(AIReservationRecord)
+        .where(AIReservationRecord.user_id == user_id)
+        .order_by(AIReservationRecord.id)
+        .execution_options(populate_existing=True)
+    ).all()
+    for record in records:
+        if record.state == AIReservationState.RESERVED:
+            _release(session, record, now)
+        elif record.state not in _TERMINAL:
+            _adjust(session, record, requests=0, tokens=0, active=-1)
+    session.execute(
+        delete(AIReservationRecord).where(AIReservationRecord.user_id == user_id)
+    )
+    # O `:` final separa o aluno 1 do 11.
+    session.execute(
+        delete(AIUsageBucket).where(AIUsageBucket.key.startswith(f"user:{user_id}:"))
     )

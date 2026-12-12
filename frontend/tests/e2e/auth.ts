@@ -220,6 +220,50 @@ export async function resetE2ERateLimits(): Promise<void> {
   expect(response.status, await response.text()).toBe(204)
 }
 
+/** O Google de mentira da API do E2E. `reiniciar()` e `resetFakeGoogleOAuth` o desligam. */
+export async function configureFakeGoogleOAuth(options: {
+  enabled: boolean
+  subject?: string
+  email?: string
+  display_name?: string
+  fail_reason?: 'failed' | 'cancelled' | 'unavailable' | null
+}): Promise<void> {
+  const response = await fetch(`${API_URL}/_e2e/google-oauth`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(options),
+  })
+  expect(response.status, await response.text()).toBe(204)
+}
+
+export async function resetFakeGoogleOAuth(): Promise<void> {
+  const response = await fetch(`${API_URL}/_e2e/google-oauth`, { method: 'DELETE' })
+  expect(response.status, await response.text()).toBe(204)
+}
+
+/**
+ * Entra com a conta de `configureFakeGoogleOAuth`. A ida ao Google vira a volta
+ * dele: o navegador nunca sai do loopback. O contexto precisa de
+ * `ignoreHTTPSErrors`, porque `route.fetch` nao usa o certificado liberado no
+ * Chromium.
+ */
+export async function loginWithFakeGoogle(page: Page): Promise<void> {
+  await page.route('**/api/auth/google/start*', async (route) => {
+    const start = await route.fetch({ maxRedirects: 0 })
+    expect(start.status()).toBe(303)
+    const state = new URL(start.headers().location).searchParams.get('state') ?? ''
+    const callback = new URL('/api/auth/google/callback', WEB_URL)
+    callback.search = new URLSearchParams({ code: 'e2e-ok-code', state }).toString()
+    await route.fulfill({
+      response: start,
+      headers: { ...start.headers(), location: callback.href },
+    })
+  })
+  await page.goto('/account/login')
+  await page.getByTestId('auth-google-button').click()
+  await expect(page.getByTestId('headquarters')).toBeVisible()
+}
+
 export async function fetchViaApi(route: Route): Promise<APIResponse> {
   const target = new URL(route.request().url())
   return route.fetch({ url: `${API_URL}${target.pathname}${target.search}` })

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { GREETING_STORAGE_KEY, STREAK_STORAGE_KEY } from '../../shared/storage/deviceMarks'
 import type { GreetingPeriod, KairyaEvent } from './events'
 import { acceptsEvent, type KairyaPresence } from './useKairyaMood'
 
-export const GREETING_STORAGE_KEY = 'kairyaquest.lastGreeting'
-export const STREAK_STORAGE_KEY = 'kairyaquest.lastStreak'
+export { GREETING_STORAGE_KEY, STREAK_STORAGE_KEY }
 /** O dia e o período da saudação seguem o fuso do produto, não o do navegador. */
 export const PRESENCE_TIME_ZONE = 'America/Sao_Paulo'
 

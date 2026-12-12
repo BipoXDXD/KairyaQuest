@@ -9,9 +9,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from hashlib import sha256
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ColumnElement, Engine, Table, delete, func, select
+from sqlalchemy import ColumnElement, Engine, Table, delete, select
 from sqlalchemy.orm import Session
 
 from integration.authenticated_client import password_hash
@@ -610,13 +611,26 @@ def contar_linhas(
     engine: Engine, conta: ContaDeTeste, *, segredo: str = SEGREDO_DE_ABUSO
 ) -> dict[str, int]:
     """Quantas linhas da conta restam em cada tabela nao global."""
+    return {
+        nome: len(linhas)
+        for nome, linhas in ler_linhas(engine, conta, segredo=segredo).items()
+    }
+
+
+def ler_linhas(
+    engine: Engine, conta: ContaDeTeste, *, segredo: str = SEGREDO_DE_ABUSO
+) -> dict[str, list[tuple[Any, ...]]]:
+    """As linhas inteiras da conta em cada tabela nao global."""
     with engine.connect() as conexao:
         return {
-            tabela.name: conexao.execute(
-                select(func.count())
-                .select_from(tabela)
-                .where(_da_conta(tabela, conta, segredo))
-            ).scalar_one()
+            tabela.name: [
+                tuple(linha)
+                for linha in conexao.execute(
+                    select(tabela)
+                    .where(_da_conta(tabela, conta, segredo))
+                    .order_by(*tabela.primary_key.columns)
+                )
+            ]
             for tabela in _tabelas_do_aluno()
         }
 

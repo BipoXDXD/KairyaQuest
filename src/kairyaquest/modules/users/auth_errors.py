@@ -25,6 +25,10 @@ class AuthUnavailableError(DomainError):
     """Autenticação fechada por configuração ausente."""
 
 
+class EmailUnavailableError(DomainError):
+    """Envio de e-mail não configurado: o link pedido nunca chegaria."""
+
+
 class CsrfRejectedError(DomainError):
     """Origem ou prova vinculada ao contexto inválida."""
 

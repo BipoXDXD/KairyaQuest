@@ -56,6 +56,7 @@ from kairyaquest.core.errors import (
 )
 from kairyaquest.core.validation import rejeitar_nul
 from kairyaquest.modules.ai_usage.domain import AIOutcome, AIPolicy, AIRequestKind
+from kairyaquest.modules.ai_usage.errors import AIReservationNotFoundError
 from kairyaquest.modules.ai_usage.service import (
     finalize_ai_request,
     mark_ai_dispatched,
@@ -297,7 +298,8 @@ _ESQUEMA_DA_FERRAMENTA: dict[str, type[DadosDaProposta]] = {
 
 @dataclass(frozen=True)
 class _Recolhida:
-    """`_completar` achou a resposta ja recolhida como orfa: nada gravado."""
+    """`_completar` achou a resposta ja recolhida como orfa, ou apagada com a
+    conta: nada gravado."""
 
 
 @dataclass(frozen=True)
@@ -548,6 +550,10 @@ def transmitir(
     desde o primeiro yield: fechar exatamente ali, antes de qualquer `Trecho`,
     tambem grava `interrompida` -- nao fica pendurada como `gerando` ate o
     recolhimento de orfaos.
+
+    A conta excluida no meio do turno e um fim normal: a exclusao ja acertou a
+    reserva, nada e gravado e o stream encerra com `RespostaFalhou`
+    (`tempo_esgotado`, ou o motivo da falha do provedor, se houve uma).
     """
     if isinstance(preparo, JaRespondida):
         yield PerguntaGravada(preparo.pergunta)
@@ -602,6 +608,10 @@ def transmitir(
         finally:
             eventos.close()
     except TempoEsgotadoError:
+        codigo = CodigoDoStream.TEMPO_ESGOTADO
+    except AIReservationNotFoundError:
+        # So o despacho a levanta, antes de chamar o modelo. Se a conta foi
+        # excluida, este e o fim; se ela esta viva, o `_encerrar` volta a levantar.
         codigo = CodigoDoStream.TEMPO_ESGOTADO
     except ProvedorIndisponivelError:
         codigo = CodigoDoStream.PROVEDOR_INDISPONIVEL
@@ -710,7 +720,8 @@ def _gravar_o_final(
         reservation_id=preparo.reservation_id,
     )
     if isinstance(desfecho, _Recolhida):
-        # Recolhida como orfa enquanto gerava: ela ja esta `interrompida`.
+        # Recolhida como orfa enquanto gerava (ja esta `interrompida`), ou
+        # apagada com a conta.
         return RespostaFalhou(CodigoDoStream.TEMPO_ESGOTADO)
     if isinstance(desfecho, _PreCondicaoRecusada):
         # Gravada `falhou` pelo `_completar`, ja commitada.
@@ -1598,6 +1609,21 @@ def _historico(session: Session, user_id: int, quantas: int) -> list[TutorMessag
     return list(reversed(recentes))
 
 
+def _travar_conta(session: Session, user_id: int, resposta_id: int) -> bool:
+    """Trava a linha do usuario; `False` se a conta foi excluida.
+
+    A exclusao ja apagou a conversa e acertou a reserva: nao ha o que gravar.
+    So a ausencia da CONTA e fim normal. Com ela viva, reserva ausente e defeito,
+    e sobe: calada, deixaria uma vaga global presa. A resposta ausente so sobe em
+    `_completar`; em `_encerrar`, o `UPDATE` nao acha linha e a reserva e liquidada.
+    """
+    conta = session.scalar(select(User.id).where(User.id == user_id).with_for_update())
+    if conta is None:
+        _LOG.info("a resposta %s terminou depois da exclusao da conta", resposta_id)
+        return False
+    return True
+
+
 def _encerrar(
     fabrica: Callable[[], Session],
     resposta_id: int,
@@ -1610,9 +1636,12 @@ def _encerrar(
     outcome_ia: AIOutcome,
     clock: Clock,
 ) -> None:
-    """Grava o fim sem sucesso -- so sobre uma linha ainda `gerando`."""
+    """Grava o fim sem sucesso -- so sobre uma linha ainda `gerando`.
+
+    Com a conta excluida, nada e gravado (`_travar_conta`)."""
     with fabrica() as session:
-        session.execute(select(User.id).where(User.id == user_id).with_for_update())
+        if not _travar_conta(session, user_id, resposta_id):
+            return
         session.execute(
             update(TutorMessage)
             .where(
@@ -1677,7 +1706,8 @@ def _completar(
     cadeia esgotada) nao grava quem tentou.
 
     A trava na linha evita a corrida com o recolhimento de orfaos: se a linha
-    ja nao esta `gerando`, ela foi recolhida, e nada e gravado.
+    ja nao esta `gerando`, ela foi recolhida, e nada e gravado. A conta excluida
+    tem o mesmo fim (`_travar_conta`).
 
     A proposta de reagendamento confere a pre-condicao aqui, com a resposta
     travada (F16): a missao existe, e do usuario, e avulsa e nao esta
@@ -1685,7 +1715,8 @@ def _completar(
     texto, e nenhuma acao nasce.
     """
     with fabrica() as session:
-        session.execute(select(User.id).where(User.id == user_id).with_for_update())
+        if not _travar_conta(session, user_id, resposta_id):
+            return _Recolhida()
         resposta = session.get(TutorMessage, resposta_id, with_for_update=True)
         assert resposta is not None
         if resposta.status is not StatusDaMensagem.GERANDO:

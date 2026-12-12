@@ -8,7 +8,10 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Request, Response
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, NoResultFound, SQLAlchemyError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from kairyaquest.core.clock import Clock, get_clock
 from kairyaquest.core.config import ConfiguracaoDeAuth
@@ -31,6 +34,8 @@ from kairyaquest.modules.users.auth_errors import (
     CsrfRejectedError,
 )
 from kairyaquest.modules.users.auth_sessions import authenticate_session
+from kairyaquest.modules.users.email_delivery import email_is_configured
+from kairyaquest.modules.users.models import User
 
 AuthClock = Annotated[Clock, Depends(get_clock)]
 
@@ -47,6 +52,11 @@ def get_auth_configuration() -> ConfiguracaoDeAuth:
 
 
 AuthConfig = Annotated[ConfiguracaoDeAuth, Depends(get_auth_configuration)]
+
+
+def email_available(config: AuthConfig) -> bool:
+    """Se um e-mail pedido agora chega a sair; o E2E troca pelo envio falso."""
+    return email_is_configured(config)
 
 
 def require_auth_origin(request: Request, config: AuthConfig) -> None:
@@ -126,7 +136,39 @@ def get_authenticated_account(
     return principal
 
 
-Authenticated = Annotated[AuthenticatedAccount, Depends(get_authenticated_account)]
+def account_guard(
+    account: Annotated[AuthenticatedAccount, Depends(get_authenticated_account)],
+    session: SessaoDaRequisicao,
+) -> Iterator[AuthenticatedAccount]:
+    """Responde `401` quando a conta é excluída no meio da requisição.
+
+    Sem a linha de `users`, a rota falha por FK, por linha ausente ou por uma
+    invariante. Com a conta viva, o mesmo erro é um defeito e sobe intacto.
+    """
+    try:
+        yield account
+    except (IntegrityError, StaleDataError, NoResultFound, AssertionError) as error:
+        if not _account_is_gone(session, account.user_id):
+            raise
+        raise AuthenticationRequiredError from error
+
+
+def _account_is_gone(session: Session, user_id: int) -> bool:
+    """Na dúvida responde não: a falha desta consulta não esconde o erro original."""
+    try:
+        # O erro pode ter abortado a transação, que recusaria a consulta.
+        session.rollback()
+        return session.scalar(select(User.id).where(User.id == user_id)) is None
+    except SQLAlchemyError:
+        return False
+
+
+# `scope="function"` encerra a guarda quando a rota retorna, antes do envio. No
+# escopo padrão ela ficaria aberta durante o stream da tutoria, quando a resposta
+# já começou e não há mais `401` a dar.
+Authenticated = Annotated[
+    AuthenticatedAccount, Depends(account_guard, scope="function")
+]
 
 
 def set_secure_cookie(

@@ -257,7 +257,7 @@ def test_atualizar_idioma_de_usuario_inexistente_falha_alto(
     session: Session,
 ) -> None:
     """Nenhuma linha afetada e defeito, e nao 200 sobre nada gravado."""
-    with pytest.raises(RuntimeError, match="afetou 0"):
+    with pytest.raises(NoResultFound):
         atualizar_idioma(session, INEXISTENTE, Idioma.EN)
 
 

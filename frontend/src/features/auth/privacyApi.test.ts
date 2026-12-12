@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setSessionContext } from '../../shared/api/sessionContext'
 import type { SessionScope } from '../../shared/types/account'
-import { pendingUntilAborted, requestsTo, routeFetch } from '../../test/fetchRoutes'
-import { fetchAccountExport } from './privacyApi'
+import { jsonBody, pendingUntilAborted, requestsTo, routeFetch } from '../../test/fetchRoutes'
+import { confirmAccountDeletion, fetchAccountExport, requestAccountDeletion } from './privacyApi'
 
 const scopeA: SessionScope = {
   accountId: '11111111-1111-4111-8111-111111111111',
@@ -98,5 +98,123 @@ describe('fetchAccountExport', () => {
     })
 
     await expect(fetchAccountExport(scopeA)).rejects.toMatchObject({ kind: 'http', status: 429 })
+  })
+})
+
+describe('confirmAccountDeletion', () => {
+  const CONFIRM_ROUTE = 'POST /api/account-deletion/confirm'
+  const deleted = { status: 'deleted', account_id: scopeA.accountId }
+
+  it('envia só o token, com o CSRF recebido e sem a sessão aberta no navegador', async () => {
+    const fetchMock = routeFetch({ [CONFIRM_ROUTE]: () => Response.json(deleted) })
+
+    await expect(confirmAccountDeletion('segredo-1', 'csrf-publico')).resolves.toEqual({
+      accountId: scopeA.accountId,
+    })
+
+    const [request] = requestsTo(fetchMock, CONFIRM_ROUTE)
+    const headers = new Headers(request.headers)
+    expect(jsonBody(request)).toEqual({ token: 'segredo-1' })
+    expect(headers.get('X-CSRF-Token')).toBe('csrf-publico')
+    expect(headers.get('X-Session-ID')).toBeNull()
+  })
+
+  it.each([
+    [null],
+    [{ status: 'ok', account_id: scopeA.accountId }],
+    [{ status: 'deleted' }],
+    [{ status: 'deleted', account_id: 'nao-e-uuid' }],
+  ])('rejeita como erro de formato a resposta %j, sem repetir o token', async (body) => {
+    routeFetch({ [CONFIRM_ROUTE]: () => Response.json(body) })
+
+    const error: unknown = await confirmAccountDeletion('segredo-1', 'csrf').catch(
+      (cause: unknown) => cause,
+    )
+
+    expect(error).toMatchObject({ name: 'ApiError', kind: 'format' })
+    expect(String(error)).not.toContain('segredo-1')
+  })
+
+  it('repassa o código do servidor', async () => {
+    routeFetch({
+      [CONFIRM_ROUTE]: () => Response.json({ code: 'invalid_auth_token' }, { status: 400 }),
+    })
+
+    await expect(confirmAccountDeletion('segredo-1', 'csrf')).rejects.toMatchObject({
+      kind: 'http',
+      status: 400,
+      code: 'invalid_auth_token',
+    })
+  })
+})
+
+describe('requestAccountDeletion', () => {
+  const DELETION_ROUTE = 'POST /api/me/deletion-request'
+
+  it('pede o link para a sessão, com CSRF e corpo vazio', async () => {
+    const fetchMock = routeFetch({
+      [DELETION_ROUTE]: () => Response.json({ status: 'accepted' }, { status: 202 }),
+    })
+
+    await expect(requestAccountDeletion(scopeA)).resolves.toBeUndefined()
+
+    const requests = requestsTo(fetchMock, DELETION_ROUTE)
+    expect(requests).toHaveLength(1)
+    const headers = new Headers(requests[0].headers)
+    expect(headers.get('X-Session-ID')).toBe(scopeA.sessionId)
+    expect(headers.get('X-CSRF-Token')).toBe('csrf-data')
+    expect(requests[0].body).toBe('{}')
+  })
+
+  it('recusa um escopo que não é o da sessão atual, sem chamar o servidor', async () => {
+    const fetchMock = routeFetch({ [DELETION_ROUTE]: () => Response.json({ status: 'accepted' }) })
+
+    await expect(
+      requestAccountDeletion({ ...scopeA, accountId: '33333333-3333-4333-8333-333333333333' }),
+    ).rejects.toThrow()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each([{ status: 'ok' }, {}, null])(
+    'não dá o pedido por aceito quando a resposta é outra: %j',
+    async (body) => {
+      routeFetch({ [DELETION_ROUTE]: () => Response.json(body, { status: 202 }) })
+
+      await expect(requestAccountDeletion(scopeA)).rejects.toMatchObject({
+        name: 'ApiError',
+        kind: 'format',
+      })
+    },
+  )
+
+  it('deixa passar o SyntaxError de um 2xx que não é JSON', async () => {
+    routeFetch({ [DELETION_ROUTE]: () => new Response('<html>', { status: 200 }) })
+
+    await expect(requestAccountDeletion(scopeA)).rejects.toBeInstanceOf(SyntaxError)
+  })
+
+  it('desiste depois de 20 s, como as outras mutações', async () => {
+    vi.useFakeTimers()
+    try {
+      routeFetch({ [DELETION_ROUTE]: pendingUntilAborted })
+      const failure = requestAccountDeletion(scopeA).catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(await failure).toMatchObject({ kind: 'timeout' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('repassa o código do servidor quando o e-mail está indisponível', async () => {
+    routeFetch({
+      [DELETION_ROUTE]: () => Response.json({ code: 'email_unavailable' }, { status: 503 }),
+    })
+
+    await expect(requestAccountDeletion(scopeA)).rejects.toMatchObject({
+      kind: 'http',
+      status: 503,
+      code: 'email_unavailable',
+    })
   })
 })

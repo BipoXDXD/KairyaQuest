@@ -3,6 +3,7 @@ export {
   type CoachingPreferencesSectionProps,
 } from './CoachingPreferencesSection'
 export { DataPrivacySection, type DataPrivacySectionProps } from './DataPrivacySection'
+export { DeleteAccount, type DeleteAccountProps } from './DeleteAccount'
 export { LegalFooterLinks } from './LegalFooterLinks'
 export { LoginForm, type LoginFormProps } from './LoginForm'
 export { PasswordReset, type PasswordResetProps } from './PasswordReset'

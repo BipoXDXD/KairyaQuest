@@ -1,23 +1,9 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { esperarAnimacoesFinitas } from './animacoes'
+import { configureFakeGoogleOAuth } from './auth'
 import { reiniciar } from './falso'
-import { API_URL, WEB_URL } from './servers'
-
-async function configureFakeGoogleOAuth(options: {
-  enabled: boolean
-  subject?: string
-  email?: string
-  display_name?: string
-  fail_reason?: 'failed' | 'cancelled' | 'unavailable' | null
-}): Promise<void> {
-  const response = await fetch(`${API_URL}/_e2e/google-oauth`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(options),
-  })
-  expect(response.status).toBe(204)
-}
+import { WEB_URL } from './servers'
 
 async function expectCleanLayoutAndAxe(page: Page): Promise<void> {
   await esperarAnimacoesFinitas(page)

@@ -41,7 +41,20 @@ const PRIVACY_SECTIONS: readonly LegalSection[] = [
   {
     id: 'privacy-rights',
     titleKey: 'legal.privacy.section.rights.title',
-    paragraphs: ['legal.privacy.section.rights.p1'],
+    paragraphs: [
+      'legal.privacy.section.rights.p1',
+      'legal.privacy.section.rights.p2',
+      'legal.privacy.section.rights.p3',
+    ],
+  },
+  {
+    id: 'privacy-retention',
+    titleKey: 'legal.privacy.section.retention.title',
+    paragraphs: [
+      'legal.privacy.section.retention.p1',
+      'legal.privacy.section.retention.p2',
+      'legal.privacy.section.retention.p3',
+    ],
   },
 ]
 

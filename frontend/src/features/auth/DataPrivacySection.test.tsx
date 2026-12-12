@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, ApiTimeoutError } from '../../shared/api/client'
@@ -10,7 +10,7 @@ import { renderWithI18n } from '../../test/i18n'
 import { DataPrivacySection } from './DataPrivacySection'
 import { fetchAccountExport } from './privacyApi'
 
-vi.mock('./privacyApi', () => ({ fetchAccountExport: vi.fn() }))
+vi.mock('./privacyApi', () => ({ fetchAccountExport: vi.fn(), requestAccountDeletion: vi.fn() }))
 vi.mock('../../shared/lib/downloadFile', () => ({ downloadFile: vi.fn() }))
 
 function newScope(): SessionScope {
@@ -53,6 +53,10 @@ function downloadButton(): HTMLElement {
   return screen.getByRole('button', { name: 'Baixar meus dados' })
 }
 
+function exportStatus(): HTMLElement {
+  return within(screen.getByTestId('account-data-section')).getByRole('status')
+}
+
 beforeEach(() => {
   scope = newScope()
   vi.mocked(fetchAccountExport).mockReset()
@@ -85,7 +89,7 @@ describe('DataPrivacySection', () => {
   it('baixa o arquivo, anuncia o nome e libera o botão', async () => {
     vi.mocked(fetchAccountExport).mockResolvedValue(exported)
     const view = renderSection()
-    expect(screen.getByRole('status')).toHaveTextContent('')
+    expect(exportStatus()).toHaveTextContent('')
 
     await act(async () => {
       fireEvent.click(downloadButton())
@@ -96,9 +100,7 @@ describe('DataPrivacySection', () => {
       ...exported,
       mediaType: 'application/json',
     })
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Arquivo kairyaquest-export-2026-12-11.json pronto.',
-    )
+    expect(exportStatus()).toHaveTextContent('Arquivo kairyaquest-export-2026-12-11.json pronto.')
     expect(downloadButton()).not.toHaveAttribute('aria-busy')
     expect((await axe.run(view.container)).violations).toEqual([])
   })
@@ -156,7 +158,7 @@ describe('DataPrivacySection', () => {
     })
 
     expect(screen.getByRole('alert')).toHaveTextContent(text)
-    expect(screen.getByRole('status')).toHaveTextContent('')
+    expect(exportStatus()).toHaveTextContent('')
     expect(downloadFile).not.toHaveBeenCalled()
     expect((await axe.run(view.container)).violations).toEqual([])
   })
@@ -173,7 +175,7 @@ describe('DataPrivacySection', () => {
     })
 
     expect(screen.getByRole('alert')).toBeVisible()
-    expect(screen.getByRole('status')).toHaveTextContent('')
+    expect(exportStatus()).toHaveTextContent('')
   })
 
   it('depois de uma falha, tentar de novo limpa o erro e baixa', async () => {
@@ -247,9 +249,7 @@ describe('DataPrivacySection', () => {
       pending.resolve(exported)
     })
     expect(downloadFile).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Arquivo kairyaquest-export-2026-12-11.json pronto.',
-    )
+    expect(exportStatus()).toHaveTextContent('Arquivo kairyaquest-export-2026-12-11.json pronto.')
     expect(downloadButton()).toBeEnabled()
   })
 

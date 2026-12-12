@@ -3,8 +3,10 @@
 import hashlib
 import hmac
 import math
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import delete
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -57,3 +59,18 @@ def consume_auth_limit(
         raise AuthenticationRateLimitError(
             max(1, math.ceil((expiry - now).total_seconds()))
         )
+
+
+def delete_auth_limits(
+    session: Session, *, identifiers: Iterable[str], secret: bytes
+) -> None:
+    """Apaga os contadores derivados de `identifiers`, em todos os escopos.
+
+    O `casefold()` repete o de `enforce_auth_limits`: sem ele, a chave calculada
+    aqui não seria a gravada. Os contadores por origem não são do aluno e ficam.
+    """
+    keys = {
+        pseudonymize_identifier(value.casefold(), secret=secret)
+        for value in identifiers
+    }
+    session.execute(delete(AuthRateBucket).where(AuthRateBucket.key_hash.in_(keys)))

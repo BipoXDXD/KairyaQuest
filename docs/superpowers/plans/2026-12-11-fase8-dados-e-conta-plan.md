@@ -34,7 +34,7 @@
 
 ## Decisões que a leitura do código acrescentou
 
-- **Ordem das travas.** A seção 6.4 do design cita ação → missão → usuário. O código também trava plano, matéria, baralho e cartão antes de gravar filhos com FK para `users`. Travar `users` antes deles causaria deadlock. Ordem adotada: credencial → `tutor_actions` → `weekly_plans` → `subjects` → `missions` → `flashcard_decks` → `flashcards` → `users` → bucket global. Todas por `id` crescente.
+- **Ordem das travas.** A seção 6.4 do design cita ação → missão → usuário. O código também trava plano, matéria, baralho e cartão antes de gravar filhos com FK para `users`. Travar `users` antes deles causaria deadlock. Ordem adotada: credencial → `tutor_actions` → `weekly_plans` → `subjects` → `missions` → `flashcard_decks` → `flashcards` → `idempotency_keys` → `users` → bucket global. Todas por `id` crescente. `users` é travado dentro de um savepoint: se uma linha-mãe nasceu no intervalo, volta, trava a nova e repete, até 5 vezes. (Ajuste de 2026-12-11: sem isso, dois caminhos do app davam `40P01`.)
 - **Conta que some no meio de uma requisição.** Além da violação de FK, o ORM pode levantar `StaleDataError`, `NoResultFound` ou `AssertionError`. Uma dependência com `yield` trata os quatro: se a conta não existe mais, `401`; se existe, o erro original sobe. O comportamento foi confirmado no FastAPI 0.142.2 instalado.
 - **Reaplicação após restauração** é `python -m kairyaquest.modules.privacy.reapply`, e não um arquivo em `scripts/`: a imagem de produção não contém essa pasta.
 - **Rollback do app no PR 2.** O worker antigo não conhece `account_deletion` e pararia na primeira intenção desse tipo, segurando todos os e-mails. O runbook cancela essas intenções antes de voltar a imagem.

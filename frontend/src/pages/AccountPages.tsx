@@ -9,6 +9,7 @@ import {
 import {
   CoachingPreferencesSection,
   DataPrivacySection,
+  DeleteAccount,
   LegalFooterLinks,
   LoginForm,
   PasswordReset,
@@ -16,6 +17,7 @@ import {
   RegisterForm,
   SessionList,
   VerifyEmail,
+  type DeleteAccountProps,
   type SessionStore,
 } from '../features/auth'
 import { DojoCosmeticsPanel } from '../features/progression'
@@ -252,6 +254,14 @@ export function ResetPasswordPage({
   )
 }
 
+export function DeleteAccountPage(props: DeleteAccountProps) {
+  return (
+    <PublicAuthLayout testId="delete-account-page">
+      <DeleteAccount {...props} />
+    </PublicAuthLayout>
+  )
+}
+
 export interface SessionsPageProps {
   scope: SessionScope
   account?: MeRead | null
@@ -321,7 +331,14 @@ export function SessionsPage({
           />
         )
       case 'data':
-        return <DataPrivacySection scope={scope} activity={activity} readOnly={readOnly} />
+        return (
+          <DataPrivacySection
+            scope={scope}
+            account={account}
+            activity={activity}
+            readOnly={readOnly}
+          />
+        )
     }
   }
 

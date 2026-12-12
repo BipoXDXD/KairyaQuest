@@ -90,6 +90,8 @@ export interface AppShellProps {
   offline?: boolean
   store?: SessionStore
   workerRegistration?: Promise<WorkerRegistrationResult> | WorkerRegistrationResult | null
+  /** A área cujo título recebe o foco quando o app abre vindo de uma página pública. */
+  initialFocus?: Area | null
   onLoggedOut?: () => void
 }
 
@@ -135,6 +137,7 @@ export function AppShell({
   offline = false,
   store,
   workerRegistration = null,
+  initialFocus = null,
   onLoggedOut,
 }: AppShellProps) {
   const t = useT()
@@ -145,7 +148,7 @@ export function AppShell({
   const headquarters = useRef<HeadquartersHandle>(null)
   const campaigns = useRef<LanternTrailHandle>(null)
   const tutorPanel = useRef<TutorPanelHandle>(null)
-  const pendingLazyFocus = useRef<Area | null>(null)
+  const pendingLazyFocus = useRef<Area | null>(initialFocus)
 
   const [flashcardsSection, setFlashcardsSection] = useState<FlashcardsSection | undefined>(
     undefined,
@@ -389,6 +392,13 @@ export function AppShell({
               onOpenFlashcards={() => navigateArea('flashcards')}
               onTalkToKairya={() => tutorPanel.current?.open()}
             />
+            {route.kind === 'headquarters' && (
+              <LazyRouteFocus
+                targetId={HEADQUARTERS_HEADING_ID}
+                area="headquarters"
+                pendingRef={pendingLazyFocus}
+              />
+            )}
 
             {route.kind === 'campaigns' && (
               <Campaigns
