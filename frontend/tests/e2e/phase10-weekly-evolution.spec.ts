@@ -28,7 +28,7 @@ import { API_URL } from './servers'
  *
  * Cada tamanho semeia os seus alunos: o teto de turnos e por dia e por aluno, e
  * o aluno que esgota a cota de uso nao atrapalha os outros. A cota global e de
- * todos e o dia e fixo: cada execucao soma 400 mil tokens nela, entao repetir o
+ * todos e o dia e fixo: cada execucao soma 800 mil tokens nela, entao repetir o
  * arquivo varias vezes exige recriar o banco de teste.
  */
 const EXECUCAO = randomUUID().slice(0, 8)

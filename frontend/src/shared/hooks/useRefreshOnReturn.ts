@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
 /**
  * Liga um `refresh` silencioso aos dois eventos de "a aba voltou": o
@@ -34,16 +34,18 @@ import { useEffect, useRef } from 'react'
  * RECENTE mexer no estado, entao chamar `refresh` duas vezes aqui e seguro
  * por CONSTRUCAO do lado de quem chama, nao por sorte na ordem de chegada.
  *
- * A `ref` e atualizada dentro de um `useEffect` PROPRIO, e nao durante a
+ * A `ref` e atualizada dentro de um `useLayoutEffect` PROPRIO, e nao durante a
  * renderizacao: escrever em `ref.current` no corpo do componente e o que a
  * regra `react-hooks/refs` proibe (refs sao para fora da renderizacao). Como
  * ela nao tem array de dependencias, roda depois de TODA renderizacao --
  * exatamente o "sempre o mais recente" que o `refresh` mais recente precisa.
+ * Com `useEffect` sobraria um intervalo, entre a tela aparecer e o efeito
+ * passivo rodar, em que a aba que volta chamaria o `refresh` da tela anterior.
  */
 export function useRefreshOnReturn(refresh: () => void): void {
   const refreshRef = useRef(refresh)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     refreshRef.current = refresh
   })
 

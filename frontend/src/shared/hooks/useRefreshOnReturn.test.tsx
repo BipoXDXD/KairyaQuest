@@ -1,4 +1,5 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, render, renderHook } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useRefreshOnReturn } from './useRefreshOnReturn'
 
@@ -88,5 +89,36 @@ describe('useRefreshOnReturn', () => {
     // O ouvinte de `visibilitychange` foi registrado uma UNICA vez: se o
     // efeito dependesse de `refresh`, cada troca de identidade reinscreveria.
     expect(addSpy.mock.calls.filter(([nome]) => nome === 'visibilitychange')).toHaveLength(1)
+  })
+
+  // O React mostra a tela nova e so depois, em outra tarefa, roda os efeitos
+  // passivos. A aba pode voltar entre um e outro.
+  it('usa o refresh da tela ja mostrada, mesmo antes dos efeitos passivos dela', async () => {
+    const usados: string[] = []
+    let trocar: (versao: string) => void = () => {}
+    function Tela() {
+      const [versao, setVersao] = useState('antiga')
+      trocar = setVersao
+      useRefreshOnReturn(() => {
+        usados.push(versao)
+      })
+      return versao
+    }
+    const { container } = render(<Tela />)
+    const voltouNaHora = new Promise<void>((resolve) => {
+      new MutationObserver((_, observador) => {
+        observador.disconnect()
+        window.dispatchEvent(new Event('focus'))
+        resolve()
+      }).observe(container, { characterData: true, childList: true, subtree: true })
+    })
+
+    // Fora do `act`, que rodaria os efeitos passivos junto com a tela.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    trocar('nova')
+    await voltouNaHora
+
+    expect(container).toHaveTextContent('nova')
+    expect(usados).toEqual(['nova'])
   })
 })
