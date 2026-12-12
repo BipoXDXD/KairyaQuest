@@ -699,3 +699,123 @@ def test_pedido_que_nunca_cabe_com_a_vez_fecha_a_fila_por_sessenta_segundos(
         assert await proximo(cena.entrar(1)) == posicao(0)
 
     rodar(roteiro)
+
+
+def test_tres_contas_saindo_sem_usar_nao_monopolizam_a_fila(cena: _Cenario) -> None:
+    """P-fase11-5: entrar e sair sem comecar tem teto de reentrada na janela."""
+
+    async def roteiro() -> None:
+        # 2 saidas sem uso (1 por fechamento, 1 por timeout) bloqueiam a 3a reentrada.
+        for aluno in (1, 2, 3):
+            a = cena.entrar(aluno)
+            await proximo(a)
+            await a.aclose()
+            b = cena.entrar(aluno)
+            await proximo(b)
+            cena.agora += 60
+            assert await proximo(b) == TIMEOUT
+            assert await terminou(b)
+            # 3a entrada na mesma janela e recusada com `full`.
+            assert await proximo(cena.entrar(aluno)) == FULL
+
+        # A quarta conta entra normalmente e pega a vez.
+        cena.capacidade = Capacity.AVAILABLE
+        vitima = cena.entrar(4)
+        assert await proximo(vitima) == posicao(0)
+        assert await proximo(vitima) == READY
+
+        # Depois que a janela de 120 s expira, as contas voltam a poder esperar.
+        cena.agora += 120
+        assert await proximo(cena.entrar(1)) == posicao(0)
+
+    rodar(roteiro)
+
+
+def test_quem_comeca_zera_reentradas_e_segunda_aba_ou_recusa_nao_contam(
+    cena: _Cenario,
+) -> None:
+    async def roteiro() -> None:
+        # 1a saida por fechamento, depois segunda aba substitui a primeira (nao soma),
+        # e segunda aba sai por cancelamento (2a saida) -> atingiu o limite.
+        a1 = cena.entrar(1)
+        await proximo(a1)
+        await a1.aclose()
+
+        aba1 = cena.entrar(1)
+        await proximo(aba1)
+        aba2 = cena.entrar(1)
+        await proximo(aba2)
+        assert await proximo(aba1) == TIMEOUT
+        assert await terminou(aba1)
+        # Aba 2 ainda pode continuar; se ela tambem sair, ai sim fecha a janela.
+        await aba2.aclose()
+        assert await proximo(cena.entrar(1)) == FULL
+
+        # Se `started` rodou antes da janela expirar, limpa o historico de reentradas.
+        cena.fila.started(1)
+        lugar1 = cena.entrar(1)
+        assert await proximo(lugar1) == posicao(0)
+        cena.fila.started(1)
+
+        # Recusa por limite diario (`DAILY_LIMIT`) nao conta como reentrada abusiva.
+        cena.capacidade = Capacity.DAILY_LIMIT
+        for _ in range(3):
+            tentativa = cena.entrar(2)
+            assert await proximo(tentativa) == posicao(0)
+            assert await proximo(tentativa) == REFUSED
+            assert await terminou(tentativa)
+        cena.capacidade = Capacity.BUSY
+        assert await proximo(cena.entrar(2)) == posicao(0)
+
+    rodar(roteiro)
+
+
+def test_erro_na_consulta_e_started_com_espera_ativa_nao_somam_reentrada(
+    cena: _Cenario,
+) -> None:
+    async def roteiro() -> None:
+        async def quebrar(tokens: int | None) -> Capacity:
+            raise RuntimeError("falha interna")
+
+        # Erro interno de `check` nao penaliza o aluno com reentrada.
+        for _ in range(3):
+            tentativa = cena.fila.wait(1, quebrar)
+            assert await proximo(tentativa) == posicao(0)
+            assert await proximo(tentativa) == TIMEOUT
+            assert await terminou(tentativa)
+        assert await proximo(cena.entrar(1)) == posicao(0)
+
+        # Se `started` ocorre enquanto `wait` ainda dormia, o `_leave` subsequente
+        # nao registra reentrada espúria.
+        espera = cena.entrar(2)
+        await proximo(espera)
+        cena.fila.started(2)
+        assert await proximo(espera) == TIMEOUT
+        assert await terminou(espera)
+        for _ in range(2):
+            outra = cena.entrar(2)
+            await proximo(outra)
+            await outra.aclose()
+        assert await proximo(cena.entrar(2)) == FULL
+
+    rodar(roteiro)
+
+
+def test_memoria_de_reentradas_tem_limite(
+    cena: _Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(queue, "_MAX_REENTRY_TRACKED", 2)
+
+    async def roteiro() -> None:
+        for aluno in (1, 2, 3):
+            for _ in range(2):
+                lugar = cena.entrar(aluno)
+                await proximo(lugar)
+                await lugar.aclose()
+            cena.agora += 1
+        # Aluno 1 (mais antigo) foi descartado do rastreio; 2 e 3 seguem bloqueados.
+        assert await proximo(cena.entrar(1)) == posicao(0)
+        assert await proximo(cena.entrar(2)) == FULL
+        assert await proximo(cena.entrar(3)) == FULL
+
+    rodar(roteiro)

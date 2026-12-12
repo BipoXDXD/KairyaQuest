@@ -28,6 +28,13 @@ _BENCH_SECONDS = 60.0
 # Folga: com uma vez por segundo, no maximo, nunca ha tantos ao mesmo tempo.
 _MAX_BENCHED = 100
 
+# Quem entra e sai sem chegar a tentar a reserva (fechamento ou timeout)
+# acumula saidas nesta janela; acima do teto, evita que contas em rodizio
+# ocupem os lugares da fila sem gastar cota.
+_REENTRY_WINDOW_SECONDS = 120.0
+_MAX_LEAVES_PER_WINDOW = 2
+_MAX_REENTRY_TRACKED = 100
+
 
 class Capacity(StrEnum):
     AVAILABLE = "available"
@@ -57,6 +64,8 @@ class _Place:
     ready_sent: bool = False
     # Espera so pelo proprio pedido em andamento: os outros passam por ele.
     self_blocked: bool = False
+    # Outra aba do mesmo aluno assumiu o lugar: fechar esta nao conta saida.
+    replaced: bool = False
 
     @property
     def expires_at(self) -> float:
@@ -92,6 +101,7 @@ class AIQueue:
         self._places: list[_Place] = []
         self._needs: dict[int, int] = {}
         self._benched: dict[int, float] = {}
+        self._reentries: dict[int, list[float]] = {}
 
     def remember_need(self, user_id: int, tokens: int) -> None:
         """Guarda quanto o pedido recusado precisava, para a consulta da vez."""
@@ -136,9 +146,13 @@ class AIQueue:
     def started(self, user_id: int) -> None:
         """O aluno reservou: o lugar e a necessidade dele acabam aqui."""
         with self._lock:
+            for place in self._places:
+                if place.user_id == user_id:
+                    place.replaced = True
             self._places = [p for p in self._places if p.user_id != user_id]
             self._needs.pop(user_id, None)
             self._benched.pop(user_id, None)
+            self._reentries.pop(user_id, None)
 
     async def wait(
         self, user_id: int, check: Callable[[int | None], Awaitable[Capacity]]
@@ -157,6 +171,7 @@ class AIQueue:
         last: Literal["ready", "timeout", "refused"] = "timeout"
         announced: int | None = None
         could_check = True
+        failed_check = False
         try:
             while (position := self._position(place)) is not None:
                 ahead, can_check = position
@@ -171,6 +186,7 @@ class AIQueue:
                         _log.error(
                             "consulta da fila de IA falhou: %s", type(error).__name__
                         )
+                        failed_check = True
                         break
                     if capacity is Capacity.DAILY_LIMIT:
                         last = "refused"
@@ -181,7 +197,7 @@ class AIQueue:
                 could_check = can_check
                 await anyio.sleep(self._poll_seconds)
         finally:
-            self._leave(place)
+            self._leave(place, record_reentry=(last != "refused" and not failed_check))
         yield QueueEvent(last)
         # So chega aqui quem foi retomado depois do envio. Sem a vez, nao muda nada.
         place.ready_sent = last == "ready"
@@ -193,6 +209,12 @@ class AIQueue:
             if place.wasted_turn and place.expires_at <= now:
                 self._bench(place.user_id, place.expires_at + _BENCH_SECONDS)
         self._benched = {u: until for u, until in self._benched.items() if until > now}
+        cutoff = now - _REENTRY_WINDOW_SECONDS
+        self._reentries = {
+            u: kept
+            for u, times in self._reentries.items()
+            if (kept := [t for t in times if t > cutoff])
+        }
         self._places = [p for p in self._places if p.expires_at > now]
         return self._places
 
@@ -201,6 +223,17 @@ class AIQueue:
         if len(self._benched) >= _MAX_BENCHED:
             del self._benched[min(self._benched, key=self._benched.__getitem__)]
         self._benched[user_id] = until
+
+    def _record_reentry(self, user_id: int, now: float) -> None:
+        """Anota uma saida sem uso na janela atual. Chamado com a trava tomada."""
+        if (
+            user_id not in self._reentries
+            and len(self._reentries) >= _MAX_REENTRY_TRACKED
+        ):
+            del self._reentries[
+                min(self._reentries, key=lambda uid: self._reentries[uid][-1])
+            ]
+        self._reentries.setdefault(user_id, []).append(now)
 
     def _enter(self, user_id: int) -> _Place | None:
         with self._lock:
@@ -212,8 +245,13 @@ class AIQueue:
                 if self._keeps_position(old):
                     # O prazo e o do primeiro pedido: reabrir a fila sem parar
                     # nao segura a frente dela.
+                    old.replaced = True
                     place = replace(
-                        old, turn_until=None, refused_in_turn=False, ready_sent=False
+                        old,
+                        turn_until=None,
+                        refused_in_turn=False,
+                        ready_sent=False,
+                        replaced=False,
                     )
                     places[places.index(old)] = place
                     return place
@@ -221,7 +259,10 @@ class AIQueue:
                     # A vez segue valendo ate o prazo dela, sem recomecar.
                     return None
                 places.remove(old)
-            if len(places) >= self._max_waiting:
+            if (
+                len(places) >= self._max_waiting
+                or len(self._reentries.get(user_id, ())) >= _MAX_LEAVES_PER_WINDOW
+            ):
                 return None
             place = _Place(user_id, self._monotonic() + self._wait_seconds)
             places.append(place)
@@ -271,7 +312,12 @@ class AIQueue:
             place.turns += 1
             return True
 
-    def _leave(self, place: _Place) -> None:
+    def _leave(self, place: _Place, *, record_reentry: bool = True) -> None:
         with self._lock:
-            if place.turn_until is None and place in self._places:
+            if place.turn_until is not None:
+                return
+            if place in self._places:
                 self._places.remove(place)
+            if record_reentry and not place.replaced:
+                self._current()
+                self._record_reentry(place.user_id, self._monotonic())

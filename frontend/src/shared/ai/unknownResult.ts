@@ -3,7 +3,14 @@ import { AiQueueError } from './aiQueue'
 
 const STILL_RUNNING = new Set(['avaliacao_em_andamento', 'mensagem_em_andamento'])
 
-const REFUSED_AFTER_LOOKUP = new Set(['ai_limit_exceeded', 'ai_request_too_large'])
+const REFUSED_AFTER_LOOKUP = new Set([
+  'ai_limit_exceeded',
+  'ai_request_too_large',
+  'ai_operation_reused',
+  'flashcard_operacao_reutilizada',
+  'flashcard_sugestao_indisponivel',
+  'operacao_reutilizada',
+])
 
 /**
  * Depois desta falha, o servidor ainda pode ter (ou vir a ter) o resultado da

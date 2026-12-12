@@ -311,6 +311,10 @@ describe('hub local de rascunhos', () => {
       within(screen.getByRole('dialog')).getByRole('button', { name: 'Descartar rascunho' }),
     )
     expect(await screen.findByRole('alert')).toHaveTextContent('Aguarde a operação')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Rascunhos neste dispositivo' })).toHaveFocus(),
+    )
     expect((await readDraft(scope, 'opaque-chat', codec))?.revision).toBe(1)
   })
   it('um gesto de retomar não envia nenhum dos múltiplos pedidos e libera admissão', async () => {
@@ -634,6 +638,11 @@ describe('hub local de rascunhos', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Descartar rascunho/ }))
     const dialog = await screen.findByRole('dialog')
     rerender(<DraftsHub scope={scope} onOpen={() => undefined} readOnly />)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Rascunhos neste dispositivo' })).toHaveFocus(),

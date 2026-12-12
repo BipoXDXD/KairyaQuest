@@ -10,7 +10,7 @@ import {
 } from '../../shared/storage/codecs'
 import { readDraft, saveDraft, withLocalDatabase } from '../../shared/storage/draftRepository'
 import { registerLocalWriteFlusher, trackLocalWrite } from '../../shared/storage/localSessionBridge'
-import { useAiTurn } from '../../shared/ai'
+import { AiQueueLeftError, resultMayExist, useAiTurn } from '../../shared/ai'
 import type { SessionScope } from '../../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../../shared/types/activity'
 import {
@@ -1190,6 +1190,7 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
 
       const submittedRevision = suggestionLaneRef.current.editRevision
       const opId = draft.generateOperationId ?? crypto.randomUUID()
+      const wasUnknown = unknownSuggestion === opId
       if (draft.generateOperationId === null) {
         const withOp = { ...draft, generateOperationId: opId }
         suggestionDraftRef.current = withOp
@@ -1222,6 +1223,14 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
         return true
       } catch (error) {
         if (isCurrent(gen)) {
+          if (
+            (error instanceof AiQueueLeftError || !resultMayExist(error, wasUnknown)) &&
+            suggestionDraftRef.current.generateOperationId === opId
+          ) {
+            const resetOp = { ...suggestionDraftRef.current, generateOperationId: null }
+            suggestionDraftRef.current = resetOp
+            setSuggestionDraft(resetOp)
+          }
           setSuggestionError(error)
         }
         return false
@@ -1231,7 +1240,7 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
         }
       }
     })
-  }, [isCurrent, runAiTurn, scheduleSuggestionDraft, withActivity])
+  }, [isCurrent, runAiTurn, scheduleSuggestionDraft, unknownSuggestion, withActivity])
 
   const saveSelectedSuggestions = useCallback((): Promise<boolean> => {
     setSuggestionError(null)
