@@ -33,6 +33,7 @@ from kairyaquest.modules.tutoring.provider import (
     EventoDoProvedor,
     Ferramenta,
     Provedor,
+    SaidaEstruturada,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import (
@@ -105,7 +106,7 @@ class ProvedorObservado:
         self.geradores.append(gerador)
         return gerador
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
         return self.provedor.avaliar(turno, ferramenta)
 
 

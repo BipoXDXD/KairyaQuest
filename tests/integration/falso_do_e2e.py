@@ -37,6 +37,7 @@ _OPCOES = frozenset(
         "overload_after_first_text",
         "stop_reason",
         "refusal",
+        "usage",
     }
 )
 
@@ -129,6 +130,9 @@ def roteiro_do_json(dados: object) -> Roteiro:
     recusar = dados.get("refusal", False)
     if not isinstance(recusar, bool):
         raise ValueError("refusal precisa ser booleano")
+    uso = dados.get("usage")
+    if uso is not None and not isinstance(uso, dict):
+        raise ValueError("usage precisa ser um objeto")
     return Roteiro(
         blocos=tuple(_bloco(b) for b in blocos),
         status_http=200 if status is None else status,
@@ -137,6 +141,7 @@ def roteiro_do_json(dados: object) -> Roteiro:
         segurar_apos_eventos=_inteiro(dados, "hold_after_events", 0, _MAX_EVENTOS),
         stop_reason=_motivo(dados),
         refusal=recusar,
+        usage=uso,
         sobrecarregar_apos_primeiro_texto=sobrecarregar,
     )
 

@@ -3,7 +3,7 @@ import { ApiError } from '../api/client'
 import { renderWithI18n } from '../../test/i18n'
 import { LOCALES } from './locale'
 import { FailureMessage } from './FailureMessage'
-import { apiErrorText, dailyLimitText, type FailureText } from './failureText'
+import { aiLimitText, apiErrorText, dailyLimitText, type FailureText } from './failureText'
 
 const KINDS = ['network', 'timeout', 'http', 'format', 'interrupted'] as const
 
@@ -11,6 +11,9 @@ const FAILURES: readonly FailureText[] = [
   ...KINDS.map((kind) => apiErrorText(new ApiError('x', 500, null, { kind }))),
   dailyLimitText(new ApiError('x', 429, 'limite_diario_da_tutoria', { retryAfterSeconds: 60 })),
   dailyLimitText(new ApiError('x', 429, 'limite_diario_da_tutoria', { retryAfterSeconds: null })),
+  ...[30, 3600, null].map((retryAfterSeconds) =>
+    aiLimitText(new ApiError('x', 429, 'ai_limit_exceeded', { retryAfterSeconds })),
+  ),
 ]
 
 describe('FailureMessage', () => {
@@ -86,5 +89,19 @@ describe('FailureMessage', () => {
     )
 
     expect(container).toHaveTextContent(/ 7 dias /)
+  })
+
+  it('interpola as variaveis tambem no que fazer', () => {
+    const { container } = renderWithI18n(
+      <FailureMessage
+        failure={aiLimitText(
+          new ApiError('x', 429, 'ai_limit_exceeded', { retryAfterSeconds: 30 }),
+        )}
+      />,
+    )
+
+    expect(container).toHaveTextContent(
+      /^A Kairya atingiu o limite de uso por agora\. Tente de novo em 30 s\.$/,
+    )
   })
 })

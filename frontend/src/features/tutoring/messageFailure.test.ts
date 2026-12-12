@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
 import { en } from '../../shared/i18n/messages/en'
 import { ptBR } from '../../shared/i18n/messages/pt-BR'
@@ -11,6 +11,12 @@ import {
   UNKNOWN_RESULT,
   UNRECOGNIZED_FAILURE,
 } from './messageFailure'
+
+const NOW = Date.UTC(2026, 11, 11, 15)
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe('describePreStreamFailure', () => {
   it.each([
@@ -46,12 +52,14 @@ describe('describePreStreamFailure', () => {
   })
 
   it('o teto diario com Retry-After diz que a Kairya volta a meia-noite', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW)
     const error = new ApiError('x', 429, 'limite_diario_da_tutoria', { retryAfterSeconds: 3600 })
 
     expect(describePreStreamFailure(error)).toEqual({
       message: 'tutoring.messageFailure.dailyLimit.message',
       recovery: 'tutoring.messageFailure.dailyLimit.backAtMidnight',
       action: 'daily-limit',
+      availableAt: NOW + 3_600_000,
     })
   })
 
@@ -63,6 +71,30 @@ describe('describePreStreamFailure', () => {
       recovery: 'tutoring.messageFailure.dailyLimit.backTomorrow',
       action: 'daily-limit',
     })
+  })
+
+  it('o limite de uso do dia espera como o teto diario: repetir antes daria o mesmo 429', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW)
+    const error = new ApiError('x', 429, 'ai_limit_exceeded', { retryAfterSeconds: 61 })
+
+    expect(describePreStreamFailure(error)).toEqual({
+      message: 'tutoring.messageFailure.aiLimit.today',
+      recovery: 'tutoring.messageFailure.aiLimit.today.recovery',
+      action: 'daily-limit',
+      availableAt: NOW + 61_000,
+    })
+  })
+
+  // Espera curta ou desconhecida: a cota recusou antes de gravar, entao o mesmo
+  // id vale e o campo segue habilitado.
+  it.each([
+    [30, 'tutoring.messageFailure.aiLimit.now'],
+    [60, 'tutoring.messageFailure.aiLimit.now'],
+    [null, 'tutoring.messageFailure.aiLimit.unknown'],
+  ])('o limite de uso com Retry-After %s permite repetir', (retryAfterSeconds, message) => {
+    const error = new ApiError('x', 429, 'ai_limit_exceeded', { retryAfterSeconds })
+
+    expect(describePreStreamFailure(error)).toMatchObject({ message, action: 'retry' })
   })
 
   it.each(Object.entries(PRE_STREAM_FAILURE_BY_CODE))(

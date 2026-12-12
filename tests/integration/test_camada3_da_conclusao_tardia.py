@@ -52,12 +52,13 @@ def test_o_contexto_traz_a_diaria_de_ontem_tardia_e_a_avulsa_pelo_id(
             "started_at": "2026-10-01T02:40:00+00:00",
             "complete_before_utc": "2026-10-02T03:00:00+00:00",
             "complete_before_sao_paulo": "2026-10-02T00:00:00-03:00",
+            "days_left": 0,
         }
     ]
     assert camada3_da_conclusao_tardia.ID_DA_AVULSA in [
         m["id"] for m in contexto["pending_missions"]
     ]
-    assert "diária de ontem" in corpo["messages"][1]["content"]
+    assert "diária de ontem" in corpo["messages"][3]["content"]
     assert [t["function"]["name"] for t in corpo["tools"]] == [
         TipoDeAcao.CRIAR_MISSAO.value,
         TipoDeAcao.REAGENDAR_MISSAO.value,

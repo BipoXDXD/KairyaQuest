@@ -2,13 +2,15 @@
 
 from argparse import Namespace
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, delete, inspect, text
+from sqlalchemy import Engine, delete, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from integration.authenticated_client import legacy_account as legacy_account
@@ -17,7 +19,8 @@ from kairyaquest.core.clock import Clock
 from kairyaquest.core.config import Settings
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 from kairyaquest.core.database import create_engine_from_url
-from kairyaquest.modules.ai_usage.domain import AIPolicy
+from kairyaquest.modules.ai_usage.domain import AIPolicy, AIReservationState
+from kairyaquest.modules.ai_usage.models import AIReservationRecord, AIUsageBucket
 from kairyaquest.modules.privacy.deletion_service import erase_account
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.models import TutorMessage
@@ -55,6 +58,49 @@ def limpar_guarda_ia(engine: Engine) -> None:
             limpeza.execute(text("DELETE FROM ai_reservations"))
             limpeza.execute(text("DELETE FROM ai_usage_buckets"))
             limpeza.commit()
+
+
+# O consumo que os testes da cota fazem o provedor informar, e o que dele conta:
+# a entrada em cache fica de fora.
+USO_INFORMADO = {
+    "prompt_tokens": 3000,
+    "completion_tokens": 150,
+    "prompt_tokens_details": {"cached_tokens": 2048},
+}
+OBSERVADO = (952, 150)
+TOKENS_OBSERVADOS = 1102
+
+
+@dataclass(frozen=True)
+class Liquidacao:
+    """O que a guarda gravou para uma reserva, e os contadores do aluno dela."""
+
+    estado: AIReservationState
+    observado: tuple[int | None, int | None]
+    estimativa: int
+    tokens_do_dia: int
+    vagas: int
+
+
+def ultima_liquidacao(fabrica: Callable[[], Session]) -> Liquidacao:
+    """A reserva mais recente, lida numa sessao NOVA: o que esta commitado."""
+    with fabrica() as sessao:
+        reserva = sessao.scalars(
+            select(AIReservationRecord)
+            .order_by(AIReservationRecord.created_at.desc())
+            .limit(1)
+        ).one()
+        dia = reserva.day_start.astimezone(ZoneInfo("America/Sao_Paulo")).date()
+        aluno = f"user:{reserva.user_id}"
+        do_dia = sessao.get_one(AIUsageBucket, f"{aluno}:day:{dia}")
+        concorrencia = sessao.get_one(AIUsageBucket, f"{aluno}:concurrency")
+        return Liquidacao(
+            estado=reserva.state,
+            observado=(reserva.observed_input_tokens, reserva.observed_output_tokens),
+            estimativa=reserva.estimated_input_tokens + reserva.max_output_tokens,
+            tokens_do_dia=do_dia.tokens,
+            vagas=concorrencia.active,
+        )
 
 
 def apagar_conta(fabrica: Callable[[], Session], user_id: int, *, clock: Clock) -> None:

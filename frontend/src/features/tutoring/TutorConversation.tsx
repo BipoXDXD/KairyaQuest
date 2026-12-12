@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { unansweredNote } from './answerOutcome'
 import { latestAnswerTo } from './conversationHistory'
-import { UNKNOWN_RESULT } from './messageFailure'
+import { LIMIT_RENEWED, UNKNOWN_RESULT } from './messageFailure'
 import { applyShortcut, SHORTCUT_KEYS } from './shortcuts'
 import type { ActionRead, MessageRead, MessageStatus } from './types'
 import type { UseTutorConversationResult } from './useTutorConversation'
@@ -20,7 +20,7 @@ import type { MessageKey } from '../../shared/i18n/catalog'
 import { plural } from '../../shared/i18n/plural'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT } from '../../shared/i18n/useT'
-import { Button, Skeleton } from '../../shared/ui'
+import { Button, Skeleton, StatusLine } from '../../shared/ui'
 import type { Counter } from '../../shared/types/counter'
 import { MAX_QUESTION_LENGTH } from './questionLimit'
 
@@ -245,13 +245,35 @@ function FailureNotice({
   onRetry: () => void
 }) {
   const t = useT()
-  const { send, retryTarget } = conversation
+  const { draft, send, retryTarget } = conversation
+  const renewed = send.status === 'failed' && send.failure === LIMIT_RENEWED
+  const typed = draft.trim()
+  // "Enviar pergunta" ao lado de um texto editado mandaria o texto antigo.
+  const edited = renewed && typed !== '' && typed !== retryTarget?.content
   const retryButton =
-    retryTarget === null || !canRetry ? null : (
+    retryTarget === null || !canRetry || edited ? null : (
       <Button data-testid="tutor-retry" onClick={onRetry}>
-        {t('tutoring.retry')}
+        {t(renewed ? 'tutoring.messageFailure.limitRenewed.send' : 'tutoring.retry')}
       </Button>
     )
+  if (renewed || (send.status === 'failed' && send.failure.action === 'daily-limit')) {
+    return (
+      <div className={NOTICE}>
+        {!renewed && (
+          <p role="alert" data-testid="tutor-failure" className="text-feedback-danger">
+            <FailureMessage failure={send.failure} />
+          </p>
+        )}
+        {/* Montada ja no bloqueio, vazia: so assim a renovacao e anunciada. */}
+        <div className={renewed ? undefined : 'sr-only'}>
+          <StatusLine data-testid="tutor-limit-renewed">
+            {renewed && <FailureMessage failure={LIMIT_RENEWED} />}
+          </StatusLine>
+        </div>
+        {retryButton}
+      </div>
+    )
+  }
   if (send.status === 'failed' && send.failure.action !== 'unavailable') {
     return (
       <div role="alert" data-testid="tutor-failure" className={NOTICE}>

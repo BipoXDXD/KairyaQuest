@@ -1,5 +1,7 @@
 import { AxeBuilder } from '@axe-core/playwright'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, type Route } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Locale } from '../../src/shared/i18n/locale'
 import { test } from './saudacaoJaVista'
 import {
@@ -15,6 +17,7 @@ import {
   PAGINA_CHEIA,
   PENDENTE,
 } from './missoesGaleria'
+import { REPO_ROOT } from './servers'
 
 /**
  * axe sem violacoes e alvos de toque de 44px em cada estado dos componentes de
@@ -298,6 +301,81 @@ const SETUP: Partial<Record<GalleryCaseId, (page: Page, locale: Locale) => Promi
     await expect(tentar).toBeEnabled()
     await afirmarPrimeiraPagina(page)
   },
+  'week-summary-loaded': async (page, locale) => {
+    await expect(page.getByTestId('week-totals')).toBeVisible()
+    await expect(page.getByTestId('week-bar')).toHaveCount(5)
+    await expect(
+      page.getByRole('button', { name: locale === 'en' ? 'This week' : 'Esta semana' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    // Quatro números em linha no desktop e 2x2 no celular, sem nada vazar.
+    await expect.poll(() => linhasDosTotais(page)).toBe(1)
+    const desktop = page.viewportSize()!
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(() => linhasDosTotais(page)).toBe(2)
+    expect(
+      await page
+        .getByTestId('week-summary')
+        .locator('*')
+        .evaluateAll((elementos) =>
+          elementos
+            .filter((el) => !el.matches('.sr-only') && el.scrollWidth > el.clientWidth + 1)
+            .filter((el) => getComputedStyle(el).display !== 'inline')
+            .map((el) => el.outerHTML.slice(0, 120)),
+        ),
+    ).toEqual([])
+    // Com um titulo longo ao lado, o botao fica inteiro e em uma linha so.
+    const botoes = page.getByTestId('week-summary').getByRole('listitem').getByRole('button')
+    await expect(botoes).toHaveCount(3)
+    expect(
+      await botoes.evaluateAll((elementos) =>
+        elementos.map((el) => el.getBoundingClientRect().height),
+      ),
+    ).toEqual([44, 44, 44])
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+    await expect(page.getByTestId('week-summary')).toContainText(
+      locale === 'en' ? '1,200 cards to review' : '1.200 cartões para revisar',
+    )
+    await page.setViewportSize(desktop)
+  },
+  'week-summary-error': async (page) => {
+    await expect(page.getByRole('alert')).toContainText(
+      'O servidor não conseguiu atender o pedido.',
+    )
+  },
+  'week-summary-blank': async (page) => {
+    await expect(
+      page.getByText('Sua semana ainda está em branco. Comece pelo que está aberto.'),
+    ).toBeVisible()
+    await expect(page.getByTestId('week-totals')).toHaveCount(0)
+  },
+  'week-summary-blank-new': async (page) => {
+    await expect(
+      page.getByText('Sua semana ainda está em branco. Planeje o primeiro passo com a Kairya.'),
+    ).toBeVisible()
+  },
+  'week-summary-blank-previous': async (page) => {
+    await page.getByRole('button', { name: 'Semana passada' }).click()
+    await expect(
+      page.getByText('Semana passada sem registros. Que tal um passo pequeno hoje?'),
+    ).toBeVisible()
+  },
+  'week-summary-offline': async (page, locale) => {
+    await expect(page.getByTestId('week-totals')).toBeVisible()
+    await page.unroute(ehSemana)
+    await page.route(ehSemana, (route) => route.abort())
+    // A copia e gravada depois do desenho: volta-se para a aba ate ela existir.
+    await expect(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await expect(page.getByTestId('week-offline-badge')).toBeVisible({ timeout: 500 })
+    }).toPass()
+    await expect(
+      page.getByRole('button', {
+        name: locale === 'en' ? 'Plan with Kairya' : 'Planejar com a Kairya',
+      }),
+    ).toHaveAttribute('aria-disabled', 'true')
+  },
   'evidence-form-link-error': async (page) => {
     // O erro do link so aparece depois que o campo perde o foco.
     await page.getByTestId('evidence-link').focus()
@@ -365,6 +443,54 @@ async function servirPaginaCheia(page: Page, falharProxima = false): Promise<voi
   )
 }
 
+/** Em quantas linhas os quatro números da semana se arrumam. */
+function linhasDosTotais(page: Page): Promise<number> {
+  return page
+    .getByTestId('week-totals')
+    .locator('> div')
+    .evaluateAll((totais) => new Set(totais.map((el) => el.getBoundingClientRect().top)).size)
+}
+
+const ehSemana = (url: URL) => url.pathname === '/api/progress/weekly'
+
+// A mesma resposta que o servidor e a tela conferem nos testes de contrato.
+const SEMANA = JSON.parse(
+  readFileSync(join(REPO_ROOT, 'tests/fixtures/weekly_progress.json'), 'utf8'),
+) as { daily_focus: { date: string }[]; attention: { code: string }[] }
+
+// O pior caso da lista de atencao: milhar e titulo no limite de 80 caracteres.
+const SEMANA_CHEIA = {
+  ...SEMANA,
+  attention: [
+    { code: 'overdue_missions', count: 1200 },
+    { code: 'due_flashcards', count: 1200 },
+    {
+      code: 'evaluation_needs_work',
+      mission_id: 41,
+      title: 'Revisar derivadas parciais '.repeat(3).slice(0, 80),
+      verdict: 'parcial',
+    },
+  ],
+}
+
+const SEMANA_EM_BRANCO = {
+  ...SEMANA,
+  totals: {
+    focus_minutes: 0,
+    missions_completed: 0,
+    flashcards_reviewed: 0,
+    retention_percent: null,
+  },
+  daily_focus: SEMANA.daily_focus.map(({ date }) => ({ date, focus_minutes: 0 })),
+}
+
+/** O painel busca a semana na montagem: a rota precisa existir antes do goto. */
+function servirSemana(responder: (route: Route) => Promise<void>) {
+  return async (page: Page) => {
+    await page.route(ehSemana, responder)
+  }
+}
+
 // Rotas que precisam estar de pe antes de a pagina abrir.
 const ROTAS: Partial<Record<GalleryCaseId, (page: Page) => Promise<void>>> = {
   'mission-board': servirQuadro,
@@ -376,6 +502,21 @@ const ROTAS: Partial<Record<GalleryCaseId, (page: Page) => Promise<void>>> = {
   'mission-load-more': servirPaginaCheia,
   'mission-loading-more': servirPaginaCheia,
   'mission-load-more-failed': (page) => servirPaginaCheia(page, true),
+  'week-summary-loaded': servirSemana((route) => route.fulfill({ json: SEMANA_CHEIA })),
+  'week-summary-loading': servirSemana(() => new Promise<void>(() => undefined)),
+  'week-summary-error': servirSemana((route) => route.fulfill({ status: 503, body: '' })),
+  'week-summary-blank': servirSemana((route) => route.fulfill({ json: SEMANA_EM_BRANCO })),
+  'week-summary-blank-new': servirSemana((route) =>
+    route.fulfill({ json: { ...SEMANA_EM_BRANCO, attention: [] } }),
+  ),
+  'week-summary-blank-previous': servirSemana((route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).search.includes('previous')
+        ? { ...SEMANA_EM_BRANCO, week: 'previous' }
+        : SEMANA_EM_BRANCO,
+    }),
+  ),
+  'week-summary-offline': servirSemana((route) => route.fulfill({ json: SEMANA })),
 }
 
 async function afirmarPrimeiraPagina(page: Page): Promise<void> {

@@ -65,7 +65,12 @@ from kairyaquest.modules.missions.service import (
 )
 from kairyaquest.modules.progression.models import FONTE_BONUS, FONTE_CONCLUSAO, XpEntry
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
-from kairyaquest.modules.tutoring.provider import EventoDoProvedor, Ferramenta, Turno
+from kairyaquest.modules.tutoring.provider import (
+    EventoDoProvedor,
+    Ferramenta,
+    SaidaEstruturada,
+    Turno,
+)
 from kairyaquest.modules.tutoring.service import Tutoria
 from kairyaquest.modules.users.models import User
 
@@ -563,10 +568,10 @@ def test_avaliacao_aguarda_escrita_com_missao_retida_e_usuario_livre(
         def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
             raise AssertionError("esta prova usa apenas a avaliacao")
 
-        def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any]:
+        def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
             entrou_modelo.set()
             assert devolver_resposta.wait(SEGUNDOS_LIMITE), "resposta nao liberada"
-            return {"verdict": "atende", "feedback": feedback}
+            return SaidaEstruturada({"verdict": "atende", "feedback": feedback}, None)
 
     class SessaoObservada(Session):
         def __enter__(self) -> Self:

@@ -1,7 +1,9 @@
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { WeekPlanEntry, WeekPlanForm } from '../../features/campaigns'
 import { KairyaPresenceProvider } from '../../features/kairya'
 import { EvidenceForm, MissionList, type EvidenceDraft } from '../../features/missions'
+import { WeeklySummaryPanel } from '../../features/progression'
+import { setSessionContext } from '../../shared/api/sessionContext'
 import { AudioProvider } from '../../shared/audio/AudioProvider'
 import {
   RescheduleProposalCard,
@@ -12,6 +14,8 @@ import {
 import { I18nContext } from '../../shared/i18n/i18nContext'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT } from '../../shared/i18n/useT'
+import { openLocalDatabase } from '../../shared/storage/localDatabase'
+import type { SessionScope } from '../../shared/types/account'
 import { Badge, type BadgeTone } from '../../shared/ui/Badge'
 import { Button, type ButtonVariant } from '../../shared/ui/Button'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
@@ -330,4 +334,50 @@ export function MissionListCase() {
       </KairyaPresenceProvider>
     </AudioProvider>
   )
+}
+
+/** A semana do Diário; os dados vêm do `GET /api/progress/weekly` interceptado. */
+export function WeekSummaryCase({
+  scope,
+  isOffline = false,
+}: {
+  scope?: SessionScope
+  isOffline?: boolean
+}) {
+  return (
+    <WeeklySummaryPanel
+      scope={scope}
+      isOffline={isOffline}
+      onOpenHeadquarters={noop}
+      onOpenFlashcards={noop}
+      onOpenMission={noop}
+      onPlanWithKairya={noop}
+    />
+  )
+}
+
+const GALLERY_SCOPE: SessionScope = {
+  accountId: 'gallery-account',
+  sessionId: 'gallery-session',
+  epoch: 1,
+  offlineUntil: '2035-01-01T00:00:00Z',
+}
+
+/** Com sessão local ativa, para a semana carregada virar cópia neste navegador. */
+export function WeekSummaryOfflineCase() {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    let active = true
+    void openLocalDatabase().then(async (database) => {
+      await database.activateSession(GALLERY_SCOPE)
+      database.close()
+      if (!active) return
+      setSessionContext({ scope: GALLERY_SCOPE, csrfToken: null })
+      setReady(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+  return ready ? <WeekSummaryCase scope={GALLERY_SCOPE} isOffline /> : <Skeleton />
 }

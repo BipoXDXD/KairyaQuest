@@ -200,7 +200,8 @@ def decode_journal_cursor(cursor: str) -> JournalCursor:
     )
 
 
-def _trecho(texto: str, limite: int = _TRECHO_MAX) -> str:
+def trecho(texto: str, limite: int = _TRECHO_MAX) -> str:
+    """O texto numa linha so, com reticencias quando passa do limite."""
     limpo = " ".join(texto.split())
     if len(limpo) <= limite:
         return limpo
@@ -279,7 +280,7 @@ def _ler_foco(
                     kind=JournalKind.FOCUS,
                     occurred_at=ended_at,
                     civil_date=dia_de(ended_at),
-                    title=_trecho(row.instructions),
+                    title=trecho(row.instructions),
                     subtitle=None,
                     xp_delta=None,
                     metadata={
@@ -343,7 +344,7 @@ def _ler_missoes(
                     kind=JournalKind.MISSION,
                     occurred_at=completed_at,
                     civil_date=dia_de(completed_at),
-                    title=_trecho(row.instructions),
+                    title=trecho(row.instructions),
                     subtitle=row.mission_type.value,
                     xp_delta=xp,
                     metadata={
@@ -415,7 +416,7 @@ def _ler_avaliacoes(
                     kind=JournalKind.EVALUATION,
                     occurred_at=finished_at,
                     civil_date=dia_de(finished_at),
-                    title=_trecho(row.instructions),
+                    title=trecho(row.instructions),
                     subtitle=verdict.value,
                     xp_delta=bonus if bonus > 0 else None,
                     metadata={
@@ -484,7 +485,7 @@ def _ler_reagendamentos(
                     kind=JournalKind.RESCHEDULE,
                     occurred_at=rescheduled_at,
                     civil_date=dia_de(rescheduled_at),
-                    title=_trecho(row.instructions),
+                    title=trecho(row.instructions),
                     subtitle=row.reason.value,
                     xp_delta=None,
                     metadata={

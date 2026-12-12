@@ -28,7 +28,7 @@ export const phase7LegalEn = {
   'legal.privacy.section.services.p2':
     'Transactional emails (Zoho Mail): we use Zoho Mail strictly to deliver essential account emails, such as email verification, password reset, and account deletion links.',
   'legal.privacy.section.services.p3':
-    'Local offline storage (IndexedDB): downloaded flashcard decks, local drafts, and pending offline reviews are stored in your browser’s IndexedDB scoped to your session and cleared when you sign out in this browser.',
+    'Local offline storage (IndexedDB): downloaded flashcard decks, local drafts, pending offline reviews, and read-only copies of what you opened, such as the journal and the weekly summary, are stored in your browser’s IndexedDB scoped to your session and cleared when you sign out in this browser.',
   'legal.privacy.section.rights.title': '4. Your rights (LGPD)',
   'legal.privacy.section.rights.p1':
     'Under Brazil’s General Data Protection Law (LGPD, Law No. 13.709/2018) and applicable privacy laws, you have the right to confirm processing, access your data, request correction of incomplete or inaccurate records, request deletion of your account and associated data, and request portability of your study history. You can download your data and delete your account in the app, as described below, or email avisos@kairyaquest.io.',

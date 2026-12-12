@@ -61,6 +61,7 @@ from kairyaquest.modules.tutoring.provider import (
     Fim,
     Parada,
     ProvedorIndisponivelError,
+    SaidaEstruturada,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import (
@@ -388,12 +389,14 @@ class _ProvedorEspiao:
         yield Delta("Resposta espiao.")
         yield Fim(Parada.TERMINOU)
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
         self.eval_calls += 1
         self._check(AIRequestKind.EVALUATION, self._on_eval)
         if self._crash:
             raise RuntimeError("falha subita pos-despacho na avaliacao")
-        return {"verdict": self._verdict, "feedback": "Veredito espiao."}
+        return SaidaEstruturada(
+            {"verdict": self._verdict, "feedback": "Veredito espiao."}, None
+        )
 
 
 def test_defaults_fechados_respondem_503_sem_orfao_para_chat_e_avaliacao(
@@ -669,7 +672,8 @@ def test_avaliacao_reserva_despacha_antes_do_primeiro_byte_replay_e_retry(
                 AIReservationRecord.user_id == user_id,
                 AIReservationRecord.kind == AIRequestKind.EVALUATION,
             )
-            .order_by(AIReservationRecord.created_at.asc())
+            # O relogio do teste e parado: `created_at` empata.
+            .order_by(AIReservationRecord.operation_id.asc())
         ).all()
         assert [(r.operation_id, r.state) for r in evs] == [
             (f"evaluation:{mission_retry}:1", AIReservationState.FAILED),
@@ -730,14 +734,14 @@ def test_chat_retry_apos_falha_cria_nova_tentativa_fisica(harness: _Harness) -> 
             StatusDaMensagem.COMPLETA,
         ]
         reservas = s.scalars(
-            select(AIReservationRecord)
-            .where(AIReservationRecord.user_id == user_id)
-            .order_by(AIReservationRecord.created_at.asc())
+            select(AIReservationRecord).where(AIReservationRecord.user_id == user_id)
         ).all()
-        assert [(r.operation_id, r.state) for r in reservas] == [
-            (f"chat:{respostas[0].id}", AIReservationState.FAILED),
-            (f"chat:{respostas[1].id}", AIReservationState.SUCCEEDED),
-        ]
+        # Sem ordem: o relogio do teste e parado e `created_at` empata.
+        assert len(reservas) == 2
+        assert {r.operation_id: r.state for r in reservas} == {
+            f"chat:{respostas[0].id}": AIReservationState.FAILED,
+            f"chat:{respostas[1].id}": AIReservationState.SUCCEEDED,
+        }
 
 
 def test_orcamento_compartilhado_entre_card_generation_chat_e_avaliacao(
@@ -821,10 +825,10 @@ def test_concorrencia_compartilhada_entre_chat_em_andamento_e_avaliacao(
             yield Delta("parte 2")
             yield Fim(Parada.TERMINOU)
 
-        def avaliar(
-            self, turno: Turno, ferramenta: Ferramenta
-        ) -> dict[str, Any] | None:
-            return {"verdict": "atende", "feedback": "Concluida."}
+        def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
+            return SaidaEstruturada(
+                {"verdict": "atende", "feedback": "Concluida."}, None
+            )
 
     tutoria = harness.tutoria(politica_conc_1, provedor=_ProvedorPausado())
     chat_respostas: list[int] = []
@@ -1130,21 +1134,21 @@ class _ProvedorQueExcluiAConta:
         self._excluir = excluir
         self._saida = saida
 
-    def _responder(self) -> dict[str, Any]:
+    def _responder(self) -> SaidaEstruturada:
         self._excluir()
         if isinstance(self._saida, Exception):
             raise self._saida
-        return self._saida
+        return SaidaEstruturada(self._saida, None)
 
     def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
         raise AssertionError("este provedor nao conversa")
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
         return self._responder()
 
     def generate_structured(
         self, turno: Turno, ferramenta: Ferramenta, *, max_tokens: int, label: str
-    ) -> dict[str, Any] | None:
+    ) -> SaidaEstruturada:
         return self._responder()
 
 

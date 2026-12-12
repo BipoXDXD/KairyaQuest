@@ -34,9 +34,11 @@ from kairyaquest.modules.progression.schemas import (
     ProgressAnalyticsRead,
     ProgressRead,
     ProgressSummaryRead,
+    WeeklyProgressRead,
 )
 from kairyaquest.modules.progression.service import ler_progresso
 from kairyaquest.modules.progression.summary import ler_resumo_de_estudo
+from kairyaquest.modules.progression.weekly import Semana, ler_semana
 from kairyaquest.modules.users.auth_dependencies import (
     Authenticated,
     get_authenticated_account,
@@ -73,6 +75,21 @@ def resumo(
     response.headers["Cache-Control"] = "private, no-store"
     return ProgressSummaryRead.do_resumo(
         ler_resumo_de_estudo(session, account.user_id, clock=clock)
+    )
+
+
+@router.get("/weekly")
+def semanal(
+    account: Authenticated,
+    session: SessaoDaRequisicao,
+    clock: Annotated[Clock, Depends(get_clock)],
+    response: Response,
+    week: Annotated[Semana | None, Query()] = None,
+) -> WeeklyProgressRead:
+    """A semana comparada com a anterior e o que pede atencao agora."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return WeeklyProgressRead.da_semana(
+        ler_semana(session, account.user_id, semana=week, clock=clock)
     )
 
 

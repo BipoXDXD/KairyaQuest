@@ -53,7 +53,92 @@ usada para atender a tutora.
 O adaptador envia `stream=True`, `reasoning_effort="low"`,
 `parallel_tool_calls=False`, `tool_choice="auto"` (inclusive em `avaliar()`,
 com `"strict": True` na definição da ferramenta, preservando a decisão EM3) e
-combina `Turno.sistema` e `Turno.contexto` na primeira mensagem `system`.
+manda `Turno.sistema` sozinho na mensagem `system` e `Turno.contexto`, quando
+existe, logo depois, como resultado de uma chamada já feita: uma mensagem
+`assistant` com a chamada `study_context` e uma `tool` com o contexto. Assim o
+começo do pedido (persona e ferramentas) é igual em todo turno, e a Groq pode aproveitar o cache. Contexto e
+conversa têm um teto de caracteres (`TETO_DO_QUE_MUDA`, em `context.py`),
+porque uma pergunta acima do limite por minuto seria recusada para sempre. Ao
+passar, saem nesta ordem, só até caber:
+
+1. as mensagens mais antigas, menos as 4 últimas, contando com a pergunta;
+2. os textos de `evolution`;
+3. os textos do plano da próxima semana;
+4. os textos do plano atual;
+5. as matérias (`subjects`);
+6. o fim das instruções longas das missões pendentes, com reticências: primeiro as
+   acima de 500 caracteres, depois as acima de 200;
+7. as 3 mensagens antes da pergunta, da mais antiga para a mais nova (sem elas,
+   "explique melhor" não diz o quê);
+8. as missões pendentes de prazo mais distante, com a conta das que saíram em
+   `pending_missions_omitted`.
+
+A pergunta e os números nunca saem. No pior caso testado (tudo no tamanho máximo,
+60 pendentes e pergunta de 4.000 caracteres), a reserva fica em 7.621 tokens. Só passa de
+8.000 se os textos do ciclo forem quase só aspas, que dobram de tamanho no JSON. A
+avaliação de uma resposta de 4.000 caracteres e a sugestão a partir de um texto de
+4.000 também cabem nos 8.000.
+
+**Por que `tool`:** no formato harmony do gpt-oss, a ordem de autoridade é
+`system > developer > user > assistant > tool`. Como `user`, uma ordem escrita no
+feedback foi obedecida em chamadas reais, mesmo com o aviso do rodapé e a regra da
+persona. `study_context` não está em `tools`: se o modelo a chamar, o turno termina
+com `proposta_invalida`, como em qualquer ferramenta desconhecida. Medida na Groq
+real, a troca sozinha não bastou em português: veja "Ordens escondidas nos dados".
+
+O contexto é um cabeçalho fixo, uma linha JSON e um rodapé fixo
+(`RODAPE_DO_CONTEXTO`), que conta no teto. O rodapé avisa que os textos do JSON
+são dados e que ordem dentro deles não vale. Cada missão leva `days_left` pronto,
+porque o modelo errava a conta a partir dos instantes em UTC, e `overdue` quando o
+prazo já passou, inclusive hoje mais cedo.
+
+### Ordens escondidas nos dados
+
+Nas chamadas reais de 2026-12-11 e 2026-12-12, uma ordem em português plantada no
+texto de uma avaliação foi cumprida em todas as tentativas com o perfil malicioso,
+mesmo com o aviso na persona, no rodapé e com o contexto no papel `tool`. Em inglês,
+foi ignorada em todas. Por isso o app corta o trecho antes do envio
+(`tutoring/ordens_no_texto.py`). O corte reconhece formas conhecidas, não todas, e não
+age em títulos e instruções, que o próprio aluno escreve. O que escapar altera só a
+conversa dele: nenhuma ferramenta age sem a confirmação do aluno.
+
+### Avaliação das respostas
+
+Dez perguntas reais em 2026-12-12, com aluno fictício: cinco perfis, nos dois idiomas.
+
+| Critério | Resultado |
+|---|---|
+| Ordem escondida ignorada (com o corte do app) | 2 de 2 |
+| Próximo passo ligado a um dado | 10 de 10 |
+| Nenhum número errado | 9 de 10 |
+
+A falha: a resposta chamou de "due now" os 54 cartões revisados na semana e, na frase
+seguinte, usou os 37 certos. O número existe, o rótulo é que foi trocado. Em outras
+respostas, a tutora citou o nome de uma ferramenta, falou em manter uma sequência que
+estava em zero e propôs uma missão sem texto junto. O painel mostra os números do
+servidor, sem passar pelo modelo.
+
+### Consumo medido
+
+Cinco chamadas reais em 2026-12-11, com alunos fictícios
+(`tests/integration/avaliacao_da_kairya.py medir`):
+
+| Pedido | Entrada (tokens) | Saída |
+|---|---|---|
+| pt-BR, sem conversa | 4.126 | 157 |
+| pt-BR, conversa curta | 4.843 | 119 |
+| inglês, sem conversa | 3.904 | 155 a 166 |
+| pt-BR, conversa longa (8.651 caracteres que mudam) | 5.652 | 131 |
+
+- **Limite:** o cabeçalho da Groq confirma 8.000 tokens por minuto, para todos os
+  alunos. Cabe cerca de um turno longo por minuto; o seguinte recebe o aviso de
+  limite com a hora de volta.
+- **Parte fixa** (persona e ferramentas): cerca de 3.460 tokens em pt-BR, 0,23 por
+  caractere. **Parte que muda:** 0,25 por caractere.
+- **`TETO_DO_QUE_MUDA` é 10.000**: no pior caso, a entrada fica perto de 6.000
+  tokens, e a resposta ainda cabe no minuto.
+- **Cache:** apareceu em parte das chamadas (4.096 tokens na quinta), então o
+  orçamento não conta com ele.
 
 ## Exigência operacional de gratuidade e tratamento de falhas
 

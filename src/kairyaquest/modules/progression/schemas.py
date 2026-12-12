@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
+from kairyaquest.modules.missions.domain import Veredito
 from kairyaquest.modules.progression.analytics import (
     AnalyticsDeEstudo,
     JanelaDeAnalytics,
@@ -14,6 +16,13 @@ from kairyaquest.modules.progression.analytics import (
 from kairyaquest.modules.progression.domain import ConquistaDoPainel, Rank
 from kairyaquest.modules.progression.service import Progresso, Recompensa
 from kairyaquest.modules.progression.summary import ResumoDeEstudo
+from kairyaquest.modules.progression.weekly import (
+    FUSO_DA_SEMANA,
+    Atencao,
+    NumerosDaSemana,
+    Periodo,
+    SemanaLida,
+)
 
 
 class AchievementRead(BaseModel):
@@ -173,4 +182,124 @@ class ProgressAnalyticsRead(BaseModel):
                 )
                 for r in analytics.deck_retention
             ],
+        )
+
+
+class _ContratoDaSemana(BaseModel):
+    """Base da semana: um campo a mais e erro, e nao sobra ignorada."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class CivilPeriodRead(_ContratoDaSemana):
+    """Dias civis de America/Sao_Paulo, com as duas pontas incluidas."""
+
+    start: date
+    end: date
+
+    @classmethod
+    def do_periodo(cls, periodo: Periodo) -> CivilPeriodRead:
+        return cls(start=periodo.inicio, end=periodo.fim)
+
+
+class WeeklyTotalsRead(_ContratoDaSemana):
+    """Totais de um trecho. Sem revisao, a retencao e `None`, nunca zero."""
+
+    focus_minutes: int = Field(ge=0)
+    missions_completed: int = Field(ge=0)
+    flashcards_reviewed: int = Field(ge=0)
+    retention_percent: int | None = Field(ge=0, le=100)
+
+    @classmethod
+    def dos_numeros(cls, numeros: NumerosDaSemana) -> WeeklyTotalsRead:
+        return cls(
+            focus_minutes=numeros.focus_minutes,
+            missions_completed=numeros.missions_completed,
+            flashcards_reviewed=numeros.flashcards_reviewed,
+            retention_percent=numeros.retention_percent,
+        )
+
+
+class DailyFocusRead(_ContratoDaSemana):
+    date: date
+    focus_minutes: int = Field(ge=0)
+
+
+class OverdueMissionsRead(_ContratoDaSemana):
+    code: Literal["overdue_missions"]
+    count: int = Field(ge=1)
+
+
+class DueFlashcardsRead(_ContratoDaSemana):
+    code: Literal["due_flashcards"]
+    count: int = Field(ge=1)
+
+
+class EvaluationNeedsWorkRead(_ContratoDaSemana):
+    code: Literal["evaluation_needs_work"]
+    mission_id: int
+    title: str = Field(max_length=80)
+    verdict: Literal[Veredito.PARCIAL, Veredito.NAO_ATENDE]
+
+
+AttentionRead = Annotated[
+    OverdueMissionsRead | DueFlashcardsRead | EvaluationNeedsWorkRead,
+    Field(discriminator="code"),
+]
+
+
+def _itens_de_atencao(atencao: Atencao) -> list[AttentionRead]:
+    """Na ordem do painel: atrasadas, cartoes e avaliacao. Sem caso, sem item."""
+    itens: list[AttentionRead] = []
+    if atencao.atrasadas:
+        itens.append(
+            OverdueMissionsRead(code="overdue_missions", count=atencao.atrasadas)
+        )
+    if atencao.cartoes_a_revisar:
+        itens.append(
+            DueFlashcardsRead(code="due_flashcards", count=atencao.cartoes_a_revisar)
+        )
+    if atencao.avaliacao is not None:
+        itens.append(
+            EvaluationNeedsWorkRead(
+                code="evaluation_needs_work",
+                mission_id=atencao.avaliacao.mission_id,
+                title=atencao.avaliacao.titulo,
+                verdict=atencao.avaliacao.veredito,
+            )
+        )
+    return itens
+
+
+class WeeklyProgressRead(_ContratoDaSemana):
+    """A semana no Diario, comparada com o mesmo trecho da anterior.
+
+    `daily_focus` vai de segunda a domingo: dia futuro vem com zero, e a tela o
+    reconhece por `period.end`. `attention` e o que esta aberto agora e nao
+    depende de `week`. As diferencas sao calculadas na tela.
+    """
+
+    timezone: str
+    week: Literal["current", "previous"]
+    period: CivilPeriodRead
+    comparison_period: CivilPeriodRead
+    totals: WeeklyTotalsRead
+    comparison: WeeklyTotalsRead
+    daily_focus: list[DailyFocusRead] = Field(min_length=7, max_length=7)
+    attention: list[AttentionRead] = Field(max_length=3)
+
+    @classmethod
+    def da_semana(cls, lida: SemanaLida) -> WeeklyProgressRead:
+        return cls(
+            timezone=FUSO_DA_SEMANA,
+            week=lida.semana.value,
+            period=CivilPeriodRead.do_periodo(lida.periodo),
+            comparison_period=CivilPeriodRead.do_periodo(lida.periodo_comparado),
+            totals=WeeklyTotalsRead.dos_numeros(lida.totais),
+            comparison=WeeklyTotalsRead.dos_numeros(lida.comparacao),
+            daily_focus=[
+                DailyFocusRead(date=dia, focus_minutes=minutos)
+                for dia, minutos in lida.foco_por_dia
+            ],
+            attention=_itens_de_atencao(lida.atencao),
         )

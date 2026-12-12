@@ -18,7 +18,10 @@ from types import TracebackType
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from kairyaquest.modules.tutoring.context import CABECALHO_DO_CONTEXTO
+from kairyaquest.modules.tutoring.context import (
+    CABECALHO_DO_CONTEXTO,
+    RODAPE_DO_CONTEXTO,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -66,6 +69,8 @@ class Roteiro:
       um quadro `x_groq.error`.
     - `stop_reason`: o `finish_reason` do quadro final. `None` (padrao) deriva
       do roteiro: `"tool_calls"` com ferramenta, `"stop"` sem ela.
+    - `usage`: o consumo informado, num quadro final sem escolhas, depois da
+      parada (`x_groq.usage`). `None` (padrao) nao emite o quadro.
     - `refusal`: quando `True`, emite um fragmento `delta.refusal` antes do fim.
     """
 
@@ -78,6 +83,7 @@ class Roteiro:
     segurar_apos_eventos: int | None = None
     stop_reason: MotivoDeParada | None = None
     refusal: bool = False
+    usage: dict[str, Any] | None = None
     sobrecarregar_apos_primeiro_texto: bool = False
 
 
@@ -103,35 +109,35 @@ class Recebida:
 
     @property
     def contexto_do_turno(self) -> str:
-        """A parte do contexto do turno dentro de `messages[0]["content"]`."""
-        texto = self.sistema
-        if CABECALHO_DO_CONTEXTO not in texto:
+        """O contexto do turno (`messages[2]["content"]`, o resultado de
+        `study_context`), ou vazio sem ele."""
+        mensagens: list[dict[str, Any]] = self.corpo.get("messages", [])
+        if len(mensagens) < 3 or mensagens[2].get("role") != "tool":
             return ""
-        _, cabecalho, resto = texto.partition(CABECALHO_DO_CONTEXTO)
-        return cabecalho + resto
+        conteudo = mensagens[2].get("content")
+        if not isinstance(conteudo, str):
+            return ""
+        return conteudo if conteudo.startswith(CABECALHO_DO_CONTEXTO) else ""
 
     @property
     def persona_do_sistema(self) -> str:
-        """A persona estatica que precede o contexto em `messages[0]["content"]`."""
-        texto = self.sistema
-        if CABECALHO_DO_CONTEXTO not in texto:
-            return texto
-        persona, _, _ = texto.partition("\n\n" + CABECALHO_DO_CONTEXTO)
-        return persona
+        """A persona, sozinha na mensagem `system` (`messages[0]["content"]`)."""
+        return self.sistema
 
     @property
     def dados_do_contexto(self) -> dict[str, Any]:
-        """O JSON do contexto do turno, lido da mensagem `system`."""
+        """O JSON do contexto do turno, lido de `messages[2]`."""
         return dados_do_contexto(self.contexto_do_turno)
 
 
 def dados_do_contexto(contexto: str) -> dict[str, Any]:
-    """O JSON de um contexto do turno: o cabecalho fixo seguido de UMA linha
-    JSON (pendencia 184), e nada alem disso."""
-    cabecalho, separador, linha = contexto.partition("\n" + "{")
+    """O JSON de um contexto do turno: o cabecalho fixo, UMA linha JSON
+    (pendencia 184) e o rodape fixo, e nada alem disso."""
+    cabecalho, separador, resto = contexto.partition("\n" + "{")
     assert cabecalho == CABECALHO_DO_CONTEXTO
     assert separador
-    assert "\n" not in linha
+    linha, _, rodape = resto.partition("\n")
+    assert rodape == RODAPE_DO_CONTEXTO
     dados: dict[str, Any] = json.loads("{" + linha)
     return dados
 
@@ -180,6 +186,14 @@ def eventos_do_roteiro(roteiro: Roteiro) -> list[dict[str, Any]]:
         eventos.append(_quadro(delta={"refusal": "recusado pelo falso"}))
     motivo = roteiro.stop_reason or ("tool_calls" if tem_ferramenta else "stop")
     eventos.append(_quadro(delta={}, finish_reason=motivo))
+    if roteiro.usage is not None:
+        eventos.append(
+            {
+                "model": MODELO_DO_FALSO,
+                "choices": [],
+                "x_groq": {"usage": roteiro.usage},
+            }
+        )
     return eventos
 
 
@@ -239,6 +253,7 @@ class TratadorDoFalso(BaseHTTPRequestHandler):
             if (
                 roteiro.sobrecarregar_apos_primeiro_texto
                 and isinstance(quadro, dict)
+                and quadro["choices"]
                 and quadro["choices"][0]["delta"].get("content")
             ):
                 self._encerrar_com_erro("overloaded_error")

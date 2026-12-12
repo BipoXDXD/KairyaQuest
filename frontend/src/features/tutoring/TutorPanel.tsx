@@ -16,7 +16,7 @@ import { useActionKeys } from './useActionKeys'
 import { useIsDesktop } from './useIsDesktop'
 import { useTutorConversation, type SendState } from './useTutorConversation'
 import { useTutorStatus } from './useTutorStatus'
-import { ActivityProvider, useActivity } from '../../shared/activity/useActivity'
+import { ActivityProvider, runSyncActivity, useActivity } from '../../shared/activity/useActivity'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useAudio } from '../../shared/audio/useAudio'
 import { useT } from '../../shared/i18n/useT'
@@ -29,7 +29,8 @@ import type { ActionRead } from './types'
 import { useTutorPresence } from './useTutorPresence'
 
 export interface TutorPanelHandle {
-  open: () => void
+  /** `prefill` entra no campo só se ele estiver vazio, e nunca é enviado. */
+  open: (options?: { prefill?: string }) => void
 }
 
 /**
@@ -136,7 +137,7 @@ export function TutorPanel({
   const { port: activityPort } = useActivity(activity)
   const isDesktop = useIsDesktop()
   const { state: status, reload: reloadStatus } = useTutorStatus()
-  const conversation = useTutorConversation(scope)
+  const conversation = useTutorConversation(scope, activityPort)
   useEffect(() => {
     if (scope === undefined) return
     return registerLocalWriteFlusher(scope, {
@@ -275,15 +276,44 @@ export function TutorPanel({
     setSheetOpen(true)
   }, [playSfx, stopVoice])
 
-  const openComposer = useCallback(() => {
-    if (isDesktop) {
-      setDesktopOpen(true)
-      writePanelOpen(true)
-      queueMicrotask(() => input.current?.focus())
-      return
-    }
-    openSheet()
-  }, [isDesktop, openSheet])
+  const { draft, offerDraft } = conversation
+  // A frase oferecida no último `open`, até o rascunho mudar. Ela pode entrar só
+  // depois da carga do rascunho salvo, e o cursor vai para o fim quando entrar.
+  const offered = useRef<string | null>(null)
+  const [offers, setOffers] = useState(0)
+  useLayoutEffect(() => {
+    // A cada pedido, e não só quando o texto muda: a frase pode já estar lá.
+    const field = input.current
+    if (field === null || field.value !== offered.current) return
+    offered.current = null
+    field.setSelectionRange(field.value.length, field.value.length)
+  }, [offers])
+  useLayoutEffect(() => {
+    const phrase = offered.current
+    offered.current = null
+    if (draft === phrase) input.current?.setSelectionRange(draft.length, draft.length)
+  }, [draft])
+
+  const openComposer = useCallback(
+    (options?: { prefill?: string }) => {
+      const prefill = options?.prefill
+      if (prefill !== undefined) {
+        runSyncActivity(activityPort, () => {
+          offered.current = prefill
+          setOffers((n) => n + 1)
+          offerDraft(prefill)
+        })
+      }
+      if (isDesktop) {
+        setDesktopOpen(true)
+        writePanelOpen(true)
+        queueMicrotask(() => input.current?.focus())
+        return
+      }
+      openSheet()
+    },
+    [activityPort, isDesktop, offerDraft, openSheet],
+  )
 
   useImperativeHandle(ref, () => ({ open: openComposer }), [openComposer])
 

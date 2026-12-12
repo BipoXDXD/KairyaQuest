@@ -26,9 +26,17 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 import kairyaquest.modules.evaluation.service as servico_da_avaliacao
-from integration.conftest import TIMEOUT_DA_DEMORA, TIMEOUT_FOLGADO
+from integration.conftest import (
+    OBSERVADO,
+    TIMEOUT_DA_DEMORA,
+    TIMEOUT_FOLGADO,
+    TOKENS_OBSERVADOS,
+    USO_INFORMADO,
+    ultima_liquidacao,
+)
 from integration.provedor_falso import (
     ChamadaDeFerramenta,
+    MotivoDeParada,
     Roteiro,
     ServidorGroqFalso,
     Texto,
@@ -38,6 +46,7 @@ from kairyaquest.core.errors import (
     MissaoNaoEncontradaError,
     SemEvidenciaError,
 )
+from kairyaquest.modules.ai_usage.domain import AIReservationState
 from kairyaquest.modules.evaluation.errors import AvaliacaoFalhouError
 from kairyaquest.modules.evaluation.service import (
     ResultadoDaAvaliacao,
@@ -72,6 +81,7 @@ from kairyaquest.modules.tutoring.provider import (
     EventoDoProvedor,
     Ferramenta,
     Provedor,
+    SaidaEstruturada,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import FOLGA_DO_ORFAO, Tutoria
@@ -465,7 +475,7 @@ class _ProvedorQueDemora:
     def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
         return self.real.responder(turno)
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
         self.instante[0] += self.demora
         return self.real.avaliar(turno, ferramenta)
 
@@ -492,6 +502,71 @@ def test_o_limite_total_vale_mesmo_com_a_resposta_valida(
     assert erro.value.falha is FalhaDaAvaliacao.TEMPO_ESGOTADO
     assert _lida(fabrica, mission_id).error_code is FalhaDaAvaliacao.TEMPO_ESGOTADO
     assert _bonus_gravados(fabrica, mission_id) == 0
+
+
+@pytest.mark.parametrize(
+    ("stop_reason", "demora", "falha"),
+    [
+        pytest.param(None, timedelta(0), None, id="veredito"),
+        pytest.param(
+            "length",
+            timedelta(0),
+            FalhaDaAvaliacao.AVALIACAO_INVALIDA,
+            id="cortada",
+        ),
+        pytest.param(
+            None,
+            timedelta(hours=1),
+            FalhaDaAvaliacao.TEMPO_ESGOTADO,
+            id="tarde-demais",
+        ),
+    ],
+)
+def test_a_avaliacao_liquida_pelo_consumo_informado(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    falso: ServidorGroqFalso,
+    missoes: Missoes,
+    stop_reason: MotivoDeParada | None,
+    demora: timedelta,
+    falha: FalhaDaAvaliacao | None,
+) -> None:
+    """O corte e o atraso tambem gastaram tokens: liquidam como o veredito."""
+    mission_id = missoes.concluida()
+    falso.roteiro = dataclasses.replace(
+        _veredito("atende"), stop_reason=stop_reason, usage=USO_INFORMADO
+    )
+    instante = [AGORA]
+    lenta = dataclasses.replace(
+        tutoria, provedor=_ProvedorQueDemora(tutoria.provedor, instante, demora)
+    )
+    if falha is None:
+        _avaliar(fabrica, lenta, mission_id, instante)
+    else:
+        with pytest.raises(AvaliacaoFalhouError) as erro:
+            _avaliar(fabrica, lenta, mission_id, instante)
+        assert erro.value.falha is falha
+
+    gravada = ultima_liquidacao(fabrica)
+    assert gravada.estado is (
+        AIReservationState.SUCCEEDED if falha is None else AIReservationState.FAILED
+    )
+    assert gravada.observado == OBSERVADO
+    assert (gravada.tokens_do_dia, gravada.vagas) == (TOKENS_OBSERVADOS, 0)
+
+
+def test_a_avaliacao_sem_consumo_informado_fica_com_a_estimativa(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    falso: ServidorGroqFalso,
+    missoes: Missoes,
+) -> None:
+    falso.roteiro = _veredito("atende")
+    _avaliar(fabrica, tutoria, missoes.concluida())
+
+    gravada = ultima_liquidacao(fabrica)
+    assert gravada.observado == (None, None)
+    assert (gravada.tokens_do_dia, gravada.vagas) == (gravada.estimativa, 0)
 
 
 def test_no_limite_exato_ainda_vale(
@@ -606,7 +681,7 @@ class _ProvedorRetomado:
     def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
         return self.real.responder(turno)
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
         with self.fabrica() as sessao:
             abrir_tentativa(
                 sessao,
@@ -756,7 +831,7 @@ class _ProvedorQueQuebra:
     def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
         return self.real.responder(turno)
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
         raise RuntimeError(f"falha inesperada do provedor {CANARIO_DA_EXCECAO}")
 
 

@@ -1,0 +1,17 @@
+{
+  "timezone": "America/Sao_Paulo", "week": "current",
+  "period": { "start": "2026-12-07", "end": "2026-12-11" },
+  "comparison_period": { "start": "2026-11-30", "end": "2026-12-04" },
+  "totals": { "focus_minutes": 200, "missions_completed": 5, "flashcards_reviewed": 48, "retention_percent": 82 },
+  "comparison": { "focus_minutes": 160, "missions_completed": 5, "flashcards_reviewed": 60, "retention_percent": 75 },
+  "daily_focus": [
+    { "date": "2026-12-07", "focus_minutes": 70 }, { "date": "2026-12-08", "focus_minutes": 15 },
+    { "date": "2026-12-09", "focus_minutes": 40 }, { "date": "2026-12-10", "focus_minutes": 5 },
+    { "date": "2026-12-11", "focus_minutes": 70 }, { "date": "2026-12-12", "focus_minutes": 0 },
+    { "date": "2026-12-13", "focus_minutes": 0 }
+  ],
+  "attention": [
+    { "code": "overdue_missions", "count": 2 }, { "code": "due_flashcards", "count": 12 },
+    { "code": "evaluation_needs_work", "mission_id": 41, "title": "Derivadas", "verdict": "parcial" }
+  ]
+}

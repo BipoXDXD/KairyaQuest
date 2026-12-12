@@ -1,7 +1,9 @@
 import { ApiError } from '../../shared/api/client'
 import {
+  aiLimitText,
   dailyLimitText,
   type FailureText,
+  isDailyWait,
   SERVER_BUSY_TEXT,
   serverBusyText,
 } from '../../shared/i18n/failureText'
@@ -19,9 +21,9 @@ import type { PreStreamErrorCode, StreamErrorCode } from './types'
  *   campo para a pessoa mudar.
  * - `unavailable`: a Kairya esta fora do ar (sem chave). O painel mostra o estado
  *   indisponivel e desabilita o campo, com o texto preservado.
- * - `daily-limit`: o teto diario de conversas (chamadas a Kairya) acabou
- *   (429). O campo fica desabilitado, com o texto preservado, ate o teto
- *   voltar; repetir antes disso daria o mesmo 429.
+ * - `daily-limit`: o teto diario de conversas, ou o limite de uso da IA no dia,
+ *   acabou (429). O campo fica desabilitado, com o texto preservado, ate
+ *   `availableAt`; repetir antes disso daria o mesmo 429.
  */
 export type MessageAction = 'retry' | 'retry-with-new-id' | 'edit' | 'unavailable' | 'daily-limit'
 
@@ -34,6 +36,15 @@ export type MessageFailure = FailureText & {
    * dela, e o backend o grava vazio.
    */
   discardsPartial?: true
+  /** Quando o `daily-limit` acaba (ms, `Date.now()`). Ausente sem `Retry-After`. */
+  availableAt?: number
+}
+
+/** O prazo do `daily-limit` passou: o envio volta, com o mesmo texto e o mesmo id. */
+export const LIMIT_RENEWED: MessageFailure = {
+  message: 'tutoring.messageFailure.limitRenewed.message',
+  recovery: 'tutoring.messageFailure.limitRenewed.recovery',
+  action: 'retry',
 }
 
 /**
@@ -61,11 +72,15 @@ export const UNRECOGNIZED_FAILURE: MessageFailure = {
 
 /**
  * Exaustivo sobre o tipo: um code novo reprova o `tsc` ate ganhar texto e acao.
- * O teto diario fica fora do mapa porque o texto depende do `Retry-After`
- * (`dailyLimitText`). Exportado so para o teste conferir as chaves no catalogo.
+ * O teto diario e o limite de uso ficam fora do mapa porque o texto depende do
+ * `Retry-After` (`dailyLimitText`, `aiLimitText`). Exportado so para o teste
+ * conferir as chaves no catalogo.
  */
 export const PRE_STREAM_FAILURE_BY_CODE: Readonly<
-  Record<Exclude<PreStreamErrorCode, 'limite_diario_da_tutoria'>, MessageFailure>
+  Record<
+    Exclude<PreStreamErrorCode, 'limite_diario_da_tutoria' | 'ai_limit_exceeded'>,
+    MessageFailure
+  >
 > = {
   provedor_nao_configurado: {
     message: 'tutoring.messageFailure.providerNotConfigured.message',
@@ -132,6 +147,13 @@ function isStreamCode(code: string): code is StreamErrorCode {
   return Object.hasOwn(STREAM_FAILURE_BY_CODE, code)
 }
 
+function dailyLimit(text: FailureText, { retryAfterSeconds }: ApiError): MessageFailure {
+  const blocked: MessageFailure = { ...text, action: 'daily-limit' }
+  return retryAfterSeconds === null
+    ? blocked
+    : { ...blocked, availableAt: Date.now() + retryAfterSeconds * 1000 }
+}
+
 /** A falha de um envio que nem abriu o stream: nada foi gravado. */
 export function describePreStreamFailure(error: unknown): MessageFailure {
   if (!(error instanceof ApiError)) {
@@ -143,7 +165,14 @@ export function describePreStreamFailure(error: unknown): MessageFailure {
     return { ...busy, action: 'retry' }
   }
   if (error.code === 'limite_diario_da_tutoria') {
-    return { ...dailyLimitText(error), action: 'daily-limit' }
+    return dailyLimit(dailyLimitText(error), error)
+  }
+  // A cota recusou antes de gravar a pergunta: o mesmo id continua valendo.
+  if (error.code === 'ai_limit_exceeded') {
+    const text = aiLimitText(error)
+    return isDailyWait(error.retryAfterSeconds)
+      ? dailyLimit(text, error)
+      : { ...text, action: 'retry' }
   }
   if (error.code !== null && isMappedPreStreamCode(error.code)) {
     return PRE_STREAM_FAILURE_BY_CODE[error.code]

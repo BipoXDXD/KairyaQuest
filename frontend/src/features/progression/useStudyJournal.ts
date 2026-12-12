@@ -46,7 +46,7 @@ export interface UseStudyJournalResult {
 
 const TRANSPORT_ERROR_KINDS: ReadonlySet<string> = new Set(['network', 'timeout', 'interrupted'])
 
-function isTransportError(error: unknown): boolean {
+export function isTransportError(error: unknown): boolean {
   if (!navigator.onLine) return true
   return error instanceof ApiError && TRANSPORT_ERROR_KINDS.has(error.kind)
 }

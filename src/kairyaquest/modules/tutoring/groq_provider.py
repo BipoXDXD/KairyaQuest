@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from typing import Any, Literal
 
 import httpx2
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StrictInt, ValidationError
 
 from kairyaquest.modules.tutoring.domain import TipoDeAcao
 from kairyaquest.modules.tutoring.leitura import (
@@ -22,6 +22,7 @@ from kairyaquest.modules.tutoring.leitura import (
     ler_com_prazo,
 )
 from kairyaquest.modules.tutoring.provider import (
+    ConsumoDoProvedor,
     Delta,
     EventoDoProvedor,
     Ferramenta,
@@ -29,6 +30,7 @@ from kairyaquest.modules.tutoring.provider import (
     Parada,
     Proposta,
     ProvedorIndisponivelError,
+    SaidaEstruturada,
     TempoEsgotadoError,
     Turno,
 )
@@ -88,6 +90,16 @@ FILA_DO_POOL_SEGUNDOS = 1.0
 # da ferramenta e o `reasoning_effort="low"` precisam caber com folga.
 MAX_TOKENS_DA_AVALIACAO = 2048
 
+# O nome da chamada que o contexto responde. Nao existe em `tools`: se o modelo a
+# chamar, e uma ferramenta desconhecida como qualquer outra.
+_CHAMADA_DO_CONTEXTO = "study_context"
+
+# Entrada mais saida do `MODELO_GROQ`, em tokens
+# (https://console.groq.com/docs/model/openai/gpt-oss-20b). Acima disto o
+# numero e defeito do provedor: gravado, travaria a cota de todos ate a
+# meia-noite.
+JANELA_DE_CONTEXTO = 131_072
+
 _LOGGER = logging.getLogger(__name__)
 # Cabecalhos de limite de taxa da API Groq; qualquer outro (`location`,
 # `set-cookie`, `request-id`, `authorization`...) fica fora do log.
@@ -108,6 +120,32 @@ _PARADAS: dict[str | None, Parada] = {
     "length": Parada.CORTADA,
     "content_filter": Parada.RECUSADA,
 }
+
+
+def resultado_de_study_context(contexto: str) -> list[dict[str, Any]]:
+    """O contexto como resultado de uma chamada ja feita, e nao como fala.
+
+    No formato harmony do gpt-oss, quem perde em conflito e o papel `tool`. Como
+    `user`, uma ordem escrita num feedback era obedecida na Groq real.
+    """
+    return [
+        {
+            "role": "assistant",
+            "tool_calls": [
+                {
+                    "id": _CHAMADA_DO_CONTEXTO,
+                    "type": "function",
+                    "function": {"name": _CHAMADA_DO_CONTEXTO, "arguments": "{}"},
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": _CHAMADA_DO_CONTEXTO,
+            "name": _CHAMADA_DO_CONTEXTO,
+            "content": contexto,
+        },
+    ]
 
 
 def _valor_seguro(valor: str) -> str:
@@ -172,12 +210,59 @@ class _Escolha(BaseModel):
 
 class _Metadados(BaseModel):
     error: str | None = None
+    # `Any`: um consumo malformado nao pode reprovar o quadro (`_ler_consumo`).
+    usage: Any = None
 
 
 class _Fragmento(BaseModel):
     model: Literal["openai/gpt-oss-20b"]
     choices: list[_Escolha] = Field(max_length=1)
     x_groq: _Metadados | None = None
+    usage: Any = None
+
+
+class _DetalhesDaEntrada(BaseModel):
+    cached_tokens: StrictInt | None = Field(default=None, ge=0)
+
+
+class _Uso(BaseModel):
+    prompt_tokens: StrictInt = Field(ge=0)
+    completion_tokens: StrictInt = Field(ge=0)
+    prompt_tokens_details: _DetalhesDaEntrada | None = None
+
+
+def _validar_uso(uso: object) -> ConsumoDoProvedor | None:
+    try:
+        lido = _Uso.model_validate(uso)
+    except ValidationError:
+        return None
+    detalhes = lido.prompt_tokens_details
+    em_cache = (detalhes.cached_tokens or 0) if detalhes is not None else 0
+    if (
+        em_cache > lido.prompt_tokens
+        or lido.prompt_tokens + lido.completion_tokens > JANELA_DE_CONTEXTO
+    ):
+        return None
+    return ConsumoDoProvedor(
+        entrada=lido.prompt_tokens, em_cache=em_cache, saida=lido.completion_tokens
+    )
+
+
+def _ler_consumo(*informados: object) -> ConsumoDoProvedor | None:
+    """O primeiro consumo valido, na ordem recebida, ou `None` sem nenhum.
+
+    Nunca levanta: a resposta ja chegou inteira, e sem este numero vale a
+    estimativa da reserva. O aviso nao leva o valor recebido, e so sai quando
+    houve consumo informado e nenhum serviu.
+    """
+    presentes = [uso for uso in informados if uso is not None]
+    for uso in presentes:
+        consumo = _validar_uso(uso)
+        if consumo is not None:
+            return consumo
+    if presentes:
+        _LOGGER.warning("consumo informado pelo provedor e invalido; vale a estimativa")
+    return None
 
 
 class ProvedorGroq:
@@ -261,13 +346,15 @@ class ProvedorGroq:
         *,
         max_tokens: int,
         label: str,
-    ) -> dict[str, Any] | None:
-        """A entrada da chamada de `ferramenta` em modo `strict`, ou `None`
-        quando o modelo se abstem (`stop`), corta (`length`), recusa ou chama
-        mais de uma vez a ferramenta sob teto total de parede (`ler_com_prazo`).
+    ) -> SaidaEstruturada:
+        """A chamada de `ferramenta` em modo `strict` e o consumo dela, sob teto
+        total de parede (`ler_com_prazo`). A entrada e `None` quando o modelo se
+        abstem (`stop`), corta (`length`), recusa ou chama a ferramenta mais de
+        uma vez.
         """
         entradas: list[dict[str, Any]] = []
         parada = Parada.TERMINOU
+        consumo: ConsumoDoProvedor | None = None
         eventos = ler_com_prazo(
             self._eventos(turno, [ferramenta], max_tokens, strict=True),
             teto_segundos=self._teto_da_avaliacao,
@@ -280,14 +367,14 @@ class ProvedorGroq:
                     entradas.append(evento.entrada)
                 elif isinstance(evento, Fim):
                     parada = evento.parada
+                    consumo = evento.consumo
         finally:
             eventos.close()
-        if parada is not Parada.TERMINOU:
-            return None
-        return entradas[0] if len(entradas) == 1 else None
+        valida = parada is Parada.TERMINOU and len(entradas) == 1
+        return SaidaEstruturada(entradas[0] if valida else None, consumo)
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
-        """A entrada da chamada de `ferramenta` em modo `strict` para avaliacao."""
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
+        """A chamada de `ferramenta` em modo `strict` para avaliacao."""
         return self.generate_structured(
             turno,
             ferramenta,
@@ -304,16 +391,19 @@ class ProvedorGroq:
         strict: bool,
     ) -> Generator[EventoDoProvedor]:
         url = ENDPOINT_GROQ if self._endpoint is None else self._endpoint
-        sistema = "\n\n".join(filter(None, (turno.sistema, turno.contexto)))
+        # A ordem e o que o cache da Groq aproveita: persona e ferramentas, iguais
+        # em todo turno, antes de tudo o que muda.
         corpo = {
             "model": MODELO_GROQ,
             "messages": [
-                {"role": "system", "content": sistema},
+                {"role": "system", "content": turno.sistema},
+                *(resultado_de_study_context(turno.contexto) if turno.contexto else ()),
                 *({"role": m.papel, "content": m.texto} for m in turno.mensagens),
             ],
             "max_completion_tokens": max_tokens,
             "reasoning_effort": "low",
             "stream": True,
+            "stream_options": {"include_usage": True},
             "parallel_tool_calls": False,
             "tool_choice": "auto",
             "tools": [
@@ -348,6 +438,8 @@ class ProvedorGroq:
             chamadas: dict[int, tuple[str | None, str]] = {}
             motivo: str | None = None
             recusou = False
+            uso_do_topo: object = None
+            uso_do_x_groq: object = None
             for linha in resposta.iter_lines():
                 if not linha.startswith("data:"):
                     continue
@@ -367,12 +459,18 @@ class ProvedorGroq:
                     yield Fim(
                         Parada.RECUSADA
                         if recusou
-                        else _PARADAS.get(motivo, Parada.TERMINOU)
+                        else _PARADAS.get(motivo, Parada.TERMINOU),
+                        consumo=_ler_consumo(uso_do_x_groq, uso_do_topo),
                     )
                     return
                 fragmento = _Fragmento.model_validate_json(dados)
-                if fragmento.x_groq is not None and fragmento.x_groq.error:
-                    raise ValueError("erro no stream do provedor")
+                if fragmento.x_groq is not None:
+                    if fragmento.x_groq.error:
+                        raise ValueError("erro no stream do provedor")
+                    if fragmento.x_groq.usage is not None:
+                        uso_do_x_groq = fragmento.x_groq.usage
+                if fragmento.usage is not None:
+                    uso_do_topo = fragmento.usage
                 if not fragmento.choices:
                     continue
                 if motivo is not None:

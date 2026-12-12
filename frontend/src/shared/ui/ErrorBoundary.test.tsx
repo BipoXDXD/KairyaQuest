@@ -81,4 +81,18 @@ describe('ErrorBoundary', () => {
     )
     expect(screen.getByTestId('safe-child')).toBeVisible()
   })
+
+  it('dentro de uma página que já tem o título principal, o aviso usa o nível 2', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { container } = renderWithI18n(
+      <ErrorBoundary headingLevel={2}>
+        <Bomb explode />
+      </ErrorBoundary>,
+    )
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Algo deu errado nesta área' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+    expect((await axe.run(container)).violations).toEqual([])
+  })
 })

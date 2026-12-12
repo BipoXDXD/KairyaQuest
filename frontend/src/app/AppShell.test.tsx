@@ -13,13 +13,15 @@ import {
   CAMPAIGNS_HEADING_ID,
   DRAFTS_HEADING_ID,
   FLASHCARDS_HEADING_ID,
+  HEADQUARTERS_HEADING_ID,
   JOURNAL_HEADING_ID,
   SESSIONS_HEADING_ID,
   SUBJECTS_HEADING_ID,
 } from '../pages/headings'
 import type { MeRead, SessionScope } from '../shared/types/account'
-import { routeFetch, type Route } from '../test/fetchRoutes'
+import { requestsTo, routeFetch, type Route } from '../test/fetchRoutes'
 import { renderWithI18n } from '../test/i18n'
+import { readSource } from '../test/readSource'
 import { stubViewport } from '../test/viewport'
 import { AppShell } from './AppShell'
 import { APP_PATHS } from './routes'
@@ -41,7 +43,7 @@ const accountA: MeRead = {
   offline_until: '2035-01-01T00:00:00Z',
 }
 
-function stubPrivateApis(changes: Record<string, Route> = {}) {
+function stubPrivateApis(overrides: Record<string, Route> = {}) {
   return routeFetch({
     'GET /api/cycle': () =>
       Response.json({
@@ -116,7 +118,9 @@ function stubPrivateApis(changes: Record<string, Route> = {}) {
         is_quiet_now: false,
         updated_at: null,
       }),
-    ...changes,
+    'GET /api/progress/weekly': () =>
+      Response.json(JSON.parse(readSource('../tests/fixtures/weekly_progress.json'))),
+    ...overrides,
   })
 }
 
@@ -134,6 +138,27 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+
+const MISSION_41 = {
+  id: 41,
+  instructions: 'Derivadas',
+  completion_criterion: 'Critério',
+  difficulty: 2,
+  estimated_minutes: 25,
+  mission_type: 'avulsa',
+  day: null,
+  deadline: '2035-09-25T21:00:00-03:00',
+  state: 'pendente',
+  availability: 'disponivel',
+  started_at: null,
+  completed_at: null,
+  xp: 50,
+  actual_duration_minutes: null,
+  verification: null,
+  evidence: null,
+  evaluation: null,
+  reschedules: [],
+}
 
 describe('AppShell', () => {
   it('mantem QG montado/oculto ao navegar para Flashcards e Rascunhos, sem foco no QG oculto, preservando chat/rascunho', async () => {
@@ -1106,5 +1131,119 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByTestId('nav-sessions'))
     const profile = await screen.findByTestId('account-tab-profile')
     expect(profile).toHaveAttribute('aria-selected', 'true')
+  })
+
+  describe('a semana no Diário', () => {
+    async function openJournal(
+      options: {
+        locale?: 'pt-BR' | 'en'
+        viewport?: 'desktop' | 'mobile'
+        overrides?: Record<string, Route>
+      } = {},
+    ) {
+      stubViewport(options.viewport ?? 'desktop')
+      const fetchMock = stubPrivateApis(options.overrides)
+      renderWithI18n(
+        <AppShell
+          scope={scopeA}
+          account={accountA}
+          store={new SessionStore()}
+          workerRegistration={null}
+        />,
+        { locale: options.locale },
+      )
+      await screen.findByTestId('progress-level')
+      fireEvent.click(screen.getAllByTestId('nav-journal')[0]!)
+      await screen.findByTestId('week-totals')
+      return fetchMock
+    }
+
+    it.each([
+      [
+        'pt-BR',
+        'desktop',
+        'Planejar com a Kairya',
+        'Com base na minha semana, o que devo estudar agora?',
+      ],
+      ['en', 'desktop', 'Plan with Kairya', 'Based on my week, what should I study now?'],
+      [
+        'pt-BR',
+        'mobile',
+        'Planejar com a Kairya',
+        'Com base na minha semana, o que devo estudar agora?',
+      ],
+    ] as const)(
+      'com a conversa oculta, planejar a abre com a frase escrita, sem enviar (%s, %s)',
+      async (locale, viewport, name, phrase) => {
+        const fetchMock = await openJournal({ locale, viewport })
+        if (viewport === 'desktop') {
+          const input = screen.getByTestId('tutor-input')
+          await waitFor(() => expect(input).not.toHaveAttribute('readonly'))
+          fireEvent.click(screen.getByTestId('tutor-panel-toggle'))
+        }
+        expect(screen.queryByTestId('tutor-input')).toBeNull()
+
+        fireEvent.click(screen.getByRole('button', { name }))
+
+        const input = await screen.findByTestId<HTMLTextAreaElement>('tutor-input')
+        await waitFor(() => expect(input).toHaveValue(phrase))
+        expect(input).toBeVisible()
+        await waitFor(() => expect(input).toHaveFocus())
+        expect(input.selectionStart).toBe(phrase.length)
+        expect(window.location.pathname).toBe(APP_PATHS.journal)
+        expect(requestsTo(fetchMock, 'POST /api/tutoring/messages')).toHaveLength(0)
+      },
+    )
+
+    it('com um rascunho na conversa, planejar a abre e mantém o texto', async () => {
+      await openJournal()
+      const input = screen.getByTestId('tutor-input')
+      await waitFor(() => expect(input).not.toHaveAttribute('readonly'))
+      fireEvent.change(input, { target: { value: 'Minha dúvida' } })
+      fireEvent.click(screen.getByTestId('tutor-panel-toggle'))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Planejar com a Kairya' }))
+      expect(await screen.findByTestId('tutor-input')).toHaveValue('Minha dúvida')
+    })
+
+    it('as ações levam ao Quartel-General e aos Flashcards', async () => {
+      await openJournal()
+      fireEvent.click(screen.getByRole('button', { name: 'Ver missões' }))
+      expect(window.location.pathname).toBe(APP_PATHS.headquarters)
+
+      fireEvent.click(screen.getByTestId('nav-journal'))
+      fireEvent.click(await screen.findByRole('button', { name: 'Revisar' }))
+      expect(window.location.pathname).toBe(APP_PATHS.flashcards)
+      expect(await screen.findByTestId('flashcards')).toBeVisible()
+    })
+
+    it('abrir a missão foca o cartão dela no Quartel-General', async () => {
+      await openJournal({
+        overrides: { 'GET /api/missions': () => Response.json([MISSION_41]) },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Abrir missão' }))
+
+      expect(window.location.pathname).toBe(APP_PATHS.headquarters)
+      expect(document.activeElement?.closest('[data-mission-id="41"]')).not.toBeNull()
+    })
+
+    it('a missão que não está no quadro só leva ao Quartel-General', async () => {
+      await openJournal()
+      fireEvent.click(screen.getByRole('button', { name: 'Abrir missão' }))
+      expect(window.location.pathname).toBe(APP_PATHS.headquarters)
+      expect(document.getElementById(HEADQUARTERS_HEADING_ID)).toHaveFocus()
+    })
+
+    it('a queda da internet desativa o botão da Kairya', async () => {
+      await openJournal()
+      const plan = screen.getByRole('button', { name: 'Planejar com a Kairya' })
+      expect(plan).not.toHaveAttribute('aria-disabled')
+
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      act(() => {
+        window.dispatchEvent(new Event('offline'))
+      })
+      expect(plan).toHaveAttribute('aria-disabled', 'true')
+    })
   })
 })

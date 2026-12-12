@@ -41,7 +41,7 @@ def test_avaliar_devolve_a_entrada_da_ferramenta(
     falso.roteiro = Roteiro(
         blocos=(ChamadaDeFerramenta({"verdict": "atende"}, nome="record_evaluation"),)
     )
-    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA) == {"verdict": "atende"}
+    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA).entrada == {"verdict": "atende"}
 
 
 def test_avaliar_pede_a_ferramenta_com_tool_choice_auto_e_strict(
@@ -85,7 +85,7 @@ def test_avaliar_sem_chamar_a_ferramenta_e_none(
     """Com `tool_choice` auto o modelo PODE so conversar: resposta so de texto
     (`stop`, sem `tool_calls`) e `None`, nao erro."""
     falso.roteiro = Roteiro(blocos=(Texto(("Nao vou avaliar.",)),))
-    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA) is None
+    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA).entrada is None
 
 
 def test_avaliar_ignora_chamada_de_outra_ferramenta(
@@ -94,7 +94,7 @@ def test_avaliar_ignora_chamada_de_outra_ferramenta(
     falso.roteiro = Roteiro(
         blocos=(ChamadaDeFerramenta({"instructions": "x"}, nome="create_mission"),)
     )
-    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA) is None
+    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA).entrada is None
 
 
 def test_avaliar_com_duas_chamadas_da_mesma_ferramenta_e_none(
@@ -106,7 +106,7 @@ def test_avaliar_com_duas_chamadas_da_mesma_ferramenta_e_none(
             ChamadaDeFerramenta({"verdict": "atende"}, nome="record_evaluation"),
         )
     )
-    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA) is None
+    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA).entrada is None
 
 
 def test_avaliar_com_uma_chamada_da_ferramenta_e_outra_de_outra_devolve_a_da_ferramenta(
@@ -118,7 +118,7 @@ def test_avaliar_com_uma_chamada_da_ferramenta_e_outra_de_outra_devolve_a_da_fer
             ChamadaDeFerramenta({"verdict": "atende"}, nome="record_evaluation"),
         )
     )
-    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA) == {"verdict": "atende"}
+    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA).entrada == {"verdict": "atende"}
 
 
 def test_avaliar_com_stream_cortado_e_provedor_indisponivel(
@@ -153,7 +153,7 @@ def test_avaliar_com_resposta_truncada_por_length_e_none(
         blocos=(ChamadaDeFerramenta({"verdict": "atende"}, nome="record_evaluation"),),
         stop_reason="length",
     )
-    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA) is None
+    assert tutoria.provedor.avaliar(TURNO, FERRAMENTA).entrada is None
 
 
 def test_avaliar_com_erro_http_e_provedor_indisponivel(

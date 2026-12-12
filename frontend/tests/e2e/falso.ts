@@ -25,6 +25,8 @@ export interface RoteiroDoFalso {
   stop_reason?: 'stop' | 'tool_calls' | 'length' | 'content_filter'
   /** Emite `delta.refusal` para simular recusa do modelo. */
   refusal?: boolean
+  /** O consumo que o falso informa no fim (`x_groq.usage`); sem ele, vale a reserva. */
+  usage?: { prompt_tokens: number; completion_tokens: number }
 }
 
 async function exigir(resposta: Response, esperado: number): Promise<Response> {

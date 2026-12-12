@@ -16,12 +16,16 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from integration.conftest import (
+    OBSERVADO,
     POLITICA_DE_TESTE,
     TIMEOUT_DA_DEMORA,
+    TOKENS_OBSERVADOS,
+    USO_INFORMADO,
     Conversa,
     apagar_conta,
     limpar_guarda_ia,
     restos_da_conta,
+    ultima_liquidacao,
 )
 from integration.provedor_falso import (
     APOS_O_PRIMEIRO_PEDACO,
@@ -46,6 +50,7 @@ from kairyaquest.modules.missions.domain import MissionType
 from kairyaquest.modules.missions.models import Mission
 from kairyaquest.modules.missions.service import concluir_missao, iniciar_missao
 from kairyaquest.modules.progression.models import XpEntry
+from kairyaquest.modules.tutoring.context import TETO_DO_QUE_MUDA
 from kairyaquest.modules.tutoring.domain import (
     RESPOSTA_LONGA,
     CodigoDoStream,
@@ -55,13 +60,16 @@ from kairyaquest.modules.tutoring.domain import (
 )
 from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
 from kairyaquest.modules.tutoring.provider import (
+    ConsumoDoProvedor,
     Delta,
     EventoDoProvedor,
     Ferramenta,
     Fim,
+    MensagemDoTurno,
     Parada,
     Proposta,
     ProvedorIndisponivelError,
+    SaidaEstruturada,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import (
@@ -273,10 +281,8 @@ def test_provedor_que_encerra_sem_fim_vira_provedor_indisponivel(
         def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
             yield Delta("meio")
 
-        def avaliar(
-            self, turno: Turno, ferramenta: Ferramenta
-        ) -> dict[str, Any] | None:
-            return None
+        def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
+            return SaidaEstruturada(None, None)
 
     sem_fim = replace(tutoria, provedor=_ProvedorSemFim())
     preparo = _para_gerar(_preparar(fabrica, sem_fim, conversa.id("sem-fim")))
@@ -363,6 +369,188 @@ def test_fechar_no_primeiro_yield_tambem_grava_interrompida(
     assert vista.actions == []
 
 
+# --- A cota liquidada pelo consumo informado -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("roteiro", "estado"),
+    [
+        pytest.param(
+            Roteiro(blocos=(Texto(("Bora",)),), usage=USO_INFORMADO),
+            AIReservationState.SUCCEEDED,
+            id="completa",
+        ),
+        pytest.param(
+            Roteiro(
+                blocos=(Texto(("Bora",)),), stop_reason="length", usage=USO_INFORMADO
+            ),
+            AIReservationState.SUCCEEDED,
+            id="cortada",
+        ),
+        pytest.param(
+            Roteiro(
+                blocos=(Texto(("Bora",)),),
+                stop_reason="content_filter",
+                usage=USO_INFORMADO,
+            ),
+            AIReservationState.FAILED,
+            id="recusada",
+        ),
+        pytest.param(
+            Roteiro(
+                blocos=(ChamadaDeFerramenta(PROPOSTA_VALIDA | {"difficulty": 99}),),
+                usage=USO_INFORMADO,
+            ),
+            AIReservationState.FAILED,
+            id="proposta-invalida",
+        ),
+        pytest.param(
+            Roteiro(
+                blocos=(
+                    ChamadaDeFerramenta(
+                        {
+                            "mission_id": 2**31 - 1,
+                            "new_deadline": "2026-09-21T12:00:00+00:00",
+                            "reason": "falta_de_tempo",
+                        },
+                        nome="reschedule_mission",
+                    ),
+                ),
+                usage=USO_INFORMADO,
+            ),
+            AIReservationState.SUCCEEDED,
+            id="pre-condicao-recusada",
+        ),
+    ],
+)
+def test_todo_fim_de_turno_liquida_pelo_consumo_informado(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    falso: ServidorGroqFalso,
+    conversa: Conversa,
+    roteiro: Roteiro,
+    estado: AIReservationState,
+) -> None:
+    falso.roteiro = roteiro
+    list(
+        _transmitir(
+            fabrica, tutoria, _preparar(fabrica, tutoria, conversa.id("consumo"))
+        )
+    )
+
+    gravada = ultima_liquidacao(fabrica)
+    assert (gravada.estado, gravada.observado) == (estado, OBSERVADO)
+    assert (gravada.tokens_do_dia, gravada.vagas) == (TOKENS_OBSERVADOS, 0)
+
+
+@pytest.mark.parametrize(
+    "roteiro",
+    [
+        pytest.param(Roteiro(blocos=(Texto(("Bora",)),)), id="nao-informado"),
+        pytest.param(
+            Roteiro(
+                blocos=(Texto(("Bora",)),),
+                usage=USO_INFORMADO | {"prompt_tokens": -1},
+            ),
+            id="invalido",
+        ),
+        pytest.param(
+            Roteiro(
+                blocos=(Texto(("meio", "resto")),),
+                cortar_apos_eventos=APOS_O_PRIMEIRO_PEDACO,
+                usage=USO_INFORMADO,
+            ),
+            id="stream-sem-fim",
+        ),
+    ],
+)
+def test_sem_consumo_valido_a_estimativa_continua_valendo(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    falso: ServidorGroqFalso,
+    conversa: Conversa,
+    roteiro: Roteiro,
+) -> None:
+    falso.roteiro = roteiro
+    list(
+        _transmitir(
+            fabrica, tutoria, _preparar(fabrica, tutoria, conversa.id("estimativa"))
+        )
+    )
+
+    gravada = ultima_liquidacao(fabrica)
+    assert gravada.observado == (None, None)
+    assert (gravada.tokens_do_dia, gravada.vagas) == (gravada.estimativa, 0)
+
+
+def test_o_limite_total_estourado_no_fim_ainda_liquida_o_consumo(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    falso: ServidorGroqFalso,
+    conversa: Conversa,
+) -> None:
+    falso.roteiro = Roteiro(blocos=(Texto(("Bora",)),), usage=USO_INFORMADO)
+    # Despacho, inicio e o unico pedaco no prazo; o `Fim` chega depois dele.
+    no_prazo = iter([AGORA] * 3)
+    tarde = AGORA + timedelta(seconds=61)
+    preparo = _preparar(fabrica, tutoria, conversa.id("consumo-tarde"))
+    eventos = list(
+        _transmitir(fabrica, tutoria, preparo, relogio=lambda: next(no_prazo, tarde))
+    )
+
+    assert eventos[-1] == RespostaFalhou(CodigoDoStream.TEMPO_ESGOTADO)
+    gravada = ultima_liquidacao(fabrica)
+    assert (gravada.estado, gravada.observado, gravada.tokens_do_dia) == (
+        AIReservationState.FAILED,
+        OBSERVADO,
+        TOKENS_OBSERVADOS,
+    )
+
+
+def test_a_resposta_recolhida_como_orfa_liquida_o_consumo(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    falso: ServidorGroqFalso,
+    conversa: Conversa,
+) -> None:
+    falso.roteiro = Roteiro(blocos=(Texto(("tarde demais",)),), usage=USO_INFORMADO)
+    lenta = _para_gerar(_preparar(fabrica, tutoria, conversa.id("consumo-orfa")))
+    with fabrica() as sessao:
+        sessao.get_one(
+            TutorMessage, lenta.resposta_id
+        ).status = StatusDaMensagem.INTERROMPIDA
+        sessao.commit()
+
+    *_, final = _transmitir(fabrica, tutoria, lenta)
+
+    assert final == RespostaFalhou(CodigoDoStream.TEMPO_ESGOTADO)
+    gravada = ultima_liquidacao(fabrica)
+    assert (gravada.observado, gravada.tokens_do_dia) == (OBSERVADO, TOKENS_OBSERVADOS)
+
+
+def test_erro_inesperado_depois_do_fim_guarda_o_consumo(
+    fabrica: sessionmaker[Session], tutoria: Tutoria, conversa: Conversa
+) -> None:
+    class _ProvedorQueQuebraDepoisDoFim:
+        def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
+            yield Fim(consumo=ConsumoDoProvedor(3000, 2048, 150))
+            raise RuntimeError("defeito ao fechar o stream")
+
+        def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
+            raise AssertionError("o turno de chat nao avalia")
+
+    quebrado = replace(tutoria, provedor=_ProvedorQueQuebraDepoisDoFim())
+    preparo = _preparar(fabrica, quebrado, conversa.id("consumo-quebra"))
+    with pytest.raises(RuntimeError, match="defeito ao fechar"):
+        list(_transmitir(fabrica, quebrado, preparo))
+
+    gravada = ultima_liquidacao(fabrica)
+    assert (gravada.estado, gravada.observado) == (
+        AIReservationState.UNKNOWN,
+        OBSERVADO,
+    )
+
+
 # --- A conta excluida no meio do turno -------------------------------------
 
 
@@ -415,7 +603,7 @@ class _ProvedorComAcaoNoFim:
         self.antes_do_fim()
         yield Fim(Parada.TERMINOU)
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
         raise AssertionError("o turno de chat nao avalia")
 
 
@@ -751,9 +939,45 @@ def test_o_turno_leva_so_mensagens_completas(
         )
     )
     # A resposta `falhou` de "A" ficou fora; as duas perguntas foram fundidas.
-    assert falso.recebidas[-1].corpo["messages"][1:] == [
+    assert falso.recebidas[-1].corpo["messages"][3:] == [
         {"role": "user", "content": "A\n\nB"}
     ]
+
+
+@pytest.mark.parametrize(
+    ("historico", "tamanho"),
+    [(20, TETO_DO_QUE_MUDA // 6), (4, 10)],
+    ids=["acima-do-teto", "fora-da-janela-do-historico"],
+)
+def test_o_reenvio_de_pergunta_antiga_leva_a_pergunta_ao_modelo(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    falso: ServidorGroqFalso,
+    conversa: Conversa,
+    historico: int,
+    tamanho: int,
+) -> None:
+    """A pergunta que falhou e velha, e ha seis mensagens depois dela: nem o
+    teto do turno nem a janela do historico podem deixa-la para tras."""
+    curta = replace(tutoria, historico=historico)
+    antiga = "ANTIGA ".ljust(tamanho, "a")
+    cid = conversa.id("antiga")
+    falso.roteiro = Roteiro(status_http=500)
+    list(_transmitir(fabrica, curta, _preparar(fabrica, curta, cid, antiga)))
+    falso.roteiro = Roteiro(blocos=(Texto(("r" * tamanho,)),))
+    for numero in range(3):
+        nova = f"NOVA {numero} ".ljust(tamanho, "n")
+        preparo = _preparar(fabrica, curta, conversa.id(f"nova-{numero}"), nova)
+        list(_transmitir(fabrica, curta, preparo))
+
+    preparo = _preparar(fabrica, curta, cid, antiga)
+
+    mensagens = _para_gerar(preparo).turno.mensagens
+    assert mensagens[-1] == MensagemDoTurno("user", antiga)
+    assert sum(m.texto.count("ANTIGA") for m in mensagens) == 1
+    assert "NOVA 2" in "".join(m.texto for m in mensagens)
+    papeis = [m.papel for m in mensagens]
+    assert papeis == ["user", "assistant"] * (len(papeis) // 2) + ["user"]
 
 
 def test_duas_perguntas_simultaneas_uma_so_gera(
@@ -951,7 +1175,7 @@ def test_a_pergunta_recusada_fica_fora_do_contexto_dos_turnos_seguintes(
         )
     )
 
-    assert falso.recebidas[-1].corpo["messages"][1:] == [
+    assert falso.recebidas[-1].corpo["messages"][3:] == [
         {"role": "user", "content": "Y"}
     ]
     with fabrica() as sessao:
@@ -974,7 +1198,7 @@ def test_a_recusada_reenviada_leva_a_pergunta_e_a_respondida_volta_ao_contexto(
 
     falso.roteiro = Roteiro(blocos=(Texto(("agora sim",)),))
     list(_transmitir(fabrica, tutoria, _preparar(fabrica, tutoria, cid, "X")))
-    assert falso.recebidas[-1].corpo["messages"][1:] == [
+    assert falso.recebidas[-1].corpo["messages"][3:] == [
         {"role": "user", "content": "X"}
     ]
 
@@ -984,7 +1208,7 @@ def test_a_recusada_reenviada_leva_a_pergunta_e_a_respondida_volta_ao_contexto(
             fabrica, tutoria, _preparar(fabrica, tutoria, conversa.id("z"), "Z")
         )
     )
-    assert falso.recebidas[-1].corpo["messages"][1:] == [
+    assert falso.recebidas[-1].corpo["messages"][3:] == [
         {"role": "user", "content": "X"},
         {"role": "assistant", "content": "agora sim"},
         {"role": "user", "content": "Z"},
@@ -1196,6 +1420,7 @@ def test_o_turno_lembra_a_diaria_de_ontem_iniciada_a_tempo(
             "started_at": "2026-09-24T02:50:00+00:00",
             "complete_before_utc": "2026-09-25T03:00:00+00:00",
             "complete_before_sao_paulo": "2026-09-25T00:00:00-03:00",
+            "days_left": 0,
         }
     ]
     assert quarta.id not in [m["id"] for m in contexto["pending_missions"]]

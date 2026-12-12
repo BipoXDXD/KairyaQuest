@@ -33,6 +33,7 @@ export type {
 // (`shared/i18n`) audita as mensagens de todas as features de uma vez.
 export { ACTION_FAILURE_BY_CODE, describeActionFailure, failedActionText } from './actionFailure'
 export {
+  LIMIT_RENEWED,
   PRE_STREAM_FAILURE_BY_CODE,
   STREAM_FAILURE_BY_CODE,
   UNKNOWN_RESULT,

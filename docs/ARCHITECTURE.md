@@ -42,14 +42,20 @@ no adaptador (decisão Q17), sem seleção de modelo nem fallback pago em produ�
 `tool_choice="auto"` (em `responder` e em `avaliar`, com `"strict": True` na
 ferramenta da avaliação — emenda EM3) e abre/fecha seu próprio `httpx2.Client`
 por chamada (`with`, `TENTATIVAS = 0`, `trust_env=False`,
-`follow_redirects=False`). O contexto do turno (o `CABECALHO_DO_CONTEXTO`
-seguido de uma linha JSON com `now_utc`, `pending_missions`,
-`late_cycle_missions`, `progress` e `cycle` — diária de hoje, sequência, dias
+`follow_redirects=False`). O contexto do turno (o `CABECALHO_DO_CONTEXTO`, uma
+linha JSON e o `RODAPE_DO_CONTEXTO`, que repete, depois do último texto livre,
+que aquilo são dados; o JSON traz `now_utc`, `pending_missions` e
+`late_cycle_missions`, com `days_left` contado por dia civil de São Paulo e
+`overdue` na avulsa já vencida,
+`progress`, `evolution` e `cycle` — diária de hoje, sequência, dias
 para o marco, especial na janela e planos `current`/`next` com `editable`, sem
 vazar `id` de diária/especial nem `evidence.text` completo, pendências 184 e
-55/59) é combinado a `Turno.sistema`
-via `"\n\n".join(filter(None, (turno.sistema, turno.contexto)))` na primeira
-mensagem `system` de `messages`. As regras de autorização, confirmação,
+55/59) vai como resultado da chamada `study_context` (mensagens `assistant` e
+`tool`, o papel de menor autoridade no gpt-oss), logo depois da `system`, que leva
+só `Turno.sistema` e por isso é igual em todo turno. Contexto e conversa cabem em
+`TETO_DO_QUE_MUDA`: acima dele, os textos dos planos, as matérias e o fim das
+instruções longas saem antes do último par pergunta e resposta, e as missões
+pendentes por último (ordem completa em [GROQ.md](GROQ.md)). As regras de autorização, confirmação,
 avaliação e XP continuam nos serviços. O navegador de testes usa
 `tests/integration/e2e_app.py`, `KAIRYAQUEST_E2E_GROQ_URL` validada em loopback,
 chave fictícia e `ServidorGroqFalso`; essa entrada não é incluída no pacote da
@@ -245,7 +251,7 @@ real, e em qual módulo.
 | `domain.py` | Concentra as regras, independentes de framework: transições de estado válidas, cálculo de XP, duração real (`missions`); enums e transição da ação (`tutoring`); a curva de nível e o catálogo de conquistas (`progression`, D). | Não importa SQLAlchemy, FastAPI nem nada de I/O. | existe (`missions`, `tutoring`, `progression`, `reminders`) |
 | `repository.py` | Trata o banco: consultas e gravações, quando a camada se justificar. | Não decide regra; só busca e persiste. | contrato |
 | `models.py` | Mapeamento SQLAlchemy das tabelas. | Não é o contrato da API. | existe (`missions`, `tutoring`, `progression`, `reminders`) |
-| `provider.py` / `tool_definitions.py` / `groq_provider.py` / `leitura.py` / `persona.py` / `context.py` / `sse.py` / `dependencies.py` | Peças específicas da tutoria: o `Protocol` do provedor, as definições de ferramentas, o adaptador `ProvedorGroq` via `httpx2` (modelo e endpoint fixos), a leitura de stream com teto de parede (`ler_com_prazo` e gauge `LeitoresVivos`), o prompt de sistema, a montagem do turno (`Turno.sistema` e `Turno.contexto` combinados na mensagem `system`; o contexto vai como cabeçalho fixo e linha JSON; as ações antigas vão como "Ação registrada pelo sistema" + JSON: todo texto livre fica dentro de strings, como na avaliação), o formato SSE e a dependência que resolve "sem chave". | O adaptador é a **única** peça que conhece a API HTTP da Groq (`httpx2` e protocolo Chat Completions SSE); nenhuma outra camada da tutoria sabe qual provedor externo está atrás de `Provedor`. | existe (`tutoring`) |
+| `provider.py` / `tool_definitions.py` / `groq_provider.py` / `leitura.py` / `persona.py` / `context.py` / `sse.py` / `dependencies.py` | Peças específicas da tutoria: o `Protocol` do provedor, as definições de ferramentas, o adaptador `ProvedorGroq` via `httpx2` (modelo e endpoint fixos), a leitura de stream com teto de parede (`ler_com_prazo` e gauge `LeitoresVivos`), o prompt de sistema, a montagem do turno (`Turno.sistema` sozinho na mensagem `system` e `Turno.contexto` como resultado da chamada `study_context`, com cabeçalho fixo, linha JSON e rodapé fixo; as ações antigas vão como "Ação registrada pelo sistema" + JSON: todo texto livre fica dentro de strings, como na avaliação), o formato SSE e a dependência que resolve "sem chave". | O adaptador é a **única** peça que conhece a API HTTP da Groq (`httpx2` e protocolo Chat Completions SSE); nenhuma outra camada da tutoria sabe qual provedor externo está atrás de `Provedor`. | existe (`tutoring`) |
 | `core/` | Configuração, conexão e infraestrutura comum a todos os módulos. | Não é depósito de funções soltas. | existe |
 
 **A dependência é `tutoring → missions`, nunca o contrário.**

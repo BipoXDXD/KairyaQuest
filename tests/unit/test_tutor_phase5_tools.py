@@ -200,7 +200,7 @@ def test_contexto_inclui_subjects_somente_quando_presentes_e_limita_20() -> None
         historico=[TutorMessage(role=Papel.USUARIO, content="oi", created_at=AGORA)],
         materias=materias,
     )
-    assert len(com.contexto.splitlines()) == linhas_cabecalho + 1
+    assert len(com.contexto.splitlines()) == linhas_cabecalho + 2
     json_com = json.loads(com.contexto.splitlines()[linhas_cabecalho])
     assert len(json_com["subjects"]) == MAX_MATERIAS_NO_CONTEXTO
     assert json_com["subjects"][0] == {

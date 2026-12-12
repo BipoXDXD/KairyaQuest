@@ -25,7 +25,13 @@ from sqlalchemy.exc import TimeoutError as PoolEsgotadoError
 from sqlalchemy.orm import Session, sessionmaker
 
 from integration.authenticated_client import authenticated_client
-from integration.conftest import POLITICA_DE_TESTE, Conversa
+from integration.conftest import (
+    OBSERVADO,
+    POLITICA_DE_TESTE,
+    TOKENS_OBSERVADOS,
+    Conversa,
+    ultima_liquidacao,
+)
 from kairyaquest.core.clock import get_clock
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 from kairyaquest.core.database import (
@@ -34,14 +40,18 @@ from kairyaquest.core.database import (
     get_engine,
 )
 from kairyaquest.main import CodigoDeErro, app
+from kairyaquest.modules.ai_usage.domain import AIReservationState
 from kairyaquest.modules.tutoring.dependencies import get_tutoria
 from kairyaquest.modules.tutoring.domain import CodigoDoStream, StatusDaMensagem
 from kairyaquest.modules.tutoring.models import TutorMessage
 from kairyaquest.modules.tutoring.provider import (
+    ConsumoDoProvedor,
     Delta,
     EventoDoProvedor,
     Ferramenta,
     Fim,
+    Parada,
+    SaidaEstruturada,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import (
@@ -70,8 +80,9 @@ class ProvedorQueTravaAResposta:
     """Responde um trecho e, antes do `Fim`, trava a linha `gerando` em
     `segurando` -- o momento exato entre o fim da geracao e a gravacao."""
 
-    def __init__(self, segurando: Connection | None) -> None:
+    def __init__(self, segurando: Connection | None, parada: Parada) -> None:
         self.segurando = segurando
+        self.parada = parada
 
     def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
         yield Delta(TRECHO)
@@ -84,15 +95,15 @@ class ProvedorQueTravaAResposta:
                 )
                 .with_for_update()
             )
-        yield Fim()
+        yield Fim(self.parada, consumo=ConsumoDoProvedor(3000, 2048, 150))
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
         raise AssertionError("a tutoria nao avalia")
 
 
-def _tutoria(segurando: Connection | None) -> Tutoria:
+def _tutoria(segurando: Connection | None, parada: Parada = Parada.TERMINOU) -> Tutoria:
     return Tutoria(
-        provedor=ProvedorQueTravaAResposta(segurando),
+        provedor=ProvedorQueTravaAResposta(segurando, parada),
         historico=20,
         turnos_por_dia=60,
         limite=timedelta(seconds=60),
@@ -272,12 +283,55 @@ def test_a_segunda_tentativa_grava_falhou_e_o_reenvio_e_aceito(
         "banco_ocupado",
         TRECHO,
     )
+    # A primeira gravacao foi desfeita inteira: a cota e liquidada uma vez so,
+    # e pelo mesmo consumo que ela levaria.
+    gravada = ultima_liquidacao(sessionmaker(bind=banco_migrado))
+    assert (gravada.estado, gravada.observado) == (AIReservationState.FAILED, OBSERVADO)
+    assert (gravada.tokens_do_dia, gravada.vagas) == (TOKENS_OBSERVADOS, 0)
 
     with _cliente(banco_migrado, _tutoria(None)) as cliente:
         reenvio = _enviar(cliente, cid)
 
     assert reenvio.status_code == 200
     assert [nome for nome, _ in _eventos(reenvio.text)][-1] == "done"
+
+
+def test_repetir_um_encerramento_ja_gravado_nao_liquida_de_novo(
+    banco_migrado: Engine, conversa: Conversa
+) -> None:
+    """O commit do encerramento vale, mas o erro transitorio chega depois dele.
+
+    A segunda tentativa encontra a reserva ja `failed`: com o MESMO consumo e
+    repeticao; com outro valor, `AIReservationStateError` mataria o stream."""
+    tutoria = _tutoria(None, Parada.RECUSADA)
+    preparo = _preparar(banco_migrado, conversa.id("banco-ocupado-repete"), tutoria)
+    commits = 0
+
+    class SessaoQueCaiDepoisDoCommit(Session):
+        def commit(self) -> None:
+            nonlocal commits
+            super().commit()
+            commits += 1
+            # 1: o despacho; 2: o encerramento; 3: a repeticao dele.
+            if commits == 2:
+                raise PoolEsgotadoError("pool esgotado (simulado)")
+
+    eventos = list(
+        transmitir(
+            lambda: SessaoQueCaiDepoisDoCommit(
+                bind=banco_migrado, expire_on_commit=False
+            ),
+            preparo,
+            tutoria,
+            clock=lambda: AGORA,
+        )
+    )
+
+    assert eventos[-1] == RespostaFalhou(CodigoDoStream.BANCO_OCUPADO)
+    assert commits == 3
+    gravada = ultima_liquidacao(sessionmaker(bind=banco_migrado))
+    assert (gravada.estado, gravada.observado) == (AIReservationState.FAILED, OBSERVADO)
+    assert (gravada.tokens_do_dia, gravada.vagas) == (TOKENS_OBSERVADOS, 0)
 
 
 def test_pool_esgotado_depois_do_commit_nao_desmente_a_resposta_completa(

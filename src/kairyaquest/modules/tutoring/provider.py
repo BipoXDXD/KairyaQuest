@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, Protocol
 
+from kairyaquest.modules.ai_usage.domain import AIObservedUsage
+
 
 @dataclass(frozen=True)
 class Delta:
@@ -50,6 +52,21 @@ class Parada(StrEnum):
 
 
 @dataclass(frozen=True)
+class ConsumoDoProvedor:
+    """Os tokens que o provedor disse ter gasto; `em_cache` e parte da `entrada`."""
+
+    entrada: int
+    em_cache: int
+    saida: int
+
+    def para_a_cota(self) -> AIObservedUsage:
+        """O que conta no limite: a Groq nao cobra dele a entrada em cache."""
+        return AIObservedUsage(
+            input_tokens=self.entrada - self.em_cache, output_tokens=self.saida
+        )
+
+
+@dataclass(frozen=True)
 class Fim:
     """A resposta terminou de verdade (`[DONE]`).
 
@@ -59,12 +76,16 @@ class Fim:
 
     `parada` separa os finais de stream: o do modelo que terminou, o da
     resposta cortada e o da recusada.
+
+    `consumo` e `None` quando o provedor nao o informou, ou informou um valor
+    invalido: a cota fica entao com a estimativa da reserva.
     """
 
     parada: Parada = Parada.TERMINOU
     # Mantido para compatibilidade com a coluna historica `fallback_model`;
     # sempre `None` no provedor Groq Free.
     substituto: str | None = None
+    consumo: ConsumoDoProvedor | None = None
 
 
 EventoDoProvedor = Delta | Proposta | Fim
@@ -133,6 +154,19 @@ class Ferramenta:
     esquema: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class SaidaEstruturada:
+    """O que sobrou de uma chamada estrita que chegou ao `Fim`.
+
+    `entrada` e `None` sem chamada valida da ferramenta; o `consumo` vem mesmo
+    assim, porque o corte e a recusa tambem gastam a cota. A entrada ainda NAO
+    foi validada.
+    """
+
+    entrada: dict[str, object] | None
+    consumo: ConsumoDoProvedor | None
+
+
 class ProvedorIndisponivelError(Exception):
     """O provedor recusou ou falhou, depois das tentativas."""
 
@@ -151,10 +185,10 @@ class Provedor(Protocol):
         """
         ...
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
-        """A entrada da chamada de `ferramenta`, ou `None` se o modelo terminou
-        sem chama-la ou se a resposta parou por outro motivo que `tool_calls`
-        (por exemplo, `length`). A entrada ainda NAO foi validada.
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
+        """A chamada de `ferramenta` e o consumo. A `entrada` e `None` se o modelo
+        terminou sem chama-la ou se a resposta parou por outro motivo que
+        `tool_calls` (por exemplo, `length`).
 
         Levanta `ProvedorIndisponivelError` (inclusive no stream cortado, sem
         `[DONE]`) e `TempoEsgotadoError`.
@@ -170,6 +204,6 @@ class ProvedorEstruturado(Protocol):
         *,
         max_tokens: int,
         label: str,
-    ) -> dict[str, Any] | None:
-        """Entrada da chamada estrita de `ferramenta`, ou `None` sem chamada valida."""
+    ) -> SaidaEstruturada:
+        """A chamada estrita de `ferramenta` e o consumo dela."""
         ...

@@ -1,15 +1,18 @@
 """Testes unitarios do adaptador Groq Free (`ProvedorGroq`) sem socket real."""
 
 import json
+import logging
 import queue
 import threading
 from collections.abc import Generator, Iterator
+from dataclasses import replace
 from typing import Any
 
 import httpx2
 import pytest
 
 from kairyaquest.core.idioma import Idioma
+from kairyaquest.modules.ai_usage.domain import AIObservedUsage
 from kairyaquest.modules.tutoring import groq_provider, leitura
 from kairyaquest.modules.tutoring.domain import TipoDeAcao
 from kairyaquest.modules.tutoring.groq_provider import (
@@ -24,6 +27,7 @@ from kairyaquest.modules.tutoring.groq_provider import (
 from kairyaquest.modules.tutoring.leitura import Espera, LeitoresVivos
 from kairyaquest.modules.tutoring.persona import persona_do_idioma
 from kairyaquest.modules.tutoring.provider import (
+    ConsumoDoProvedor,
     Delta,
     Ferramenta,
     Fim,
@@ -31,6 +35,7 @@ from kairyaquest.modules.tutoring.provider import (
     Parada,
     Proposta,
     ProvedorIndisponivelError,
+    SaidaEstruturada,
     TempoEsgotadoError,
     Turno,
 )
@@ -65,6 +70,7 @@ def _chunk(
     finish_reason: str | None = None,
     choices: list[dict[str, Any]] | None = None,
     x_groq: dict[str, Any] | None = None,
+    usage: object = None,
 ) -> dict[str, Any]:
     if choices is None:
         delta: dict[str, Any] = {}
@@ -78,6 +84,8 @@ def _chunk(
     payload: dict[str, Any] = {"model": MODELO_GROQ, "choices": choices}
     if x_groq is not None:
         payload["x_groq"] = x_groq
+    if usage is not None:
+        payload["usage"] = usage
     return payload
 
 
@@ -153,10 +161,12 @@ def test_responder_monta_corpo_e_cabecalhos_esperados(
     assert corpo["max_completion_tokens"] == 512
     assert corpo["reasoning_effort"] == "low"
     assert corpo["stream"] is True
+    assert corpo["stream_options"] == {"include_usage": True}
     assert corpo["parallel_tool_calls"] is False
     assert corpo["tool_choice"] == "auto"
     assert corpo["messages"] == [
-        {"role": "system", "content": f"{TURNO.sistema}\n\n{TURNO.contexto}"},
+        {"role": "system", "content": TURNO.sistema},
+        *_resultado_de_study_context(TURNO.contexto),
         {"role": "user", "content": "oi"},
         {"role": "assistant", "content": "ola"},
         {"role": "user", "content": "bora estudar"},
@@ -170,6 +180,29 @@ def test_responder_monta_corpo_e_cabecalhos_esperados(
         TipoDeAcao.PEDIR_AVALIACAO.value,
     ]
     assert all("strict" not in t["function"] for t in corpo["tools"])
+
+
+def _resultado_de_study_context(contexto: str) -> list[dict[str, Any]]:
+    """O contexto como o resultado de uma ferramenta que a Kairya teria chamado:
+    no gpt-oss, o papel de menor autoridade."""
+    return [
+        {
+            "role": "assistant",
+            "tool_calls": [
+                {
+                    "id": "study_context",
+                    "type": "function",
+                    "function": {"name": "study_context", "arguments": "{}"},
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "study_context",
+            "name": "study_context",
+            "content": contexto,
+        },
+    ]
 
 
 def test_responder_sem_contexto_e_com_endpoint_explicito() -> None:
@@ -200,7 +233,34 @@ def test_responder_sem_contexto_e_com_endpoint_explicito() -> None:
     (req,) = pedidos
     assert str(req.url) == "http://127.0.0.1:8170/openai/v1/chat/completions"
     corpo = json.loads(req.content)
-    assert corpo["messages"][0] == {"role": "system", "content": "Sistema fixo."}
+    assert corpo["messages"] == [
+        {"role": "system", "content": "Sistema fixo."},
+        {"role": "user", "content": "oi"},
+    ]
+
+
+def test_o_prefixo_do_pedido_nao_muda_com_o_contexto() -> None:
+    """O cache da Groq vale para o comeco identico do pedido: a persona e as
+    ferramentas nao podem levar nada do turno."""
+    pedidos: list[httpx2.Request] = []
+    provedor = ProvedorGroq(
+        chave="gsk-teste",
+        max_tokens=256,
+        timeout_segundos=5.0,
+        transporte=_transporte_fixo(
+            _sse(_chunk(finish_reason="stop")), captura=pedidos
+        ),
+    )
+    contextos = ("contexto de segunda", "contexto de terca")
+
+    for contexto in contextos:
+        list(provedor.responder(replace(TURNO, contexto=contexto)))
+
+    corpos = [json.loads(pedido.content) for pedido in pedidos]
+    for corpo, contexto in zip(corpos, contextos, strict=True):
+        assert corpo["messages"][0] == {"role": "system", "content": TURNO.sistema}
+        assert corpo["messages"][1:3] == _resultado_de_study_context(contexto)
+    assert json.dumps(corpos[0]["tools"]) == json.dumps(corpos[1]["tools"])
 
 
 def test_responder_configura_client_sem_trust_env_nem_redirects(
@@ -496,7 +556,7 @@ def test_avaliar_envia_strict_true_tool_choice_auto_e_devolve_entrada() -> None:
 
     resultado = provedor.avaliar(TURNO, FERRAMENTA)
 
-    assert resultado == {"verdict": "atende"}
+    assert resultado == SaidaEstruturada({"verdict": "atende"}, None)
     (req,) = pedidos
     corpo = json.loads(req.content)
     assert corpo["max_completion_tokens"] == MAX_TOKENS_DA_AVALIACAO == 2048
@@ -582,7 +642,7 @@ def test_avaliar_envia_strict_true_tool_choice_auto_e_devolve_entrada() -> None:
         ),
     ],
 )
-def test_avaliar_devolve_none_em_abstencao_corte_ou_ambiguidade(sse: bytes) -> None:
+def test_avaliar_nao_tem_entrada_em_abstencao_corte_ou_ambiguidade(sse: bytes) -> None:
     provedor = ProvedorGroq(
         chave="gsk-teste",
         max_tokens=256,
@@ -590,7 +650,7 @@ def test_avaliar_devolve_none_em_abstencao_corte_ou_ambiguidade(sse: bytes) -> N
         transporte=_transporte_fixo(sse),
     )
 
-    assert provedor.avaliar(TURNO, FERRAMENTA) is None
+    assert provedor.avaliar(TURNO, FERRAMENTA) == SaidaEstruturada(None, None)
 
 
 def test_avaliar_com_outra_ferramenta_e_a_esperada_devolve_a_esperada() -> None:
@@ -622,7 +682,9 @@ def test_avaliar_com_outra_ferramenta_e_a_esperada_devolve_a_esperada() -> None:
         transporte=_transporte_fixo(sse),
     )
 
-    assert provedor.avaliar(TURNO, FERRAMENTA) == {"verdict": "atende"}
+    assert provedor.avaliar(TURNO, FERRAMENTA) == SaidaEstruturada(
+        {"verdict": "atende"}, None
+    )
 
 
 class _EsperaFalsa:
@@ -756,7 +818,193 @@ def test_generate_structured_respeita_max_tokens_e_label() -> None:
         TURNO, FERRAMENTA, max_tokens=4096, label="stream das sugestoes"
     )
 
-    assert resultado == {"verdict": "atende"}
+    assert resultado == SaidaEstruturada({"verdict": "atende"}, None)
     corpo = json.loads(pedidos[0].content)
     assert corpo["max_completion_tokens"] == 4096
     assert corpo["tools"][0]["function"]["strict"] is True
+
+
+# --- O consumo informado ---------------------------------------------------
+
+USO = {
+    "prompt_tokens": 3000,
+    "completion_tokens": 150,
+    "prompt_tokens_details": {"cached_tokens": 2048},
+}
+CONSUMO = ConsumoDoProvedor(entrada=3000, em_cache=2048, saida=150)
+
+
+def _quadro_do_uso(onde: str, uso: object) -> dict[str, Any]:
+    """O quadro final, sem escolhas, com o consumo no lugar pedido."""
+    if onde == "topo":
+        return _chunk(choices=[], usage=uso)
+    return _chunk(choices=[], x_groq={"id": "req_teste", "usage": uso})
+
+
+def _responder(*quadros: dict[str, Any]) -> list[Any]:
+    provedor = ProvedorGroq(
+        chave="gsk-teste",
+        max_tokens=256,
+        timeout_segundos=5.0,
+        transporte=_transporte_fixo(_sse(*quadros)),
+    )
+    return list(provedor.responder(TURNO))
+
+
+def _consumo_do_fim(*quadros: dict[str, Any]) -> ConsumoDoProvedor | None:
+    """O consumo do `Fim`, com o texto conferido: ele chega inteiro sempre."""
+    texto, fim = _responder(_chunk(content="Oi!"), *quadros)
+    assert texto == Delta("Oi!")
+    assert isinstance(fim, Fim)
+    return fim.consumo
+
+
+@pytest.mark.parametrize("onde", ["x_groq", "topo"])
+def test_fim_traz_o_consumo_informado(onde: str) -> None:
+    consumo = _consumo_do_fim(_chunk(finish_reason="stop"), _quadro_do_uso(onde, USO))
+
+    assert consumo == CONSUMO
+    assert consumo.para_a_cota() == AIObservedUsage(input_tokens=952, output_tokens=150)
+
+
+def test_o_consumo_no_mesmo_quadro_da_parada_tambem_vale() -> None:
+    assert _consumo_do_fim(_chunk(finish_reason="stop", usage=USO)) == CONSUMO
+
+
+@pytest.mark.parametrize("ordem", [("x_groq", "topo"), ("topo", "x_groq")])
+def test_o_consumo_do_x_groq_vence_o_do_topo(ordem: tuple[str, str]) -> None:
+    usos = {"x_groq": USO, "topo": USO | {"completion_tokens": 9}}
+
+    consumo = _consumo_do_fim(
+        _chunk(finish_reason="stop"), *(_quadro_do_uso(o, usos[o]) for o in ordem)
+    )
+
+    assert consumo == CONSUMO
+
+
+@pytest.mark.parametrize(
+    "detalhes",
+    [
+        {},
+        {"prompt_tokens_details": None},
+        {"prompt_tokens_details": {}},
+        {"prompt_tokens_details": {"cached_tokens": None}},
+    ],
+    ids=["sem-detalhes", "detalhes-nulos", "detalhes-vazios", "cache-nulo"],
+)
+def test_sem_cache_informado_a_entrada_inteira_conta(detalhes: dict[str, Any]) -> None:
+    uso = {"prompt_tokens": 10, "completion_tokens": 5, **detalhes}
+
+    assert _consumo_do_fim(
+        _chunk(finish_reason="stop"), _quadro_do_uso("x_groq", uso)
+    ) == ConsumoDoProvedor(entrada=10, em_cache=0, saida=5)
+
+
+@pytest.mark.parametrize("invalido", [{}, "CANARIO", USO | {"prompt_tokens": -1}])
+def test_x_groq_invalido_cede_ao_consumo_valido_do_topo(
+    invalido: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    consumo = _consumo_do_fim(
+        _chunk(finish_reason="stop"),
+        _quadro_do_uso("x_groq", invalido),
+        _quadro_do_uso("topo", USO),
+    )
+
+    assert consumo == CONSUMO
+    assert caplog.records == []
+
+
+def test_consumo_do_tamanho_exato_da_janela_do_modelo_vale() -> None:
+    uso = {"prompt_tokens": 131_072 - 1, "completion_tokens": 1}
+
+    assert _consumo_do_fim(
+        _chunk(finish_reason="stop"), _quadro_do_uso("x_groq", uso)
+    ) == ConsumoDoProvedor(entrada=131_072 - 1, em_cache=0, saida=1)
+
+
+def test_os_dois_consumos_invalidos_avisam_uma_vez_so(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    quadros = (_quadro_do_uso("x_groq", {}), _quadro_do_uso("topo", "CANARIO"))
+
+    assert _consumo_do_fim(_chunk(finish_reason="stop"), *quadros) is None
+    assert len(caplog.records) == 1
+
+
+def test_cache_igual_a_entrada_zera_so_a_entrada() -> None:
+    uso = USO | {"prompt_tokens": 2048}
+
+    consumo = _consumo_do_fim(
+        _chunk(finish_reason="stop"), _quadro_do_uso("x_groq", uso)
+    )
+
+    assert consumo is not None
+    assert consumo.para_a_cota() == AIObservedUsage(input_tokens=0, output_tokens=150)
+
+
+def test_sem_consumo_informado_nao_ha_aviso(caplog: pytest.LogCaptureFixture) -> None:
+    quadro = _chunk(choices=[], x_groq={"id": "req_teste", "usage": None})
+
+    assert _consumo_do_fim(_chunk(finish_reason="stop"), quadro) is None
+    assert caplog.records == []
+
+
+@pytest.mark.parametrize(
+    "uso",
+    [
+        pytest.param({}, id="vazio"),
+        pytest.param("CANARIO", id="nao-objeto"),
+        pytest.param(USO | {"prompt_tokens": "CANARIO"}, id="entrada-texto"),
+        pytest.param(USO | {"prompt_tokens": "3000"}, id="entrada-texto-numerico"),
+        pytest.param(USO | {"prompt_tokens": 3000.0}, id="entrada-fracionaria"),
+        pytest.param(USO | {"prompt_tokens": -1}, id="entrada-negativa"),
+        pytest.param(USO | {"completion_tokens": -1}, id="saida-negativa"),
+        pytest.param(USO | {"completion_tokens": True}, id="saida-booleana"),
+        pytest.param(USO | {"completion_tokens": 2**63}, id="saida-fora-da-coluna"),
+        pytest.param(
+            {"prompt_tokens": 131_072, "completion_tokens": 1},
+            id="soma-acima-da-janela-do-modelo",
+        ),
+        pytest.param(
+            USO | {"prompt_tokens_details": {"cached_tokens": -1}}, id="cache-negativo"
+        ),
+        pytest.param(
+            {
+                "prompt_tokens": 10,
+                "completion_tokens": 5,
+                "prompt_tokens_details": {"cached_tokens": 11},
+            },
+            id="cache-maior-que-a-entrada",
+        ),
+    ],
+)
+def test_usage_invalido_nao_derruba_a_resposta(
+    uso: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    consumo = _consumo_do_fim(
+        _chunk(finish_reason="stop"), _quadro_do_uso("x_groq", uso)
+    )
+
+    assert consumo is None
+    (aviso,) = caplog.records
+    assert aviso.levelno == logging.WARNING
+    assert aviso.exc_info is None
+    assert "CANARIO" not in caplog.text
+
+
+@pytest.mark.parametrize("parada", ["length", "content_filter"])
+def test_generate_structured_sem_entrada_ainda_devolve_o_consumo(parada: str) -> None:
+    provedor = ProvedorGroq(
+        chave="gsk-teste",
+        max_tokens=256,
+        timeout_segundos=5.0,
+        transporte=_transporte_fixo(
+            _sse(_chunk(finish_reason=parada), _quadro_do_uso("x_groq", USO))
+        ),
+    )
+
+    saida = provedor.generate_structured(
+        TURNO, FERRAMENTA, max_tokens=4096, label="stream das sugestoes"
+    )
+
+    assert saida == SaidaEstruturada(None, CONSUMO)
