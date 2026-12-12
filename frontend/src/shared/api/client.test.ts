@@ -1635,3 +1635,10 @@ it('erros em observadores de requestJson nao interrompem a resposta nem mascaram
     vi.unstubAllGlobals()
   }
 })
+
+it('um 204 sem corpo é sucesso, e não JSON quebrado', async () => {
+  vi.stubEnv('VITE_API_URL', '/api')
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })))
+  const { deleteJson } = await import('./client')
+  await expect(deleteJson('/coisa')).resolves.toBeUndefined()
+})

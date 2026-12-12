@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import make_url
 
+from aparelho_de_teste import CHAVE_VAPID
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "e2e-env.sh"
@@ -671,3 +672,124 @@ print(len(iniciadas))
     )
     assert resultado.returncode == 0, resultado.stderr
     assert resultado.stdout.strip() == "0"
+
+
+_PUSH_INERTE = {
+    "KAIRYAQUEST_PUSH_ENABLED": "false",
+    "KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY": "e2e-push-disabled",
+    "KAIRYAQUEST_PUSH_CONTACT_URL": "https://example.org",
+}
+# Com um apelido de caixa, que o `Settings` aceita e uma troca simples nao veria.
+_PUSH_HERDADO = {
+    "KAIRYAQUEST_PUSH_ENABLED": "true",
+    "kairyaquest_push_enabled": "true",
+    "KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY": CHAVE_VAPID,
+    "Kairyaquest_Push_Contact_Url": "https://inherited.example.org",
+}
+
+
+def test_script_e2e_neutraliza_o_push_herdado() -> None:
+    sonda = (
+        "import json, os; print(json.dumps({k: v for k, v in os.environ.items() "
+        "if k.lower().startswith('kairyaquest_push_')}))"
+    )
+    resultado = _rodar(
+        [sys.executable, "-c", sonda],
+        {"KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL} | _PUSH_HERDADO,
+    )
+    assert resultado.returncode == 0, resultado.stderr
+    assert json.loads(resultado.stdout) == _PUSH_INERTE
+
+
+def test_e2e_app_envia_push_so_em_memoria_e_so_quando_o_cenario_liga(
+    tmp_path: Path,
+) -> None:
+    """Mesmo com chaves herdadas no ambiente e no .env, e sem o worker diario."""
+    probe = """
+import json
+from starlette.testclient import TestClient
+from kairyaquest.modules.reminders import push_sender
+from kairyaquest.modules.reminders.dependencies import get_push_sender
+from kairyaquest.modules.reminders.worker import ReminderWorker
+
+iniciados = []
+ReminderWorker.start = lambda worker: iniciados.append(worker)
+
+def sem_rede():
+    raise AssertionError("transporte real no E2E")
+
+push_sender.default_transport = sem_rede
+
+from aparelho_de_teste import AparelhoDeTeste
+from integration import e2e_app
+
+atual = e2e_app.app_de_producao.dependency_overrides[get_push_sender]
+visto = {"chaves": [atual() is not None]}
+with TestClient(e2e_app.app) as client:
+    visto["partida"] = client.get("/_e2e/push").json()
+    visto["ligar"] = client.put("/_e2e/push", json={"enabled": True}).json()
+    sender = atual()
+    visto["chave_publica"] = sender.public_key
+    for topico in ("kairya-test", "kairya-reminder"):
+        sender.send(AparelhoDeTeste().alvo, b"{}", ttl=60, topic=topico)
+    visto["enviados"] = client.get("/_e2e/push").json()
+    visto["extra"] = client.put("/_e2e/push", json={"enabled": 1, "x": 1}).status_code
+    visto["numero"] = client.put("/_e2e/push", json={"enabled": 1}).status_code
+    client.put("/_e2e/push", json={"enabled": False})
+    visto["chaves"].append(atual() is not None)
+    client.put("/_e2e/push", json={"enabled": True})
+    e2e_app._resetar_e2e()
+    visto["chaves"].append(atual() is not None)
+    visto["reset"] = client.get("/_e2e/push").json()
+visto["workers"] = len(iniciados)
+visto["em_producao"] = any(
+    getattr(rota, "path", "").startswith("/_e2e")
+    for rota in e2e_app.app_de_producao.routes
+)
+print(json.dumps(visto))
+"""
+    ambiente = {
+        nome: valor
+        for nome, valor in os.environ.items()
+        if not nome.lower().startswith("kairyaquest_")
+    }
+    ambiente.update(_PUSH_HERDADO)
+    ambiente.update(
+        {
+            "PYTHONPATH": str(SCRIPT.parent.parent / "tests"),
+            "KAIRYAQUEST_DATABASE_URL": (
+                "postgresql+psycopg://synthetic:synthetic@127.0.0.1:9/isolated_test"
+            ),
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+        }
+    )
+    (tmp_path / ".env").write_text(
+        "".join(f"{nome}={valor}\n" for nome, valor in _PUSH_HERDADO.items())
+    )
+    chaves_publicas = set()
+    for _ in range(2):
+        resultado = subprocess.run(
+            [sys.executable, "-B", "-c", probe],
+            cwd=tmp_path,
+            env=ambiente,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=20,
+        )
+        assert resultado.returncode == 0, resultado.stderr
+        visto = json.loads(resultado.stdout)
+        chaves_publicas.add(visto.pop("chave_publica"))
+        assert visto == {
+            "chaves": [False, False, False],
+            "partida": {"sent": 0, "topics": []},
+            "ligar": {"enabled": True},
+            "enviados": {"sent": 2, "topics": ["kairya-test", "kairya-reminder"]},
+            "extra": 422,
+            "numero": 422,
+            "reset": {"sent": 0, "topics": []},
+            "workers": 0,
+            "em_producao": False,
+        }
+    # O par nasce com o processo, e nao e o herdado.
+    assert len(chaves_publicas) == 2

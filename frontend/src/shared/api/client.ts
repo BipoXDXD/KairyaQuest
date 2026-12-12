@@ -301,8 +301,11 @@ async function send<T>(
  * e defeito de contrato, e segue como esta, para a tela o tratar como falha
  * inesperada. O aborto pelo PRAZO continua saindo como prazo: o `sendWithin`
  * so preserva os erros de status (`isErrorStatus`).
+ *
+ * O 204 nao tem corpo por definicao: vira `undefined`, sem tentar ler.
  */
 async function readJsonBody(response: Response): Promise<unknown> {
+  if (response.status === 204) return undefined
   try {
     return (await response.json()) as unknown
   } catch (cause) {

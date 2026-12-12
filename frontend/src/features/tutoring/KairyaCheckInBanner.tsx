@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import type { Locale } from '../../shared/i18n/locale'
 import { plural } from '../../shared/i18n/plural'
@@ -18,6 +18,8 @@ export interface KairyaCheckInBannerProps {
   onOpenFlashcards?: () => void
   onTalkToKairya?: () => void
   refreshSignal?: number
+  /** Uma linha a mais no fim do banner. Só é montada com o banner na tela. */
+  offer?: ReactNode
 }
 
 const INTENSITY_LABEL_KEY: Record<CheckInIntensity, MessageKey> = {
@@ -97,6 +99,7 @@ export function KairyaCheckInBanner({
   onOpenFlashcards,
   onTalkToKairya,
   refreshSignal = 0,
+  offer,
 }: KairyaCheckInBannerProps) {
   const t = useT()
   const { locale } = useLocale()
@@ -218,6 +221,7 @@ export function KairyaCheckInBanner({
               {dismissing ? t('tutoring.checkIn.dismissing') : t('tutoring.checkIn.dismiss')}
             </Button>
           </div>
+          {offer}
         </div>
       </Panel>
     </div>

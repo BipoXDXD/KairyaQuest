@@ -27,6 +27,7 @@ import {
   StudySummaryPanel,
   type StudySummaryPanelHandle,
 } from '../features/progression'
+import { ReminderOffer } from '../features/reminders'
 import { KairyaCheckInBanner } from '../features/tutoring'
 import { ApiError, subscribeJsonReadError, subscribeJsonReadSuccess } from '../shared/api/client'
 import type { MessageKey } from '../shared/i18n/catalog'
@@ -302,6 +303,7 @@ export function Headquarters({
   activity,
   onOpenFlashcards,
   onTalkToKairya,
+  onConfigureReminders,
 }: {
   ref?: Ref<HeadquartersHandle>
   hidden?: boolean
@@ -309,6 +311,7 @@ export function Headquarters({
   activity?: ActivityPort
   onOpenFlashcards?: () => void
   onTalkToKairya?: () => void
+  onConfigureReminders?: () => void
 } = {}) {
   const t = useT()
   const { dispatch } = useKairya()
@@ -478,6 +481,16 @@ export function Headquarters({
               onOpenMission={focusMission}
               onOpenFlashcards={onOpenFlashcards}
               onTalkToKairya={handleTalkToKairya}
+              offer={
+                scope !== undefined &&
+                onConfigureReminders !== undefined && (
+                  <ReminderOffer
+                    scope={scope}
+                    refreshSignal={checkInRefresh}
+                    onConfigure={onConfigureReminders}
+                  />
+                )
+              }
             />
             <MissionList
               ref={board}

@@ -21,6 +21,7 @@ from integration.auth_do_e2e import (
     create_loopback_email_worker,
     roteador_de_auth_do_e2e,
 )
+from integration.push_do_e2e import PushDoE2E, roteador_de_push_do_e2e
 from integration.relogio_do_e2e import RelogioDoE2E, montar_app_do_e2e
 from kairyaquest.core.config import ConfiguracaoDeEmail, Settings
 from kairyaquest.main import app as app_de_producao
@@ -30,6 +31,7 @@ from kairyaquest.modules.flashcards.dependencies import (
     get_ai_policy,
     get_flashcards_provider,
 )
+from kairyaquest.modules.reminders.dependencies import get_push_sender
 from kairyaquest.modules.tutoring.dependencies import get_tutoria
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.service import Tutoria
@@ -129,7 +131,7 @@ app_de_producao.dependency_overrides[get_ai_policy] = politica_ia_do_e2e
 # P7 liga o consumidor fake em memoria somente com opt-in explicito no
 # ambiente (`KAIRYAQUEST_E2E_FAKE_EMAIL=1`), sem usar ResendEmailSender.
 for name in tuple(os.environ):
-    if name.lower().startswith("kairyaquest_email_"):
+    if name.lower().startswith(("kairyaquest_email_", "kairyaquest_push_")):
         del os.environ[name]
 os.environ.update(
     {
@@ -142,6 +144,9 @@ os.environ.update(
         "KAIRYAQUEST_EMAIL_MAX_ATTEMPTS": "3",
         "KAIRYAQUEST_EMAIL_TIMEOUT_SECONDS": "10",
         "KAIRYAQUEST_EMAIL_LEASE_SECONDS": "60",
+        "KAIRYAQUEST_PUSH_ENABLED": "false",
+        "KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY": "e2e-push-disabled",
+        "KAIRYAQUEST_PUSH_CONTACT_URL": "https://example.org",
     }
 )
 
@@ -164,11 +169,16 @@ if fake_email_enabled:
     vars(main_module)["start_email_worker"] = _start_loopback_email_worker
 # A limpeza diaria apaga pelo relogio real; aqui o relogio e controlado.
 vars(main_module)["start_cleanup_worker"] = lambda: None
+# O push do E2E so envia o teste que a tela pede, e em memoria.
+vars(main_module)["start_reminder_worker"] = lambda: None
+push_e2e = PushDoE2E(relogio_e2e)
+app_de_producao.dependency_overrides[get_push_sender] = push_e2e.atual
 
 
 def _resetar_e2e() -> None:
     email_store_e2e.clear()
     google_oauth_e2e.reset()
+    push_e2e.resetar()
 
 
 app = montar_app_do_e2e(
@@ -181,7 +191,8 @@ app = montar_app_do_e2e(
             email_store_e2e,
             fake_email_enabled=fake_email_enabled,
             google_oauth=google_oauth_e2e,
-        )
+        ),
+        roteador_de_push_do_e2e(push_e2e),
     ],
     ao_resetar=_resetar_e2e,
 )

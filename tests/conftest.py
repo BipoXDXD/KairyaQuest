@@ -5,6 +5,7 @@ from collections.abc import Iterator
 import pytest
 
 from kairyaquest import main
+from kairyaquest.modules.reminders import push_sender
 from kairyaquest.modules.tutoring import groq_provider
 from kairyaquest.modules.users import email_delivery
 
@@ -73,4 +74,26 @@ def _limpeza_diaria_inerte_no_harness_geral() -> Iterator[None]:
     """
     with pytest.MonkeyPatch.context() as guarda:
         guarda.setattr(main, "start_cleanup_worker", lambda: None)
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _nenhum_teste_alcanca_um_servico_de_push_real() -> Iterator[None]:
+    """Push desligado no ambiente, acima de qualquer .env, e o transporte padrao
+    reprova o teste que esquecer de passar um falso.
+
+    As chaves vazias contam como ausentes (`env_ignore_empty`), e o .env voltaria
+    a valer: por isso os dois valores sao preenchidos, e invalidos.
+    O worker nao inicia nem se um teste ligar o push: ele usaria o banco real.
+    """
+
+    def proibido() -> None:
+        pytest.fail("o teste tentou usar um servico de push real")
+
+    with pytest.MonkeyPatch.context() as guarda:
+        guarda.setenv("KAIRYAQUEST_PUSH_ENABLED", "false")
+        guarda.setenv("KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY", "pytest-push-disabled")
+        guarda.setenv("KAIRYAQUEST_PUSH_CONTACT_URL", "https://example.org")
+        guarda.setattr(push_sender, "default_transport", proibido)
+        guarda.setattr(main, "start_reminder_worker", lambda: None)
         yield

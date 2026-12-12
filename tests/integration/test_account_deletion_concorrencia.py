@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from psycopg.errors import ForeignKeyViolation, LockNotAvailable
@@ -22,8 +22,13 @@ from sqlalchemy import Engine, delete, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
+from aparelho_de_teste import ENDERECO, AparelhoDeTeste
 from integration.conftest import POLITICA_DE_TESTE
-from integration.conta_completa import ContaDeTeste, conta_gravada, contar_linhas
+from integration.conta_completa import (
+    ContaDeTeste,
+    conta_gravada,
+    contar_linhas,
+)
 from integration.palco_da_exclusao import (
     AGORA,
     Comando,
@@ -40,6 +45,7 @@ from integration.palco_da_exclusao import (
     releitura,
     trava_do_usuario,
 )
+from kairyaquest.core.base import Base
 from kairyaquest.core.errors import (
     AcaoNaoEncontradaError,
     MateriaNaoEncontradaError,
@@ -57,6 +63,10 @@ from kairyaquest.modules.missions.models import Mission
 from kairyaquest.modules.missions.service import concluir_missao
 from kairyaquest.modules.privacy.deletion_service import LOCK_ORDER, MAX_LOCK_ROUNDS
 from kairyaquest.modules.privacy.models import AccountDeletion
+from kairyaquest.modules.reminders.errors import DeviceNotFoundError
+from kairyaquest.modules.reminders.models import PushSubscription, ReminderSettings
+from kairyaquest.modules.reminders.schemas import DeviceActivate, DeviceRenew
+from kairyaquest.modules.reminders.service import activate_device, renew_device
 from kairyaquest.modules.subjects.models import Subject
 from kairyaquest.modules.subjects.schemas import SubjectLinkCreate
 from kairyaquest.modules.subjects.service import adicionar_vinculo
@@ -64,8 +74,13 @@ from kairyaquest.modules.tutoring.domain import EstadoDaAcao, Papel, TipoDeAcao
 from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
 from kairyaquest.modules.tutoring.service import Executada, confirmar_acao
 from kairyaquest.modules.users.auth_crypto import token_digest
-from kairyaquest.modules.users.auth_errors import InvalidAuthTokenError
-from kairyaquest.modules.users.auth_models import UserCredential
+from kairyaquest.modules.users.auth_domain import AuthenticatedAccount
+from kairyaquest.modules.users.auth_errors import (
+    InvalidAuthTokenError,
+    SessionNotFoundError,
+)
+from kairyaquest.modules.users.auth_models import AuthSession, UserCredential
+from kairyaquest.modules.users.auth_sessions import revoke_session
 
 Fabrica = sessionmaker[Session]
 PRIMEIRO_DELETE = comeca_com("DELETE FROM flashcard_suggestions")
@@ -152,6 +167,27 @@ def _pendente(s: Session, user_id: int) -> int:
     ).one()
 
 
+def _logins(s: Session, user_id: int) -> list[UUID]:
+    """Do mais antigo, dono do aparelho de `conta_completa`, ao mais novo."""
+    return list(
+        s.scalars(
+            select(AuthSession.id)
+            .where(AuthSession.user_id == user_id)
+            .order_by(AuthSession.created_at)
+        )
+    )
+
+
+def _ativar(s: Session, user_id: int, login: UUID, aparelho: AparelhoDeTeste) -> UUID:
+    return activate_device(
+        s,
+        user_id=user_id,
+        session_id=login,
+        device=DeviceActivate.model_validate({**aparelho.corpo, "platform": "ios"}),
+        clock=lambda: AGORA,
+    )
+
+
 # Cada fluxo recebe os ids ja lidos: no app eles vem da URL, e o fluxo precisa
 # chegar a primeira trava dele mesmo com a conta sendo apagada.
 def _fluxo_conclusao(s: Session, user_id: int) -> Operacao:
@@ -203,6 +239,37 @@ def _fluxo_chave_vencida(_s: Session, user_id: int) -> Operacao:
     )
 
 
+def _fluxo_aparelho(s: Session, user_id: int) -> Operacao:
+    """As FKs do aparelho travam `users` e a sessao do login."""
+    login = _logins(s, user_id)[0]
+    return lambda sessao: _ativar(sessao, user_id, login, AparelhoDeTeste())
+
+
+def _fluxo_renovacao(s: Session, user_id: int) -> Operacao:
+    """Trocar `session_id` trava a sessao nova com o aparelho ja preso."""
+    aparelho = s.scalars(
+        select(PushSubscription.id).where(PushSubscription.user_id == user_id)
+    ).one()
+    login = _logins(s, user_id)[-1]
+    return lambda sessao: renew_device(
+        sessao,
+        user_id=user_id,
+        session_id=login,
+        device_id=aparelho,
+        device=DeviceRenew.model_validate(AparelhoDeTeste().corpo),
+        clock=lambda: AGORA,
+    )
+
+
+def _fluxo_revogacao(s: Session, user_id: int) -> Operacao:
+    """Encerrar o login de onde o aparelho foi ligado."""
+    login = _logins(s, user_id)[0]
+    conta = AuthenticatedAccount(
+        user_id=user_id, account_id=uuid4(), session_id=login, offline_until=AGORA
+    )
+    return lambda sessao: revoke_session(sessao, conta, login, clock=lambda: AGORA)
+
+
 @dataclass(frozen=True)
 class Fluxo:
     montar: Callable[[Session, int], Operacao]
@@ -237,6 +304,19 @@ FLUXOS = {
         _fluxo_chave_vencida,
         comeca_com("INSERT INTO idempotency_keys"),
         IntegrityError,
+    ),
+    "aparelho": Fluxo(
+        _fluxo_aparelho,
+        comeca_com("INSERT INTO push_subscriptions"),
+        IntegrityError,
+    ),
+    "renovacao": Fluxo(
+        _fluxo_renovacao,
+        comeca_com("UPDATE push_subscriptions"),
+        DeviceNotFoundError,
+    ),
+    "revogacao": Fluxo(
+        _fluxo_revogacao, comeca_com("UPDATE auth_sessions"), SessionNotFoundError
     ),
 }
 
@@ -333,6 +413,93 @@ def test_linha_criada_entre_as_travas_e_usada_em_seguida(
     """A linha nasce depois da trava da tabela dela e antes da de `users`. Outra
     aba a trava e espera o que a exclusao ja segura: `users` ou, na proposta nova,
     a missao antiga que ela reagenda."""
+    _criar_entre_as_travas_e_usar(banco_migrado, ana, criar)
+
+
+def test_primeiro_aparelho_ligado_entre_as_travas(
+    banco_migrado: Engine, ana: ContaDeTeste
+) -> None:
+    """Sem linha em `reminder_settings`, a exclusao nao tem o que travar ali: a
+    primeira ativacao entra, e a seguinte segura a linha nova esperando `users`."""
+    with banco_migrado.begin() as conexao:
+        for modelo in (PushSubscription, ReminderSettings):
+            conexao.execute(delete(modelo).where(modelo.user_id == ana.id))
+
+    def ativar(engine: Engine, conta: ContaDeTeste) -> Operacao:
+        with outra_aba(engine) as aba:
+            login = _logins(aba, conta.id)[0]
+            _ativar(aba, conta.id, login, AparelhoDeTeste(endpoint=f"{ENDERECO}/1"))
+        segundo = AparelhoDeTeste(endpoint=f"{ENDERECO}/2")
+        return lambda sessao: _ativar(sessao, conta.id, login, segundo)
+
+    _criar_entre_as_travas_e_usar(banco_migrado, ana, ativar)
+
+
+@pytest.fixture
+def navegador_da_ana(
+    banco_migrado: Engine, ana: ContaDeTeste, bia: ContaDeTeste
+) -> Operacao:
+    """A Bia ativa no navegador em que a Ana ja tinha ativado."""
+    aparelho = AparelhoDeTeste()
+    with Session(banco_migrado) as s:
+        _ativar(s, ana.id, _logins(s, ana.id)[0], aparelho)
+        login = _logins(s, bia.id)[0]
+        s.commit()
+    return lambda sessao: _ativar(sessao, bia.id, login, aparelho)
+
+
+def _aparelhos(engine: Engine, conta: ContaDeTeste) -> set[UUID]:
+    with Session(engine) as s:
+        return set(
+            s.scalars(
+                select(PushSubscription.id).where(PushSubscription.user_id == conta.id)
+            )
+        )
+
+
+def test_exclusao_espera_a_troca_de_dono_e_poupa_o_aparelho(
+    banco_migrado: Engine,
+    ana: ContaDeTeste,
+    bia: ContaDeTeste,
+    navegador_da_ana: Operacao,
+) -> None:
+    token = emitir_link(banco_migrado, ana)
+    with Palco(banco_migrado) as palco:
+        troca = palco.entrar(
+            navegador_da_ana, parar_em=comeca_com("DELETE FROM push_subscriptions")
+        )
+        exclusao = palco.entrar(lambda s: confirmar(s, token))
+        palco.esperar_bloqueio(exclusao, troca.pid)
+        troca.seguir.set()
+        novo = troca.resultado()
+        assert exclusao.resultado() == ana.account_id
+    _conta_apagada(banco_migrado, ana)
+    assert novo in _aparelhos(banco_migrado, bia)
+
+
+def test_troca_de_dono_espera_a_exclusao_e_liga_do_zero(
+    banco_migrado: Engine,
+    ana: ContaDeTeste,
+    bia: ContaDeTeste,
+    navegador_da_ana: Operacao,
+) -> None:
+    token = emitir_link(banco_migrado, ana)
+    with Palco(banco_migrado) as palco:
+        exclusao = palco.entrar(lambda s: confirmar(s, token), parar_em=PRIMEIRO_DELETE)
+        troca = palco.entrar(navegador_da_ana)
+        palco.esperar_bloqueio(troca, exclusao.pid)
+        exclusao.seguir.set()
+        assert exclusao.resultado() == ana.account_id
+        novo = troca.resultado()
+    _conta_apagada(banco_migrado, ana)
+    assert novo in _aparelhos(banco_migrado, bia)
+
+
+def _criar_entre_as_travas_e_usar(
+    banco_migrado: Engine,
+    ana: ContaDeTeste,
+    criar: Callable[[Engine, ContaDeTeste], Operacao],
+) -> None:
     token = emitir_link(banco_migrado, ana)
     usar: list[Operacao] = []
 
@@ -385,16 +552,19 @@ def test_voltar_ao_savepoint_solta_tudo_menos_credencial_e_token(
 ) -> None:
     token = emitir_link(banco_migrado, ana)
     with fabrica() as s:
-        linhas: dict[str, tuple[str, object]] = {
-            nome: (
-                "id",
-                s.scalar(
-                    text(f"SELECT min(id) FROM {nome} WHERE user_id = :u"),
-                    {"u": ana.id},
-                ),
+        linhas: dict[str, tuple[str, object]] = {}
+        for nome in LOCK_ORDER:
+            tabela = Base.metadata.tables[nome]
+            (chave,) = tabela.primary_key.columns
+            linhas[nome] = (
+                chave.name,
+                s.scalars(
+                    select(chave)
+                    .where(tabela.c.user_id == ana.id)
+                    .order_by(chave)
+                    .limit(1)
+                ).one(),
             )
-            for nome in LOCK_ORDER
-        }
         linhas["users"] = ("id", ana.id)
         linhas["user_credentials"] = ("user_id", ana.id)
         linhas["auth_tokens"] = ("token_hash", token_digest(token))

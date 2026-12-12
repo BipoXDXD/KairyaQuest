@@ -12,6 +12,8 @@ import type { MessageKey } from '../../shared/i18n/catalog'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { useT } from '../../shared/i18n/useT'
 import { formatDeadline } from '../../shared/lib/deadline'
+import { dropPushSubscription } from '../../shared/lib/pushSubscription'
+import { settlesWithin } from '../../shared/lib/settlesWithin'
 import { flushLocalWrites, type LocalLogoutSummary } from '../../shared/storage/localSessionBridge'
 import type { MeRead, SessionRead, SessionScope } from '../../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../../shared/types/activity'
@@ -28,6 +30,8 @@ import * as api from './api'
 import { authErrorKey } from './authUi'
 import { dispatchPendingRevocations } from './pendingRevocations'
 import { sessionStore, type SessionStore } from './sessionStore'
+
+const DROP_SUBSCRIPTION_LIMIT_MS = 1_000
 
 export interface SessionListHandle {
   reload: () => void
@@ -198,11 +202,20 @@ function ScopedSessionList({
     setActionErrorKey(null)
     try {
       await flushLocalWrites(scope).catch(ignoreAsyncError)
+      let confirmed = false
       if (mode === 'all') {
         await api.logoutAll()
+        confirmed = true
       } else if (navigator.onLine) {
-        await api.logout().catch(ignoreAsyncError)
+        confirmed = await api.logout().then(
+          () => true,
+          () => false,
+        )
       }
+      // Sem a confirmação, o servidor ainda mandaria lembretes para quem já saiu.
+      // Antes da limpeza local, que já mostra o login e convida a fechar o app; e
+      // com teto, porque o navegador pode não responder.
+      if (!confirmed) await settlesWithin(dropPushSubscription(), DROP_SUBSCRIPTION_LIMIT_MS)
       await store.localLogout(scope)
       if (navigator.onLine) {
         await dispatchPendingRevocations().catch(ignoreAsyncError)

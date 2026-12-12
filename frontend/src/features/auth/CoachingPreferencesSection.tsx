@@ -17,6 +17,8 @@ export interface CoachingPreferencesSectionProps {
   scope: SessionScope
   activity?: ActivityPort
   readOnly?: boolean
+  /** Chamado depois de cada gravação aceita. */
+  onSaved?: () => void
 }
 
 const DEFAULT_QUIET_START_HOUR = 22
@@ -77,6 +79,7 @@ function ScopedCoachingPreferencesSection({
   scope,
   activity = UNMANAGED_ACTIVITY,
   readOnly = false,
+  onSaved,
 }: CoachingPreferencesSectionProps) {
   const t = useT()
   const { dispatch } = useKairya()
@@ -175,6 +178,7 @@ function ScopedCoachingPreferencesSection({
       applyPreferences(updated)
       setSaved(true)
       dispatch({ type: 'say', topic: 'prefsSaved' })
+      onSaved?.()
     } catch (error) {
       if (mountedRef.current) {
         setSaveErrorKey(

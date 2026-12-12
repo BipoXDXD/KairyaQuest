@@ -207,3 +207,22 @@ class Palco:
 
 def pid_de(sessao: Session) -> int:
     return int(sessao.execute(text("SELECT pg_backend_pid()")).scalar_one())
+
+
+def esperar_bloqueio_por(engine: Engine, dono: int, descida: Future[None]) -> None:
+    """Alguem espera uma trava de `dono`, segundo o PostgreSQL. `descida` e o
+    downgrade em outra thread, que abre a propria conexao e nao diz o pid."""
+    fim = time.monotonic() + SEGUNDOS_LIMITE
+    with engine.connect() as observador:
+        while not observador.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() "
+                "AND :dono = ANY(pg_blocking_pids(pid))"
+            ),
+            {"dono": dono},
+        ):
+            assert not descida.done(), "o downgrade nao esperou"
+            assert time.monotonic() < fim, "o downgrade nao chegou a trava"
+            observador.rollback()
+            threading.Event().wait(0.01)

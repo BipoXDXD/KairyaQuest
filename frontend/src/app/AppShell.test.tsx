@@ -18,7 +18,7 @@ import {
   SUBJECTS_HEADING_ID,
 } from '../pages/headings'
 import type { MeRead, SessionScope } from '../shared/types/account'
-import { routeFetch } from '../test/fetchRoutes'
+import { routeFetch, type Route } from '../test/fetchRoutes'
 import { renderWithI18n } from '../test/i18n'
 import { stubViewport } from '../test/viewport'
 import { AppShell } from './AppShell'
@@ -41,7 +41,7 @@ const accountA: MeRead = {
   offline_until: '2035-01-01T00:00:00Z',
 }
 
-function stubPrivateApis() {
+function stubPrivateApis(changes: Record<string, Route> = {}) {
   return routeFetch({
     'GET /api/cycle': () =>
       Response.json({
@@ -116,6 +116,7 @@ function stubPrivateApis() {
         is_quiet_now: false,
         updated_at: null,
       }),
+    ...changes,
   })
 }
 
@@ -1059,4 +1060,51 @@ describe('AppShell', () => {
       expect((await axe.run(mobileView.container, { preload: false })).violations).toEqual([])
     },
   )
+
+  it('"Configurar" da oferta abre Preferências, e o menu volta a abrir Perfil', async () => {
+    const reminders = {
+      available: true,
+      public_key: 'BA',
+      reminder_hour: 19,
+      blocked_by: null,
+      show_offer: true,
+      devices: [],
+    }
+    stubPrivateApis({
+      'GET /api/tutoring/check-in': () =>
+        Response.json({
+          status: 'active',
+          intensity: 'balanced',
+          civil_date: '2026-09-23',
+          reason_codes: ['pending_daily'],
+          pending_daily: true,
+          overdue_missions_count: 0,
+          upcoming_missions_count: 0,
+          due_flashcards_count: 0,
+          next_mission_id: null,
+          suggested_action: null,
+        }),
+      'GET /api/me/reminders': () => Response.json(reminders),
+      'PATCH /api/me/reminders': () => Response.json({ ...reminders, show_offer: false }),
+    })
+    renderWithI18n(
+      <AppShell
+        scope={scopeA}
+        account={accountA}
+        offlineReady={false}
+        store={new SessionStore()}
+        workerRegistration={{ status: 'unsupported' }}
+      />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Configurar' }))
+    const coaching = await screen.findByTestId('account-tab-coaching')
+    expect(coaching).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.pathname).toBe(APP_PATHS.sessions)
+    await waitFor(() => expect(document.activeElement?.id).toBe(SESSIONS_HEADING_ID))
+
+    fireEvent.click(screen.getByTestId('nav-headquarters'))
+    fireEvent.click(screen.getByTestId('nav-sessions'))
+    const profile = await screen.findByTestId('account-tab-profile')
+    expect(profile).toHaveAttribute('aria-selected', 'true')
+  })
 })

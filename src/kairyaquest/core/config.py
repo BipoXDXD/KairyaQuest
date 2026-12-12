@@ -80,6 +80,18 @@ class ConfiguracaoDeIA(ConfiguracaoDeLog):
     ai_reserved_ttl_seconds: InteiroNaoNegativo = 120
 
 
+class ConfiguracaoDePush(ConfiguracaoDeLog):
+    """Lembretes por Web Push, desligados por padrao.
+
+    Aqui os campos sao so lidos: `load_push_sender` os confere, e so com o push
+    ligado. Uma chave ruim com ele desligado nao impede a API de subir.
+    """
+
+    push_enabled: bool = False
+    push_vapid_private_key: SecretStr | None = None
+    push_contact_url: HttpUrl | None = None
+
+
 class ConfiguracaoDeEmail(ConfiguracaoDeLog):
     """Entrega opt-in (Resend HTTP ou SMTP TLS/STARTTLS); defaults não exigem banco."""
 
@@ -204,7 +216,7 @@ class ConfiguracaoDeAuth(ConfiguracaoDeEmail):
         return self
 
 
-class Settings(ConfiguracaoDeAuth, ConfiguracaoDeIA):
+class Settings(ConfiguracaoDeAuth, ConfiguracaoDeIA, ConfiguracaoDePush):
     """Configuracao da aplicacao.
 
     A URL do banco e obrigatoria quando a aplicacao resolve a engine.

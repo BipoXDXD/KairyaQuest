@@ -1,11 +1,12 @@
 import { createPrecacheManifest } from './buildAssets'
 import { classifyRequest } from './cachePolicy'
+import { installPushNotifications, type PushEvents, type PushPort } from './pushNotifications'
 import type { BuildAsset, PrecacheManifest } from './types'
 
 interface LifetimeEvent {
   waitUntil(promise: Promise<unknown>): void
 }
-export interface ServiceWorkerEvents {
+export interface ServiceWorkerEvents extends PushEvents {
   install: LifetimeEvent
   activate: LifetimeEvent
   fetch: { readonly request: Request; respondWith(response: Promise<Response>): void }
@@ -25,13 +26,19 @@ export interface ServiceWorkerPort {
     delete(name: string): Promise<boolean>
   }
   readonly crypto: Pick<Crypto, 'subtle' | 'randomUUID'>
-  readonly registration: { readonly scope: string }
+  readonly navigator: PushPort['navigator']
+  readonly registration: PushPort['registration'] & { readonly scope: string }
   readonly clients: {
     claim(): Promise<unknown>
-    matchAll(options: {
-      type: 'window'
-      includeUncontrolled: boolean
-    }): Promise<readonly { readonly type: string; readonly id: string; readonly url: string }[]>
+    matchAll(options: { type: 'window'; includeUncontrolled: boolean }): Promise<
+      readonly {
+        readonly type: string
+        readonly id: string
+        readonly url: string
+        focus(): Promise<unknown>
+      }[]
+    >
+    openWindow(path: string): Promise<unknown>
   }
   fetch(request: Request): Promise<Response>
   skipWaiting(): Promise<unknown>
@@ -190,4 +197,5 @@ export function installWorker(port: ServiceWorkerPort, input: PrecacheManifest):
       event.waitUntil(activateUpdate(event.source!.id, event.ports[0]))
     }
   })
+  installPushNotifications(port)
 }

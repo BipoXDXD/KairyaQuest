@@ -28,7 +28,12 @@ const manifest: PrecacheManifest = {
   shell: '/index.html',
   assets: files.map(([path, mime]) => ({ path, mime, revision, public: true })),
 }
-const client = { type: 'window', id: 'client-1', url: origin + '/flashcards/42' }
+const client = {
+  type: 'window',
+  id: 'client-1',
+  url: origin + '/flashcards/42',
+  focus: async () => undefined,
+}
 function response(request: Request, body = 'public', mime?: string): Response {
   const result = new Response(body, {
     headers: { 'Content-Type': mime ?? files.find(([path]) => request.url === origin + path)![1] },
@@ -47,9 +52,17 @@ function harness(shared = new Map<string, Map<string, Response>>(), attempt = 1)
   let claimed = 0
   let windows = [client]
   const windowQueries: unknown[] = []
+  const notices: string[] = []
+  const opened: string[] = []
   const port: ServiceWorkerPort = {
     location: { origin },
-    registration: { scope: origin + '/' },
+    navigator: { language: 'pt-BR' },
+    registration: {
+      scope: origin + '/',
+      showNotification: async (_title, { body }) => {
+        notices.push(body)
+      },
+    },
     crypto: {
       subtle: webcrypto.subtle as unknown as SubtleCrypto,
       randomUUID: () => `00000000-0000-4000-8000-${String(attempt).padStart(12, '0')}`,
@@ -83,6 +96,9 @@ function harness(shared = new Map<string, Map<string, Response>>(), attempt = 1)
       matchAll: async (options) => {
         windowQueries.push(options)
         return windows
+      },
+      openWindow: async (path) => {
+        opened.push(path)
       },
     },
     addEventListener: (type, listener) => {
@@ -122,8 +138,25 @@ function harness(shared = new Map<string, Map<string, Response>>(), attempt = 1)
     })
     await Promise.all(pending)
   }
+  async function push(text: string) {
+    const pending: Promise<unknown>[] = []
+    handlers.push!({ data: { text: () => text }, waitUntil: (promise) => pending.push(promise) })
+    await Promise.all(pending)
+  }
+  async function click(target: string) {
+    const pending: Promise<unknown>[] = []
+    handlers.notificationclick!({
+      notification: { data: { target }, close: () => {} },
+      waitUntil: (promise) => pending.push(promise),
+    })
+    await Promise.all(pending)
+  }
   return {
     port,
+    push,
+    click,
+    notices,
+    opened,
     shared,
     requests,
     lifetime,
@@ -154,6 +187,17 @@ function navigate(path: string): Request {
 }
 
 describe('installWorker', () => {
+  it('mostra o aviso e abre o destino sem tocar em cache nem na rede', async () => {
+    const h = harness()
+    installWorker(h.port, manifest)
+    h.setWindows([])
+    await h.push('{"body":"3 cartões para revisar hoje.","target":"flashcards"}')
+    await h.click('flashcards')
+    expect(h.notices).toEqual(['3 cartões para revisar hoje.'])
+    expect(h.opened).toEqual(['/flashcards'])
+    expect(h.shared.size).toBe(0)
+    expect(h.requests).toEqual([])
+  })
   it('instala somente allowlist pública com bytes reais, MIME e credenciais omitidas', async () => {
     const h = harness()
     installWorker(h.port, manifest)

@@ -611,3 +611,46 @@ def test_configuracao_google_oauth_recusa_valores_em_branco(
     (falha,) = erro.value.errors()
     assert falha["loc"] == (campo,)
     assert "input_value" not in str(erro.value)
+
+
+def test_push_vem_desligado_e_sem_chaves(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = _settings_do_arquivo(
+        monkeypatch,
+        tmp_path,
+        "KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY=\nKAIRYAQUEST_PUSH_CONTACT_URL=\n",
+    )
+    assert settings.push_enabled is False
+    assert settings.push_vapid_private_key is None
+    assert settings.push_contact_url is None
+
+
+def test_variaveis_de_push_no_env_nao_impedem_a_partida_e_a_chave_fica_oculta(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = _settings_do_arquivo(
+        monkeypatch,
+        tmp_path,
+        "KAIRYAQUEST_PUSH_ENABLED=true\n"
+        "KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY=chave_vapid_teste\n"
+        "KAIRYAQUEST_PUSH_CONTACT_URL=https://study.example.org\n",
+    )
+    assert settings.push_enabled is True
+    assert settings.push_vapid_private_key is not None
+    assert settings.push_vapid_private_key.get_secret_value() == "chave_vapid_teste"
+    assert str(settings.push_contact_url) == "https://study.example.org/"
+    assert "chave_vapid_teste" not in repr(settings) + str(settings)
+
+
+def test_o_env_example_traz_o_push_desligado() -> None:
+    declaradas = dict(
+        linha.split("=", 1)
+        for linha in (RAIZ / ".env.example").read_text(encoding="utf-8").splitlines()
+        if linha.startswith("KAIRYAQUEST_PUSH_")
+    )
+    assert declaradas == {
+        "KAIRYAQUEST_PUSH_ENABLED": "false",
+        "KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY": "",
+        "KAIRYAQUEST_PUSH_CONTACT_URL": "",
+    }

@@ -47,7 +47,14 @@ describe('sw-entry', () => {
       ].map(([path, mime]) => ({ path, mime, revision: 'a'.repeat(64), public: true })),
     })
     await import('./sw-entry')
-    expect(Object.keys(handlers).sort()).toEqual(['activate', 'fetch', 'install', 'message'])
+    expect(Object.keys(handlers).sort()).toEqual([
+      'activate',
+      'fetch',
+      'install',
+      'message',
+      'notificationclick',
+      'push',
+    ])
     expect(skipped).toBe(0)
     const pending: Promise<unknown>[] = []
     handlers.message!({

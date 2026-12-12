@@ -8,6 +8,7 @@ import { openLocalDatabase, type LocalDatabase } from '../../shared/storage/loca
 import { setSessionContext } from '../../shared/api/sessionContext'
 import type { MeRead, SessionScope } from '../../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../../shared/types/activity'
+import { fakePushBrowser, keyBytes } from '../../test/fakePushBrowser'
 import { jsonBody, requestsTo, routeFetch } from '../../test/fetchRoutes'
 import { renderWithI18n } from '../../test/i18n'
 import { GoogleSignInButton } from './GoogleSignInButton'
@@ -1131,5 +1132,100 @@ describe('features/auth componentes', () => {
     const noLinkReg = renderWithI18n(<RegisterForm />)
     expect(screen.queryByRole('link', { name: 'Já tenho conta — entrar' })).toBeNull()
     noLinkReg.unmount()
+  })
+})
+
+describe('logout e o lembrete deste aparelho', () => {
+  const sessionsRoute = { 'GET /api/auth/sessions': () => Response.json({ sessions: [] }) }
+
+  async function logOut(button: string, localLogout: () => Promise<void> = async () => undefined) {
+    const onLoggedOut = vi.fn()
+    const store = {
+      getLogoutSummary: async () => ({
+        scope: scopeA,
+        drafts: 0,
+        pendingOperations: 0,
+        downloadedDecks: 0,
+        reviewEvents: 0,
+        pendingEditors: 0,
+      }),
+      localLogout,
+    } as unknown as SessionStore
+    setSessionContext({ scope: scopeA, csrfToken: 'csrf' })
+    renderWithI18n(<SessionList scope={scopeA} store={store} onLoggedOut={onLoggedOut} />)
+    fireEvent.click(await screen.findByRole('button', { name: button }))
+    return { localLogout, onLoggedOut }
+  }
+
+  function browserWithReminder(onLine = true) {
+    const browser = fakePushBrowser({ userAgent: 'Android', onLine })
+    browser.subscribedWith(keyBytes(1).buffer)
+    return browser
+  }
+
+  it('sem internet, cancela a inscrição do navegador', async () => {
+    const browser = browserWithReminder(false)
+    const fetcher = routeFetch(sessionsRoute)
+    const { onLoggedOut } = await logOut('Sair deste aparelho')
+    await waitFor(() => expect(browser.subscribed).toBe(false))
+    await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce())
+    expect(requestsTo(fetcher, 'POST /api/auth/logout')).toHaveLength(0)
+  })
+
+  it.each([
+    ['recusada', () => new Response('fail', { status: 500 })],
+    ['sem resposta', () => Promise.reject(new TypeError('offline'))],
+  ])('com a chamada %s, cancela do mesmo jeito', async (_name, logout) => {
+    const browser = browserWithReminder()
+    routeFetch({ ...sessionsRoute, 'POST /api/auth/logout': logout })
+    const { onLoggedOut } = await logOut('Sair deste aparelho')
+    await waitFor(() => expect(browser.subscribed).toBe(false))
+    await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce())
+  })
+
+  it.each([
+    ['Sair deste aparelho', 'POST /api/auth/logout'],
+    ['Sair de todos os aparelhos', 'POST /api/auth/logout-all'],
+  ])('%s, confirmado pela API, conserva a inscrição', async (button, route) => {
+    const browser = browserWithReminder()
+    routeFetch({ ...sessionsRoute, [route]: () => Response.json({ status: 'ok' }) })
+    const { onLoggedOut } = await logOut(button)
+    await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce())
+    expect(browser.unsubscribe).not.toHaveBeenCalled()
+  })
+
+  it('sem confirmação, cancela antes de encerrar a conta neste aparelho', async () => {
+    const browser = browserWithReminder(false)
+    routeFetch(sessionsRoute)
+    const stillSubscribed: boolean[] = []
+    const localLogout = vi.fn(async () => {
+      stillSubscribed.push(browser.subscribed)
+    })
+    const { onLoggedOut } = await logOut('Sair deste aparelho', localLogout)
+    await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce())
+    expect(stillSubscribed).toEqual([false])
+  })
+
+  it('com a limpeza local falhando, a inscrição já foi cancelada', async () => {
+    const browser = browserWithReminder(false)
+    routeFetch(sessionsRoute)
+    const localLogout = vi.fn(() => Promise.reject(new Error('banco')))
+    const { onLoggedOut } = await logOut('Sair deste aparelho', localLogout)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível concluir a saída')
+    expect(browser.subscribed).toBe(false)
+    expect(onLoggedOut).not.toHaveBeenCalled()
+  })
+
+  it('navegador que nunca responde atrasa a saída em no máximo 1 s', async () => {
+    const browser = browserWithReminder(false)
+    browser.unsubscribe.mockReturnValue(new Promise<boolean>(() => undefined))
+    routeFetch(sessionsRoute)
+    const localLogout = vi.fn(async () => undefined)
+    const { onLoggedOut } = await logOut('Sair deste aparelho', localLogout)
+    await waitFor(() => expect(browser.unsubscribe).toHaveBeenCalledOnce())
+    const started = performance.now()
+    expect(localLogout).not.toHaveBeenCalled()
+    await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce(), { timeout: 3_000 })
+    expect(performance.now() - started).toBeGreaterThan(800)
   })
 })

@@ -36,6 +36,7 @@ const PRIVACY_SECTIONS: readonly LegalSection[] = [
       'legal.privacy.section.services.p1',
       'legal.privacy.section.services.p2',
       'legal.privacy.section.services.p3',
+      'legal.privacy.section.services.reminders',
     ],
   },
   {

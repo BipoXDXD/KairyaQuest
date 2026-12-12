@@ -90,6 +90,9 @@ from kairyaquest.modules.missions.router import router as missions_router
 from kairyaquest.modules.privacy.cleanup_worker import start_cleanup_worker
 from kairyaquest.modules.privacy.router import router as privacy_router
 from kairyaquest.modules.progression.router import router as progression_router
+from kairyaquest.modules.reminders import errors as reminders_errors
+from kairyaquest.modules.reminders.router import router as reminders_router
+from kairyaquest.modules.reminders.worker import start_reminder_worker
 from kairyaquest.modules.subjects.router import router as subjects_router
 from kairyaquest.modules.tutoring import domain as tutoring_domain
 from kairyaquest.modules.tutoring.dependencies import configurar_avaliador_de_entrega
@@ -127,8 +130,10 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
     O desligamento tambem fecha o pool do banco (`descartar_engine`, pendencia
     14). Com e-mail desabilitado ou sem configuração/cota, a partida não inicia
     o consumidor de e-mail. A limpeza diária (`privacy/cleanup_worker.py`) inicia
-    sempre. Os dois rodam em segundo plano e resolvem a engine só na própria
-    thread: a partida não espera o banco, e o `/health` continua sem exigi-lo.
+    sempre. Os lembretes (`reminders/worker.py`) iniciam só com o push ligado, e
+    ligado sem chave válida derruba a partida. Todos rodam em segundo plano e
+    resolvem a engine só na própria thread: a partida não espera o banco, e o
+    `/health` continua sem exigi-lo.
     Se parar um deles ou fechar o pool falhar, o resto ainda é encerrado e o log,
     restaurado.
 
@@ -150,9 +155,11 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
     _log.info("log configurado no nivel %s", nivel)
     email_worker = None
     cleanup_worker = None
+    reminder_worker = None
     try:
         email_worker = start_email_worker()
         cleanup_worker = start_cleanup_worker()
+        reminder_worker = start_reminder_worker()
         yield
     finally:
         try:
@@ -164,7 +171,11 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
                     if cleanup_worker is not None and not cleanup_worker.stop():
                         _log.warning("limpeza diaria ainda em andamento")
                 finally:
-                    descartar_engine()
+                    try:
+                        if reminder_worker is not None and not reminder_worker.stop():
+                            _log.warning("lembrete ainda em envio; nao sera repetido")
+                    finally:
+                        descartar_engine()
         finally:
             for handler in raiz.handlers[:]:
                 if handler not in handlers_de_antes:
@@ -245,6 +256,7 @@ app.include_router(flashcards_router)
 app.include_router(users_router)
 app.include_router(auth_router)
 app.include_router(privacy_router)
+app.include_router(reminders_router)
 # Registra handlers proprios de flashcards antes dos globais de `main.py`
 # para preservar o mapeamento canonico de `CodigoDeErro` dos erros de IA e provedor.
 register_flashcards_exception_handlers(app)
@@ -347,6 +359,14 @@ class CodigoDeErro(StrEnum):
     AVALIACAO_JA_CONCLUIDA = tutoring_domain.AVALIACAO_JA_CONCLUIDA
 
 
+# Rotas que recebem segredo ou dado pessoal: o 422 delas nao repete a entrada.
+_PREFIXOS_COM_422_REDIGIDO = {
+    "/api/auth/": "entrada de autenticacao invalida",
+    "/api/account-deletion/": "entrada de autenticacao invalida",
+    "/api/me/reminders": "entrada invalida",
+}
+
+
 @app.exception_handler(RequestValidationError)
 def _validacao_da_requisicao(request: Request, exc: RequestValidationError) -> Response:
     """Recusa a entrada sem perder diagnosticos com surrogates isolados.
@@ -356,15 +376,10 @@ def _validacao_da_requisicao(request: Request, exc: RequestValidationError) -> R
     erros internos e de resposta continuam fora desta fronteira.
     """
     errors = exc.errors()
-    if request.url.path.startswith(("/api/auth/", "/api/account-deletion/")):
-        # Nem loc/msg são refletidos: chaves extras e erros JSON podem conter PII.
-        errors = [
-            {
-                "type": "value_error",
-                "loc": ["body"],
-                "msg": "entrada de autenticacao invalida",
-            }
-        ]
+    for prefixo, mensagem in _PREFIXOS_COM_422_REDIGIDO.items():
+        if request.url.path.startswith(prefixo):
+            # Nem loc/msg são refletidos: chaves extras e erros JSON podem conter PII.
+            errors = [{"type": "value_error", "loc": ["body"], "msg": mensagem}]
     return Response(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         media_type="application/json",
@@ -938,6 +953,46 @@ def _session_not_found(
     return JSONResponse(
         status_code=404,
         content={"detail": "sessao nao encontrada", "code": "session_not_found"},
+    )
+
+
+@app.exception_handler(reminders_errors.DeviceNotFoundError)
+def _device_not_found(
+    request: Request, exc: reminders_errors.DeviceNotFoundError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={"detail": "aparelho nao encontrado", "code": "device_not_found"},
+    )
+
+
+@app.exception_handler(reminders_errors.DeviceExpiredError)
+def _device_expired(
+    request: Request, exc: reminders_errors.DeviceExpiredError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=410,
+        content={"detail": "inscricao do aparelho vencida", "code": "device_expired"},
+    )
+
+
+@app.exception_handler(reminders_errors.PushFailedError)
+def _push_failed(
+    request: Request, exc: reminders_errors.PushFailedError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=502,
+        content={"detail": "o servico de push falhou", "code": "push_failed"},
+    )
+
+
+@app.exception_handler(reminders_errors.PushUnavailableError)
+def _push_unavailable(
+    request: Request, exc: reminders_errors.PushUnavailableError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "envio de push indisponivel", "code": "push_unavailable"},
     )
 
 

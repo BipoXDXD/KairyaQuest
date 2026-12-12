@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Executa o comando recebido com a API apontada para o banco de TESTE e para
-# o servidor FALSO do Groq, com a chave ficticia imposta e e-mail inerte.
+# o servidor FALSO do Groq, com a chave ficticia imposta, e e-mail e push inertes.
 #
 # Duas guardas, as duas antes de o comando rodar: o banco precisa ter nome
 # terminando em `_test`, e o provedor (KAIRYAQUEST_E2E_GROQ_URL, que o
@@ -96,11 +96,12 @@ export KAIRYAQUEST_DATABASE_URL="$url"
 # no unico caminho de subida da API do E2E, fecha os tres. O valor nao imita o
 # formato de uma chave real.
 export KAIRYAQUEST_GROQ_API_KEY="e2e-chave-ficticia"
-# O lifespan tambem pode iniciar o consumidor de e-mail, fora dos overrides
-# HTTP. Imponha inercia antes de executar QUALQUER comando filho. Valores
-# sinteticos nao vazios impedem env_ignore_empty de recuperar segredos do
-# .env. Um futuro fake de e-mail precisa de opt-in dedicado no harness, com
-# factory/sender de teste; configuracao externa nunca habilita envio aqui.
+# O lifespan tambem pode iniciar o consumidor de e-mail e os lembretes por
+# push, fora dos overrides HTTP. Imponha inercia antes de executar QUALQUER
+# comando filho. Valores sinteticos nao vazios impedem env_ignore_empty de
+# recuperar segredos do .env. Um futuro fake de e-mail precisa de opt-in
+# dedicado no harness, com factory/sender de teste; configuracao externa nunca
+# habilita envio aqui.
 # BaseSettings compara nomes por lower(): apenas sobrescrever uppercase deixa
 # aliases herdados vencerem conforme a ordem. Filtre com a mesma semantica e
 # so depois imponha os valores. Python -c preserva stdin; os dois execs mantem
@@ -113,7 +114,7 @@ import sys
 environment = {
     name: value
     for name, value in os.environ.items()
-    if not name.lower().startswith("kairyaquest_email_")
+    if not name.lower().startswith(("kairyaquest_email_", "kairyaquest_push_"))
 }
 environment.update({
     "KAIRYAQUEST_EMAIL_ENABLED": "false",
@@ -125,6 +126,9 @@ environment.update({
     "KAIRYAQUEST_EMAIL_MAX_ATTEMPTS": "3",
     "KAIRYAQUEST_EMAIL_TIMEOUT_SECONDS": "10",
     "KAIRYAQUEST_EMAIL_LEASE_SECONDS": "60",
+    "KAIRYAQUEST_PUSH_ENABLED": "false",
+    "KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY": "e2e-push-disabled",
+    "KAIRYAQUEST_PUSH_CONTACT_URL": "https://example.org",
 })
 
 raw_offset = environment.get("KAIRYAQUEST_E2E_PORT_OFFSET", "")

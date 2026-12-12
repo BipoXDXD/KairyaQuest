@@ -28,6 +28,7 @@ from sqlalchemy import CheckConstraint, Engine, inspect
 import kairyaquest.modules.missions.models  # noqa: F401
 import kairyaquest.modules.privacy.models  # noqa: F401
 import kairyaquest.modules.progression.models  # noqa: F401
+import kairyaquest.modules.reminders.models  # noqa: F401
 import kairyaquest.modules.subjects.models  # noqa: F401
 import kairyaquest.modules.tutoring.models  # noqa: F401
 from kairyaquest.core.base import Base

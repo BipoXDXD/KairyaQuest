@@ -21,14 +21,19 @@ interface PromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
 
+/** iPhone, iPad ou iPod, em qualquer navegador. O iPad se apresenta como Mac, mas tem toque. */
+export function isIosDevice(
+  navigator: Pick<InstallOptions['navigator'], 'userAgent' | 'platform' | 'maxTouchPoints'>,
+): boolean {
+  return (
+    /iP(?:hone|ad|od)/i.test(navigator.userAgent ?? '') ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1)
+  )
+}
+
 function detectIosSafari(navigator: InstallOptions['navigator']): boolean {
   const ua = navigator.userAgent ?? ''
-  if (ua === '') return false
-  const isIosDevice =
-    /iP(?:hone|ad|od)/i.test(ua) ||
-    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1)
-  if (!isIosDevice) return false
-  return /Safari/i.test(ua) && !/(?:CriOS|FxiOS|EdgiOS|OPiOS)/i.test(ua)
+  return isIosDevice(navigator) && /Safari/i.test(ua) && !/(?:CriOS|FxiOS|EdgiOS|OPiOS)/i.test(ua)
 }
 
 /** Uma instância por documento, criada por P2 antes de oferecer a instalação. */

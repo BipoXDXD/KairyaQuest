@@ -6,6 +6,7 @@ import { SessionStore } from '../features/auth'
 import { LocalStorageError } from '../shared/storage/types'
 import { requestResult } from '../shared/storage/codecs'
 import { openLocalDatabase, type LocalDatabase } from '../shared/storage/localDatabase'
+import { REMINDER_DEVICE_KEY } from '../shared/storage/deviceMarks'
 import type { MeRead, SessionScope } from '../shared/types/account'
 import { requestsTo, routeFetch } from '../test/fetchRoutes'
 import { renderWithI18n } from '../test/i18n'
@@ -378,12 +379,23 @@ describe('AccountGate', () => {
       'GET /api/tutoring/messages': () => Response.json([]),
     })
 
+    const reminderOfA = JSON.stringify({
+      accountId: scopeA.accountId,
+      deviceId: 'aparelho-de-a',
+      sessionId: scopeA.sessionId,
+      endpoint: 'https://push.test/a',
+      renewedOn: '2026-12-10',
+    })
+    localStorage.setItem(REMINDER_DEVICE_KEY, reminderOfA)
+
     const store = new SessionStore(() => Promise.resolve(db))
     renderWithI18n(<AccountGate store={store} workerRegistration={null} />)
 
     expect(await screen.findByTestId('headquarters')).toBeVisible()
     // Apenas 1 GET /api/me (do bootstrap; ServerLocaleSync NAO rodou no modo offline)
     expect(requestsTo(fetchMock, 'GET /api/me')).toHaveLength(1)
+    // Sem a API confirmar de quem e a sessao, o lembrete deste aparelho fica como esta.
+    expect(localStorage.getItem(REMINDER_DEVICE_KEY)).toBe(reminderOfA)
 
     // Digita rascunho em memória na tutoria com conta A
     const input = await screen.findByTestId('tutor-input')
@@ -398,6 +410,8 @@ describe('AccountGate', () => {
     })
     await waitFor(() => expect(store.getSnapshot().account?.account_id).toBe(accountB.account_id))
     expect(await screen.findByTestId('tutor-input')).toHaveValue('')
+    // A conta B confirmada nao herda o lembrete de A.
+    await waitFor(() => expect(localStorage.getItem(REMINDER_DEVICE_KEY)).toBeNull())
   })
 
   it('mostra tela de falha/offline expirado com tentar novamente e ir para entrar, alem de rotas publicas', async () => {

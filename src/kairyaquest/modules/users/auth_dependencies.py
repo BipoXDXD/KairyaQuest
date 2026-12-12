@@ -298,10 +298,12 @@ def enforce_account_limit(
     *,
     purpose: str,
     account_id: UUID,
+    limit: int | None = None,
 ) -> None:
     """Limite por hora de uma conta já autenticada, sem contar a origem.
 
     Alunos na mesma rede dividem o IP, e aqui a conta já identifica quem pede.
+    Sem `limit`, vale o dos pedidos por e-mail.
     """
     with _durable_attempt(session):
         _consume_identifier_limit(
@@ -310,6 +312,6 @@ def enforce_account_limit(
             clock,
             purpose=purpose,
             identifier=str(account_id),
-            limit=config.auth_request_email_per_hour,
+            limit=config.auth_request_email_per_hour if limit is None else limit,
             window=timedelta(hours=1),
         )

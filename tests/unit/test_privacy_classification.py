@@ -5,7 +5,7 @@ import pytest
 import kairyaquest.main  # noqa: F401  (registra todos os modelos)
 from kairyaquest.core.base import Base
 from kairyaquest.modules.privacy.classification import TABLES, Erase
-from kairyaquest.modules.privacy.deletion_service import ERASE_ORDER
+from kairyaquest.modules.privacy.deletion_service import ERASE_ORDER, LOCK_ORDER
 
 
 def test_toda_tabela_esta_classificada() -> None:
@@ -54,6 +54,11 @@ def test_ordem_cobre_toda_tabela_apagavel_e_respeita_as_fks() -> None:
     assert ERASE_ORDER[-1] == "users"
 
 
+def test_ordem_das_travas_dos_lembretes() -> None:
+    assert LOCK_ORDER[-2:] == ("reminder_settings", "push_subscriptions")
+    assert ERASE_ORDER.index("push_subscriptions") < ERASE_ORDER.index("auth_sessions")
+
+
 def test_segredos_nunca_sao_exportados() -> None:
     proibidas = {
         "password_hash",
@@ -61,5 +66,8 @@ def test_segredos_nunca_sao_exportados() -> None:
         "token_hash",
         "auth_secret_hash",
         "revocation_secret_hash",
+        "endpoint",
+        "p256dh",
+        "auth_secret",
     }
     assert not {c for r in TABLES.values() for c in r.exported} & proibidas

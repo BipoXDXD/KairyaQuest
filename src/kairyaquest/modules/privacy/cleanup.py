@@ -16,6 +16,8 @@ from kairyaquest.core.base import Base
 from kairyaquest.core.clock import Clock
 from kairyaquest.modules.privacy.deletion_service import DELETION_RECORD_RETENTION
 from kairyaquest.modules.privacy.models import AccountDeletion
+from kairyaquest.modules.reminders.domain import DEVICE_LIFETIME
+from kairyaquest.modules.reminders.models import PushSubscription
 from kairyaquest.modules.users.auth_models import AuthRateBucket
 
 BATCH_SIZE = 1000
@@ -39,6 +41,17 @@ def purge_rate_buckets(
     # A janela vai ate `expires_at`, exclusive: nesse instante ja vale outra.
     expired = AuthRateBucket.expires_at <= clock()
     return _purge(factory, AuthRateBucket.__tablename__, expired, batch_size)
+
+
+def purge_stale_subscriptions(
+    factory: Callable[[], Session], *, clock: Clock, batch_size: int = BATCH_SIZE
+) -> int:
+    """Apaga os aparelhos que nao abrem o app ha 30 dias e devolve quantos.
+
+    O de sessao revogada fica: volta a receber se o aluno entrar de novo nele.
+    """
+    expired = PushSubscription.last_opened_at <= clock() - DEVICE_LIFETIME
+    return _purge(factory, PushSubscription.__tablename__, expired, batch_size)
 
 
 def _purge(
