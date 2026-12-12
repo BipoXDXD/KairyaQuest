@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from integration.conta_completa import (
@@ -17,14 +17,33 @@ from integration.conta_completa import (
     conta_gravada,
     contar_linhas,
 )
+from integration.operacao import config_de_operacao
 from integration.palco_da_exclusao import AGORA, antes_de, comeca_com
 from kairyaquest.core import database
 from kairyaquest.core.config import Settings
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
+from kairyaquest.modules.operations.domain import NotificationKind
+from kairyaquest.modules.operations.models import NotificationEmail
+from kairyaquest.modules.operations.notifications import retention_key
+from kairyaquest.modules.operations.retention import (
+    RetentionSummary,
+    run_retention_round,
+)
 from kairyaquest.modules.privacy.deletion_service import DELETION_RECORD_RETENTION
 from kairyaquest.modules.privacy.models import AccountDeletion
-from kairyaquest.modules.privacy.reapply import main, reapply_deletions
-from kairyaquest.modules.users.auth_models import UserCredential
+from kairyaquest.modules.privacy.reapply import (
+    main,
+    reapply_deletions,
+    restart_retention,
+)
+from kairyaquest.modules.users.auth_domain import AccountState, EmailIntentionState
+from kairyaquest.modules.users.auth_models import (
+    AuthSession,
+    AuthToken,
+    EmailIntention,
+    UserCredential,
+)
+from kairyaquest.modules.users.models import User
 
 Fabrica = sessionmaker[Session]
 MODULO = "kairyaquest.modules.privacy.reapply"
@@ -148,6 +167,94 @@ def test_falha_na_segunda_conta_preserva_a_primeira(
     assert set(contar_linhas(banco_migrado, bia).values()) == {0}
 
 
+def _restaurada(fabrica: Fabrica, conta: ContaDeTeste, *, pendente: bool) -> None:
+    """Como um dump antigo devolve a conta: dois avisos aceitos, ou cadastro velho."""
+    velho = AGORA - timedelta(days=400)
+    with fabrica() as s:
+        s.execute(
+            update(User)
+            .where(User.id == conta.id)
+            .values(
+                created_at=velho,
+                state=(
+                    AccountState.PENDING_VERIFICATION
+                    if pendente
+                    else AccountState.ACTIVE
+                ),
+            )
+        )
+        s.execute(
+            update(UserCredential)
+            .where(UserCredential.user_id == conta.id)
+            .values(created_at=velho, updated_at=velho)
+        )
+        s.execute(delete(AuthSession).where(AuthSession.user_id == conta.id))
+        s.execute(delete(AuthToken).where(AuthToken.user_id == conta.id))
+        s.execute(delete(EmailIntention).where(EmailIntention.user_id == conta.id))
+        if not pendente:
+            for kind, dias in (
+                (NotificationKind.RETENTION_FIRST, 60),
+                (NotificationKind.RETENTION_SECOND, 30),
+            ):
+                s.add(
+                    NotificationEmail(
+                        kind=kind,
+                        dedupe_key=retention_key(kind, conta.account_id, velho),
+                        user_id=conta.id,
+                        state=EmailIntentionState.SENT,
+                        attempts=1,
+                        created_at=AGORA - timedelta(days=dias),
+                        available_at=AGORA - timedelta(days=dias),
+                        sent_at=AGORA - timedelta(days=dias),
+                    )
+                )
+        s.commit()
+
+
+def _reter(fabrica: Fabrica, quando: datetime) -> RetentionSummary:
+    return run_retention_round(
+        fabrica,
+        config=config_de_operacao(),
+        can_email=True,
+        can_erase=True,
+        clock=lambda: quando,
+    )
+
+
+def test_depois_de_restaurar_os_avisos_recomecam(
+    fabrica: Fabrica, ana: ContaDeTeste
+) -> None:
+    """Quem voltou a usar o app depois do dump reaparece como abandonado."""
+    _restaurada(fabrica, ana, pendente=False)
+    restart_retention(fabrica, clock=lambda: AGORA)
+    with fabrica() as s:
+        # O aviso da opiniao da fixture nao e de inatividade, e fica.
+        assert s.scalars(
+            select(NotificationEmail.kind).where(NotificationEmail.user_id == ana.id)
+        ).all() == [NotificationKind.FEEDBACK]
+    assert _reter(fabrica, AGORA) == RetentionSummary(first_notices=1)
+
+
+def test_depois_de_restaurar_o_cadastro_pendente_ganha_sete_dias(
+    fabrica: Fabrica, ana: ContaDeTeste
+) -> None:
+    """Quem confirmou depois do dump volta como pendente antigo."""
+    _restaurada(fabrica, ana, pendente=True)
+    restart_retention(fabrica, clock=lambda: AGORA)
+    limite = AGORA + timedelta(days=7)
+    assert _reter(fabrica, limite - timedelta(seconds=1)) == RetentionSummary()
+    assert _reter(fabrica, limite) == RetentionSummary(unconfirmed_erased=1)
+
+
+def test_conta_confirmada_mantem_a_data_de_criacao(
+    fabrica: Fabrica, ana: ContaDeTeste
+) -> None:
+    _restaurada(fabrica, ana, pendente=False)
+    restart_retention(fabrica, clock=lambda: AGORA)
+    with fabrica() as s:
+        assert s.get_one(User, ana.id).created_at == AGORA - timedelta(days=400)
+
+
 @pytest.fixture
 def ambiente_de_producao(
     monkeypatch: pytest.MonkeyPatch,
@@ -169,11 +276,13 @@ def test_o_comando_imprime_so_a_quantidade(
     fabrica: Fabrica,
     banco_migrado: Engine,
     ana: ContaDeTeste,
+    bia: ContaDeTeste,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     _registrar(fabrica, ana.account_id)
+    _restaurada(fabrica, bia, pendente=False)
     caplog.set_level("DEBUG", logger="kairyaquest")
     # `python -m` parte de um processo em que o modulo ainda nao foi importado.
     monkeypatch.delitem(sys.modules, MODULO)
@@ -187,6 +296,10 @@ def test_o_comando_imprime_so_a_quantidade(
     assert saida.err == ""
     assert ana.email not in caplog.text
     assert set(contar_linhas(banco_migrado, ana).values()) == {0}
+    with fabrica() as s:
+        assert s.scalars(select(NotificationEmail.kind)).all() == [
+            NotificationKind.FEEDBACK
+        ]
     assert database._engine is None
 
 

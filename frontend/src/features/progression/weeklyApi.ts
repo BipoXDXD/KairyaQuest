@@ -186,5 +186,5 @@ export async function fetchWeeklyProgress(
   signal?: AbortSignal,
 ): Promise<WeeklyProgress> {
   const query = week === undefined ? '' : `?week=${week}`
-  return parseWeeklyProgress(await requestJson<unknown>(`/progress/weekly${query}`, signal))
+  return parseWeeklyProgress(await requestJson(`/progress/weekly${query}`, signal))
 }

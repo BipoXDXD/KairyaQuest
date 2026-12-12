@@ -115,14 +115,14 @@ function mutation(scope: SessionScope) {
 }
 
 export async function fetchReminders(scope: SessionScope): Promise<RemindersRead> {
-  return decodeReminders(await requestJson<unknown>(ROOT, undefined, { scope }))
+  return decodeReminders(await requestJson(ROOT, undefined, { scope }))
 }
 
 export async function updateReminders(
   scope: SessionScope,
   change: RemindersUpdate,
 ): Promise<RemindersRead> {
-  return decodeReminders(await patchJson<unknown>(ROOT, change, mutation(scope)))
+  return decodeReminders(await patchJson(ROOT, change, mutation(scope)))
 }
 
 /** Ativa este aparelho e devolve o `id`. Repetir o mesmo `endpoint` mantém o `id`. */
@@ -130,7 +130,7 @@ export async function activateDevice(
   scope: SessionScope,
   input: DeviceSubscription & { platform: DevicePlatform },
 ): Promise<string> {
-  return text(object(await postJson<unknown>(`${ROOT}/devices`, input, mutation(scope))).id)
+  return text(object(await postJson(`${ROOT}/devices`, input, mutation(scope))).id)
 }
 
 export async function renewDevice(
@@ -138,13 +138,13 @@ export async function renewDevice(
   id: string,
   input: DeviceSubscription,
 ): Promise<void> {
-  await patchJson<unknown>(devicePath(id), input, mutation(scope))
+  await patchJson(devicePath(id), input, mutation(scope))
 }
 
 export async function removeDevice(scope: SessionScope, id: string): Promise<void> {
-  await deleteJson<unknown>(devicePath(id), mutation(scope))
+  await deleteJson(devicePath(id), mutation(scope))
 }
 
 export async function sendTestReminder(scope: SessionScope, id: string): Promise<void> {
-  await postJson<unknown>(`${devicePath(id)}/test`, {}, mutation(scope))
+  await postJson(`${devicePath(id)}/test`, {}, mutation(scope))
 }

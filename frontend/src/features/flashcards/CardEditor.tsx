@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
+import { limitReachedKey } from '../../shared/i18n/limitText'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
 import { Button, ConfirmDialog, Field, Panel, StatusLine } from '../../shared/ui'
@@ -50,7 +51,7 @@ function submitErrorKey(error: unknown, failedAction: 'submit' | 'archive'): Mes
   if (error instanceof ApiError && error.code === 'flashcard_conteudo_alterado') {
     return 'flashcards.editor.error.contentConflict'
   }
-  return 'flashcards.editor.error.saveFailed'
+  return limitReachedKey(error) ?? 'flashcards.editor.error.saveFailed'
 }
 
 function successKey(code: string): MessageKey {

@@ -19,6 +19,7 @@ import {
   syncPendingReviews,
   syncReviewsApi,
 } from '../features/flashcards'
+import { FeedbackDialog } from '../features/feedback'
 import { KairyaBubble } from '../features/kairya'
 import { TutorPanel, type TutorPanelHandle } from '../features/tutoring'
 import { Campaigns } from '../pages/Campaigns'
@@ -45,7 +46,7 @@ import { useAudio } from '../shared/audio/useAudio'
 import { useT } from '../shared/i18n/useT'
 import { flushLocalWrites } from '../shared/storage/localSessionBridge'
 import type { MeRead, SessionScope } from '../shared/types/account'
-import { ErrorBoundary, StatusLine } from '../shared/ui'
+import { ErrorBoundary, loadArea, StatusLine } from '../shared/ui'
 import { OfflineStatusBanner } from './OfflineStatusBanner'
 import { SideNav } from './SideNav'
 import type { Area } from './areas'
@@ -55,16 +56,22 @@ import { APP_PATHS, type AppRoute } from './routes'
 import { useAppRoute } from './useAppRoute'
 
 const LazyFlashcards = lazy(() =>
-  import('../pages/Flashcards').then((m) => ({ default: m.Flashcards })),
+  loadArea(import('../pages/Flashcards')).then((m) => ({ default: m.Flashcards })),
 )
-const LazyDrafts = lazy(() => import('../pages/Drafts').then((m) => ({ default: m.Drafts })))
-const LazySubjects = lazy(() => import('../pages/Subjects').then((m) => ({ default: m.Subjects })))
-const LazyJournal = lazy(() => import('../pages/Journal').then((m) => ({ default: m.Journal })))
+const LazyDrafts = lazy(() =>
+  loadArea(import('../pages/Drafts')).then((m) => ({ default: m.Drafts })),
+)
+const LazySubjects = lazy(() =>
+  loadArea(import('../pages/Subjects')).then((m) => ({ default: m.Subjects })),
+)
+const LazyJournal = lazy(() =>
+  loadArea(import('../pages/Journal')).then((m) => ({ default: m.Journal })),
+)
 const LazySessionsPage = lazy(() =>
-  import('../pages/AccountPages').then((m) => ({ default: m.SessionsPage })),
+  loadArea(import('../pages/AccountPages')).then((m) => ({ default: m.SessionsPage })),
 )
 const LazyNotFoundPage = lazy(() =>
-  import('../pages/AccountPages').then((m) => ({ default: m.NotFoundPage })),
+  loadArea(import('../pages/AccountPages')).then((m) => ({ default: m.NotFoundPage })),
 )
 
 function LazyRouteFocus({
@@ -159,6 +166,7 @@ export function AppShell({
   const [dueFlashcardsCount, setDueFlashcardsCount] = useState(0)
   const [pendingSyncCount, setPendingSyncCount] = useState(0)
   const [syncingOffline, setSyncingOffline] = useState(false)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -345,6 +353,13 @@ export function AppShell({
         active={activeArea}
         onNavigate={(area) => navigateArea(area)}
         dueFlashcardsCount={dueFlashcardsCount}
+        onFeedback={activeArea === null ? undefined : () => setFeedbackOpen(true)}
+      />
+      <FeedbackDialog
+        open={feedbackOpen && activeArea !== null}
+        screen={activeArea ?? 'headquarters'}
+        scope={scope}
+        onClose={() => setFeedbackOpen(false)}
       />
       <div className="headquarters-layout min-w-0 flex-1 lg:flex">
         <main className="area-main area-main--fab-clearance mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pt-8 lg:px-6 lg:py-8 xl:p-8">

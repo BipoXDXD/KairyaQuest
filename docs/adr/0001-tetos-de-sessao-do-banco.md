@@ -58,7 +58,11 @@ nomeia o campo e não imprime o valor (`hide_input_in_errors`).
   como `OperationalError` e o `25P03` como `InternalError` (medido no teste de
   integração), então o handler cobre as duas classes;
 - `sqlalchemy.exc.TimeoutError` (pool esgotado), que não é `DBAPIError` e tem
-  handler próprio.
+  handler próprio;
+- desde a Fase 11, o banco fora do ar: falha ao abrir a conexão, `53300` (sem
+  vaga), `57P03` (ainda subindo) e `57P01` (reinício) no meio de um comando. No
+  `COMMIT`, o `57P01` e a conexão perdida continuam `500`: não se sabe se gravou,
+  e "tente de novo" poderia duplicar.
 
 O `25P03` também responde `503`, mas é diferente dos outros: repetir **não**
 resolve a causa. Numa rota, ele só aparece se a própria requisição deixou a
@@ -113,6 +117,6 @@ caminho, nunca SQL ou parâmetros.
   na conexão da aplicação, inclusive depois da devolução ao pool; engine sem
   limites sem tetos; trava presa, `pg_sleep` acima do teto e pool esgotado
   viram `503` com `Retry-After`; deadlock real (`FOR UPDATE` cruzado, uma
-  ponta dentro da rota) vira `503`; `57P01` continua `500`; transação ociosa
+  ponta dentro da rota) vira `503`; `57P01` vira `503`, menos no `COMMIT`; transação ociosa
   encerrada pelo teto chega com SQLSTATE `25P03` e, numa rota, vira `503` com
   log `error`.

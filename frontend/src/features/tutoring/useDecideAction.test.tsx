@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MUTATION_TIMEOUT_MS } from '../../shared/api/client'
+import { EVALUATION_TIMEOUT_MS, MUTATION_TIMEOUT_MS } from '../../shared/api/client'
 import {
   jsonBody,
   pendingUntilAborted,
@@ -54,12 +54,12 @@ function inSequence(...routes: Route[]): Route {
   return (init, call) => routes[call - 1]!(init, call)
 }
 
-function mount() {
+function mount(action = proposta(5)) {
   const changed = vi.fn()
   const missionCreated = vi.fn()
   const hook = renderHook(() => {
     const keys = useActionKeys()
-    return { keys, decision: useDecideAction(proposta(5), keys, { changed, missionCreated }) }
+    return { keys, decision: useDecideAction(action, keys, { changed, missionCreated }) }
   })
   return { changed, missionCreated, result: hook.result }
 }
@@ -383,6 +383,45 @@ describe('useDecideAction', () => {
     expect(sentKeys(fetchMock)).toEqual([{ operation_id: K1 }, { operation_id: K1 }])
   })
 
+  it('so a avaliacao espera o modelo, e so ela tem o prazo dele', async () => {
+    vi.useFakeTimers()
+    routeFetch({ [CONFIRM]: pendingUntilAborted })
+    const { result } = mount({
+      ...proposta(5),
+      kind: 'request_reward_evaluation',
+      payload: { mission_id: 30 },
+    })
+    act(() => {
+      result.current.decision.confirm()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EVALUATION_TIMEOUT_MS - 1)
+    })
+    expect(result.current.decision.state).toEqual({ status: 'confirming' })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(result.current.decision.state).toMatchObject({ status: 'failed' })
+  })
+
+  it('as outras confirmacoes nunca entram na fila da Kairya', async () => {
+    const fetchMock = routeFetch({
+      [CONFIRM]: () =>
+        Response.json(
+          { code: 'ai_limit_exceeded' },
+          { status: 429, headers: { 'Retry-After': '20' } },
+        ),
+    })
+    const { result } = mount()
+    act(() => {
+      result.current.decision.confirm()
+    })
+    await waitFor(() => {
+      expect(result.current.decision.state.status).toBe('failed')
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('D12 uma recusa pendurada falha ao fim do prazo e oferece repetir', async () => {
     vi.useFakeTimers()
     routeFetch({ [REJECT]: pendingUntilAborted })
@@ -643,7 +682,12 @@ describe('useDecideAction — uma decisao em voo por instancia', () => {
       result.current.decision.confirm()
     })
     await waitFor(() => {
-      expect(result.current.decision.confirmResult).toEqual(payload)
+      // So o que o cartao mostra: as missoes criadas a tela busca no quadro.
+      expect(result.current.decision.confirmResult).toEqual({
+        action: payload.action,
+        evaluation: payload.evaluation,
+        reward: payload.reward,
+      })
     })
   })
 })

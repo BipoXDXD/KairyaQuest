@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react'
 import { useMissionMutationLifetime } from './missionDrafts'
 import { MUTATION_TIMEOUT_MS, postJson } from '../../shared/api/client'
+import { decodeResponse } from '../../shared/api/decode'
+import { mission as missionDecoder } from '../../shared/api/missionDecoders'
 import type { Mission } from '../../shared/types/mission'
 import { describeStartFailure, type StartFailure } from './startFailure'
 import type { CompletionRegistry } from './useCompletionRegistry'
@@ -94,11 +96,14 @@ export function useStartMission(
           missionId,
           'start',
           {},
-          (body, scope) =>
-            postJson(`/missions/${String(missionId)}/start`, body, {
-              timeoutMs: MUTATION_TIMEOUT_MS,
-              scope,
-            }),
+          async (body, scope) =>
+            decodeResponse(
+              missionDecoder,
+              await postJson(`/missions/${String(missionId)}/start`, body, {
+                timeoutMs: MUTATION_TIMEOUT_MS,
+                scope,
+              }),
+            ),
           (mission) => {
             setState({ status: 'started', mission })
             if (!lifetime.mounted || !registry.isCurrent()) return
@@ -133,11 +138,12 @@ export function useStartMission(
     // encontra este Iniciar em voo.
     registry.started()
 
-    postJson<Mission>(
+    postJson(
       `/missions/${String(missionId)}/start`,
       { operation_id: operationId },
       { timeoutMs: MUTATION_TIMEOUT_MS, scope: registry.scope },
     )
+      .then((response) => decodeResponse(missionDecoder, response))
       .then((mission) => {
         if (!lifetime.mounted || !registry.isCurrent()) return
         registry.releaseActionKey(missionId, 'start')

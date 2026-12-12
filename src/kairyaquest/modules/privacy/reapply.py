@@ -13,14 +13,17 @@ quem os expurga pelo prazo e a limpeza diaria (`cleanup.py`).
 import sys
 from collections.abc import Callable
 
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
+# Registra toda tabela que a exclusao apaga: este comando roda sem o app.
+import kairyaquest.model_registry  # noqa: F401
 from kairyaquest.core.clock import Clock, system_now
 from kairyaquest.core.config import Settings
 from kairyaquest.core.database import descartar_engine, get_engine
 from kairyaquest.modules.privacy.deletion_service import erase_account
 from kairyaquest.modules.privacy.models import AccountDeletion
+from kairyaquest.modules.users.auth_domain import AccountState
 from kairyaquest.modules.users.auth_models import UserCredential
 from kairyaquest.modules.users.models import User
 
@@ -37,6 +40,28 @@ def reapply_deletions(
     while _erase_next(factory, abuse_secret=abuse_secret, clock=clock):
         erased += 1
     return erased
+
+
+def restart_retention(factory: Callable[[], Session], *, clock: Clock) -> None:
+    """Recomeca os prazos de inatividade depois de restaurar um backup.
+
+    O dump nao sabe quem voltou a usar o app nem quem confirmou o cadastro depois
+    dele: com os avisos e as datas antigas, essas contas seriam apagadas. Rodar sem
+    ter restaurado nada so adia prazos.
+    """
+    with factory() as session, session.begin():
+        # SQL puro: `operations` depende deste modulo e nao pode ser importado aqui.
+        session.execute(
+            text(
+                "DELETE FROM notification_emails "
+                "WHERE kind IN ('retention_first', 'retention_second')"
+            )
+        )
+        session.execute(
+            update(User)
+            .where(User.state == AccountState.PENDING_VERIFICATION)
+            .values(created_at=clock())
+        )
 
 
 def _erase_next(
@@ -80,9 +105,15 @@ def main() -> int:
         # Sem ele, os limites de tentativas da conta ficariam para tras.
         print("KAIRYAQUEST_AUTH_ABUSE_SECRET nao configurado", file=sys.stderr)
         return 1
+
+    def factory() -> Session:
+        return Session(bind=get_engine(), expire_on_commit=False)
+
     try:
+        # Primeiro: se a reaplicacao falhar no meio, os prazos ja recomecaram.
+        restart_retention(factory, clock=system_now)
         erased = reapply_deletions(
-            lambda: Session(bind=get_engine(), expire_on_commit=False),
+            factory,
             abuse_secret=secret.get_secret_value().encode(),
             clock=system_now,
         )

@@ -26,6 +26,7 @@ from sqlalchemy import CheckConstraint, Engine, inspect
 # em Base.metadata. Se um modulo novo de modelos ficar de fora, a tabela dele
 # aparece no diff como `remove_table` -- a omissao nao passa calada.
 import kairyaquest.modules.missions.models  # noqa: F401
+import kairyaquest.modules.operations.models  # noqa: F401
 import kairyaquest.modules.privacy.models  # noqa: F401
 import kairyaquest.modules.progression.models  # noqa: F401
 import kairyaquest.modules.reminders.models  # noqa: F401

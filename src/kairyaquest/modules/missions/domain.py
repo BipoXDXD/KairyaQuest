@@ -6,6 +6,9 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
 
+# Avulsas abertas (pendentes ou em andamento) por conta. O ciclo nao conta.
+MAX_MISSOES_ABERTAS = 50
+
 
 class MissionState(StrEnum):
     """Estados possiveis de uma missao.

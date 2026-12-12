@@ -4,6 +4,14 @@ from dataclasses import dataclass, fields
 from enum import StrEnum
 from uuid import UUID
 
+# O que uma pergunta tipica reserva: ~4.100 de entrada e 2.048 de resposta.
+TYPICAL_REQUEST_TOKENS = 6_150
+# O que a Groq Free da por minuto: com ele livre, qualquer pedido nosso cabe.
+FULL_MINUTE_TOKENS = 8_000
+# Quantos pedidos por dia voltam a cada conta quando o provedor falha. O total
+# global nao volta: sem teto, uma conta so o gastaria repetindo falhas.
+MAX_DAILY_REFUNDS = 3
+
 
 class AIRequestKind(StrEnum):
     CHAT = "chat"

@@ -1,5 +1,8 @@
 """Toda tabela declara o que sai na exportacao e como some na exclusao."""
 
+import subprocess
+import sys
+
 import pytest
 
 import kairyaquest.main  # noqa: F401  (registra todos os modelos)
@@ -71,3 +74,28 @@ def test_segredos_nunca_sao_exportados() -> None:
         "auth_secret",
     }
     assert not {c for r in TABLES.values() for c in r.exported} & proibidas
+
+
+def test_avisos_saem_antes_das_opinioes() -> None:
+    assert ERASE_ORDER.index("notification_emails") < ERASE_ORDER.index("user_feedback")
+    assert ERASE_ORDER.index("user_feedback") < ERASE_ORDER.index("users")
+
+
+def test_contagem_de_alertas_e_global() -> None:
+    assert TABLES["alert_counters"].erase is Erase.GLOBAL
+
+
+def test_reaplicar_exclusoes_sozinho_conhece_toda_tabela() -> None:
+    """O runbook roda `privacy.reapply` sem o app: uma tabela que so `main` registra
+    faria a exclusao falhar depois de restaurar um backup. Processo limpo, porque
+    esta suite ja importou tudo."""
+    codigo = (
+        "import kairyaquest.modules.privacy.reapply\n"
+        "from kairyaquest.core.base import Base\n"
+        "from kairyaquest.modules.privacy.classification import TABLES\n"
+        "print(sorted(set(TABLES) - set(Base.metadata.tables)))\n"
+    )
+    saida = subprocess.run(
+        [sys.executable, "-c", codigo], capture_output=True, text=True, check=True
+    )
+    assert saida.stdout.strip() == "[]"

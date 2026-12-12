@@ -63,7 +63,6 @@ export const phase5TutorToolsPtBR = {
     'A Kairya respondeu fora da rubrica nesta avaliação.',
   'tutoring.actionFailure.aiUnavailable.message':
     'O serviço de avaliação está temporariamente indisponível.',
-  'tutoring.actionFailure.aiLimitExceeded.message': 'O limite diário de uso da IA foi atingido.',
 
   'tutoring.actionFailure.unconfirmedSplit.message': 'Não foi possível confirmar a divisão.',
   'tutoring.actionFailure.unconfirmedSplit.recovery':

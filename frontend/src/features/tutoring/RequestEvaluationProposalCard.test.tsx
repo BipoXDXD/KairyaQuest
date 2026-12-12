@@ -1,7 +1,9 @@
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import axe from 'axe-core'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jsonBody, requestsTo, routeFetch, type Route } from '../../test/fetchRoutes'
+import { controlledStream, sseFrame, streamResponse } from '../../test/sse'
 import { flushPendingEffects } from '../../test/flushEffects'
 import { renderWithI18n } from '../../test/i18n'
 import { RequestEvaluationProposalCard } from './RequestEvaluationProposalCard'
@@ -331,5 +333,63 @@ describe('RequestEvaluationProposalCard', () => {
     expect(alert).toHaveTextContent(
       'Não foi possível confirmar a avaliação: sem conexão. Tentar de novo é seguro: nada será duplicado.',
     )
+  })
+})
+
+describe('a fila no cartão de avaliação', () => {
+  const QUEUE = 'POST /api/ai/queue'
+  const limited = () =>
+    Response.json({ code: 'ai_limit_exceeded' }, { status: 429, headers: { 'Retry-After': '20' } })
+  const done = () => Response.json({ action: executedProposal })
+
+  async function waitInQueue() {
+    const queue = controlledStream()
+    const fetchMock = routeFetch({
+      [CONFIRM]: (_init, call) => (call === 1 ? limited() : done()),
+      [QUEUE]: () => queue.response,
+    })
+    const view = renderWithI18n(<Harness initial={proposal} />)
+    confirmButton().focus()
+    fireEvent.click(confirmButton())
+    await waitFor(() => expect(requestsTo(fetchMock, QUEUE)).toHaveLength(1))
+    act(() => queue.push(sseFrame('queued', { ahead: 1 })))
+    expect(await screen.findByTestId('ai-queue')).toHaveTextContent('1 pessoa na sua frente.')
+    const cancel = screen.getByRole('button', { name: 'Cancelar' })
+    cancel.focus()
+    return { queue, fetchMock, cancel, ...view }
+  }
+
+  it('vaga ocupada: espera a vez e confirma com a mesma chave, sem perder o foco', async () => {
+    const { queue, fetchMock, container } = await waitInQueue()
+    expect(rejectButton()).toBeDisabled()
+    expect((await axe.run(container)).violations).toEqual([])
+    act(() => queue.push(sseFrame('ready', {})))
+    expect(await screen.findByTestId('proposal-evaluation-done')).toHaveFocus()
+    const [first, second] = requestsTo(fetchMock, CONFIRM).map(jsonBody)
+    expect(second).toEqual(first)
+  })
+
+  it('cancelar devolve o foco ao Confirmar, sem tom de erro, e repete com a mesma chave', async () => {
+    const { fetchMock, cancel } = await waitInQueue()
+    fireEvent.click(cancel)
+    const failure = await screen.findByTestId('proposal-failure')
+    expect(failure).toHaveTextContent('Você saiu da fila. Sua entrega ficou guardada.')
+    expect(failure).not.toHaveClass('text-feedback-danger')
+    expect(confirmButton()).toHaveFocus()
+    fireEvent.click(confirmButton())
+    await screen.findByTestId('proposal-evaluation-done')
+    const [first, second] = requestsTo(fetchMock, CONFIRM).map(jsonBody)
+    expect(second).toEqual(first)
+  })
+
+  it('fila cheia não fala em limite diário', async () => {
+    routeFetch({ [CONFIRM]: limited, [QUEUE]: () => streamResponse([sseFrame('full', {})]) })
+    renderWithI18n(<Harness initial={proposal} />)
+    fireEvent.click(confirmButton())
+    const failure = await screen.findByTestId('proposal-failure')
+    expect(failure).toHaveTextContent(
+      'A Kairya está muito ocupada agora. Sua entrega ficou guardada.',
+    )
+    expect(failure).not.toHaveTextContent(/limite|hoje|diário/)
   })
 })

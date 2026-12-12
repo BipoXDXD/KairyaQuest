@@ -61,6 +61,9 @@ services:
     environment:
       KAIRYAQUEST_LOG_FORMAT: json
       KAIRYAQUEST_LOG_LEVEL: ${KAIRYAQUEST_LOG_LEVEL:-INFO}
+      # Sai do IP fixo do `web` e vale sobre o `.env.prod`: um valor só, sem divergir.
+      KAIRYAQUEST_AUTH_REQUIRE_TRUSTED_PROXY: "true"
+      KAIRYAQUEST_AUTH_TRUSTED_PROXY_IPS: '["${KAIRYAQUEST_WEB_IP:?Set KAIRYAQUEST_WEB_IP to a free high address inside KAIRYAQUEST_EDGE_SUBNET, such as .200 in a /24}"]'
     depends_on:
       postgres:
         condition: service_healthy
@@ -107,7 +110,10 @@ services:
       api:
         condition: service_healthy
     networks:
-      - app_edge
+      app_edge:
+        # Fixo: é o único endereço de quem a API aceita X-Forwarded-For. Use um alto:
+        # a `api` sobe antes e pega o primeiro livre da sub-rede.
+        ipv4_address: ${KAIRYAQUEST_WEB_IP:?Set KAIRYAQUEST_WEB_IP to a free high address inside KAIRYAQUEST_EDGE_SUBNET, such as .200 in a /24}
     logging:
       driver: json-file
       options:
@@ -123,6 +129,9 @@ networks:
   db_internal:
     internal: true
   app_edge:
+    ipam:
+      config:
+        - subnet: ${KAIRYAQUEST_EDGE_SUBNET:?Set KAIRYAQUEST_EDGE_SUBNET to a free private subnet}
 
 volumes:
   postgres_data:

@@ -1,9 +1,12 @@
 import type { JSX } from 'react'
 import {
+  AiQueueCase,
+  AiQuotaCase,
   BadgeCase,
   ButtonCase,
   ConfirmDialogCase,
   EmptyStateCase,
+  ErrorBoundaryCase,
   EvidenceFormCase,
   FieldCase,
   IconButtonCase,
@@ -24,6 +27,7 @@ import {
 } from './caseComponents'
 import type { GalleryCaseId } from './caseIds'
 import { RemindersCase } from './remindersCase'
+import { AreaLoadError } from '../../shared/ui/areaLoad'
 
 const EVIDENCIA = {
   text: 'Resumo do capítulo 3, com os exercícios feitos.',
@@ -136,4 +140,11 @@ export const GALLERY_CASES: Record<GalleryCaseId, () => JSX.Element> = {
   'week-summary-blank-new': () => <WeekSummaryCase />,
   'week-summary-blank-previous': () => <WeekSummaryCase />,
   'week-summary-offline': () => <WeekSummaryOfflineCase />,
+  'ai-queue-next': () => <AiQueueCase ahead={0} />,
+  'ai-queue-ahead': () => <AiQueueCase ahead={2} />,
+  'ai-quota-remaining': () => <AiQuotaCase used={1} />,
+  'ai-quota-exhausted': () => <AiQuotaCase used={6} />,
+  'ai-quota-service-exhausted': () => <AiQuotaCase used={1} serviceExhausted />,
+  'error-boundary-render': () => <ErrorBoundaryCase error={new Error('galeria')} />,
+  'error-boundary-load': () => <ErrorBoundaryCase error={new AreaLoadError('galeria')} />,
 }

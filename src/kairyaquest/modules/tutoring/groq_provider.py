@@ -22,6 +22,7 @@ from kairyaquest.modules.tutoring.leitura import (
     ler_com_prazo,
 )
 from kairyaquest.modules.tutoring.provider import (
+    Comecou,
     ConsumoDoProvedor,
     Delta,
     EventoDoProvedor,
@@ -172,15 +173,20 @@ def _traduzir_erros() -> Iterator[None]:
     except httpx2.TimeoutException as erro:
         raise TempoEsgotadoError("o provedor demorou alem do limite") from erro
     except (httpx2.HTTPError, ValidationError, ValueError) as erro:
+        # Um corpo invalido nao prova nada: so a conexao, o 429 e o 5xx provam.
+        culpa_do_provedor = isinstance(erro, httpx2.HTTPError)
         if isinstance(erro, httpx2.HTTPStatusError):
+            status = erro.response.status_code
+            culpa_do_provedor = status == 429 or status >= 500
             _LOGGER.warning(
                 "Falha HTTP do provedor: status=%d tipo=%s%s",
-                erro.response.status_code,
+                status,
                 type(erro).__name__,
                 _descrever_limites(erro.response.headers),
             )
         raise ProvedorIndisponivelError(
-            f"o provedor falhou: {type(erro).__name__}"
+            f"o provedor falhou: {type(erro).__name__}",
+            culpa_do_provedor=culpa_do_provedor,
         ) from erro
 
 
@@ -361,13 +367,18 @@ class ProvedorGroq:
             espera=self._espera,
             rotulo=label,
         )
+        recebeu = False
         try:
             for evento in eventos:
+                recebeu = True
                 if isinstance(evento, Proposta) and evento.nome == ferramenta.nome:
                     entradas.append(evento.entrada)
                 elif isinstance(evento, Fim):
                     parada = evento.parada
                     consumo = evento.consumo
+        except (ProvedorIndisponivelError, TempoEsgotadoError) as erro:
+            erro.recebeu = recebeu
+            raise
         finally:
             eventos.close()
         valida = parada is Parada.TERMINOU and len(entradas) == 1
@@ -438,6 +449,7 @@ class ProvedorGroq:
             chamadas: dict[int, tuple[str | None, str]] = {}
             motivo: str | None = None
             recusou = False
+            comecou = False
             uso_do_topo: object = None
             uso_do_x_groq: object = None
             for linha in resposta.iter_lines():
@@ -478,7 +490,13 @@ class ProvedorGroq:
                 escolha = fragmento.choices[0]
                 recusou = recusou or bool(escolha.delta.refusal)
                 if escolha.delta.content:
+                    comecou = True
                     yield Delta(escolha.delta.content)
+                elif not comecou and (
+                    escolha.delta.tool_calls or escolha.delta.refusal
+                ):
+                    comecou = True
+                    yield Comecou()
                 for chamada in escolha.delta.tool_calls or []:
                     if chamada.function is not None:
                         atual_nome, atual_args = chamadas.get(chamada.index, (None, ""))
@@ -487,4 +505,4 @@ class ProvedorGroq:
                             atual_args + (chamada.function.arguments or ""),
                         )
                 motivo = escolha.finish_reason
-            raise ValueError("stream sem DONE")
+            raise httpx2.RemoteProtocolError("stream sem DONE")

@@ -394,3 +394,141 @@ describe('flashcards/api', () => {
     })
   })
 })
+
+const AT = '2026-12-04T10:00:00Z'
+const OP = '33333333-3333-4333-8333-333333333333'
+const deckRead = {
+  id: 2,
+  title: 'Estruturas',
+  mission_id: 5,
+  content_version: 1,
+  created_at: AT,
+  updated_at: AT,
+}
+const input = { question: 'P', answer: 'R', subject: 'S' }
+const cardRead = {
+  ...input,
+  id: 10,
+  deck_id: 2,
+  content_version: 1,
+  review_version: 0,
+  step: 5,
+  due_at: AT,
+  created_at: AT,
+  last_reviewed_at: null,
+}
+const receipt = {
+  operation_id: OP,
+  card_id: 10,
+  status: 'conflict',
+  reason: 'review_changed',
+  effective_at: null,
+  received_at: AT,
+}
+const versions = { schema_version: 1, schedule_version: 1, generated_at: AT }
+
+describe.each([
+  [
+    'listDecks',
+    'GET /api/flashcards/decks',
+    { items: [{ ...deckRead, card_count: 1, due_count: 0 }], next_cursor: null, total_decks: 1 },
+    () => listDecks(scopeA),
+  ],
+  [
+    'createDeck',
+    'POST /api/flashcards/decks',
+    deckRead,
+    () => createDeck(scopeA, { operation_id: OP, title: 'E', mission_id: null }),
+  ],
+  [
+    'createCards',
+    'POST /api/flashcards/decks/2/cards',
+    { operation_id: OP, deck_id: 2, card_ids: [10] },
+    () => createCards(scopeA, 2, { operation_id: OP, cards: [input] }),
+  ],
+  [
+    'updateCard',
+    'PATCH /api/flashcards/cards/10',
+    cardRead,
+    () => updateCard(scopeA, 10, { ...input, expected_content_version: 1 }),
+  ],
+  [
+    'downloadDeckSnapshot',
+    'GET /api/flashcards/decks/2/download',
+    { ...versions, account_id: 'account-a', deck: deckRead, cards: [cardRead] },
+    () => downloadDeckSnapshot(scopeA, 2),
+  ],
+  [
+    'syncReviewsApi',
+    'POST /api/flashcards/reviews/sync',
+    { ...versions, results: [receipt], cards: [cardRead] },
+    () => syncReviewsApi(scopeA, { events: [] }),
+  ],
+  [
+    'createSuggestions',
+    'POST /api/flashcards/suggestions',
+    { operation_id: OP, status: 'ready', candidates: [input] },
+    () => createSuggestions(scopeA, { operation_id: OP, subject: 'S', source_text: 'T', count: 1 }),
+  ],
+  [
+    'renameDeck',
+    'PATCH /api/flashcards/decks/2',
+    deckRead,
+    () => renameDeck(scopeA, 2, { title: 'E', expected_content_version: 1 }),
+  ],
+  [
+    'archiveDeck',
+    'DELETE /api/flashcards/decks/2',
+    { id: 2, archived_at: AT },
+    () => archiveDeck(scopeA, 2),
+  ],
+  [
+    'archiveCard',
+    'DELETE /api/flashcards/cards/10',
+    { id: 10, deck_id: 2, archived_at: AT },
+    () => archiveCard(scopeA, 10),
+  ],
+  [
+    'importDeck',
+    'POST /api/flashcards/decks/import',
+    { operation_id: OP, deck: deckRead, imported_count: 1, card_ids: [10] },
+    () =>
+      importDeck(scopeA, {
+        operation_id: OP,
+        format: 'tsv',
+        title: null,
+        default_subject: 'S',
+        payload: 'P\tR',
+      }),
+  ],
+] as [string, string, object, () => Promise<unknown>][])(
+  '%s confere a resposta',
+  (_name, route, response, call) => {
+    it('a resposta de exemplo passa inteira', async () => {
+      setSessionContext({ scope: scopeA, csrfToken: 'csrf-a' })
+      routeFetch({ [route]: () => Response.json(response) })
+      expect(await call()).toEqual(response)
+    })
+
+    it('sem qualquer campo obrigatório, é erro de formato', async () => {
+      setSessionContext({ scope: scopeA, csrfToken: 'csrf-a' })
+      for (const field of Object.keys(response)) {
+        routeFetch({ [route]: () => Response.json({ ...response, [field]: undefined }) })
+        await expect(call(), field).rejects.toMatchObject({ kind: 'format' })
+      }
+    })
+  },
+)
+
+it.each([{ step: 6 }, { step: '1' }, { last_reviewed_at: undefined }])(
+  'cartão com %j é erro de formato',
+  async (broken) => {
+    setSessionContext({ scope: scopeA, csrfToken: 'csrf-a' })
+    routeFetch({
+      'PATCH /api/flashcards/cards/10': () => Response.json({ ...cardRead, ...broken }),
+    })
+    await expect(
+      updateCard(scopeA, 10, { ...input, expected_content_version: 1 }),
+    ).rejects.toMatchObject({ kind: 'format' })
+  },
+)

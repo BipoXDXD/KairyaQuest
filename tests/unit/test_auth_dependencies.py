@@ -1,6 +1,7 @@
 """Fronteira de autenticação: origem confiável, guarda da conta e redação do 422."""
 
 import json
+import logging
 from collections.abc import Generator, Iterator
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -24,9 +25,11 @@ from starlette.requests import Request
 from kairyaquest.core.config import ConfiguracaoDeAuth
 from kairyaquest.core.database import get_session
 from kairyaquest.main import _validacao_da_requisicao
+from kairyaquest.modules.users import auth_dependencies
 from kairyaquest.modules.users.auth_dependencies import (
     Authenticated,
     account_guard,
+    client_network,
     email_available,
     get_authenticated_account,
     trusted_client_origin,
@@ -52,6 +55,10 @@ from kairyaquest.modules.users.auth_errors import (
 def test_origem_de_abuso_confiavel(
     peer: str | None, forwarded: str | None, proxies: tuple[str, ...], expected: str
 ) -> None:
+    assert _origem(peer, forwarded, proxies) == expected
+
+
+def _origem(peer: str | None, forwarded: str | None, proxies: tuple[str, ...]) -> str:
     scope: dict[str, Any] = {
         "type": "http",
         "client": None if peer is None else (peer, 1234),
@@ -60,7 +67,83 @@ def test_origem_de_abuso_confiavel(
         else [(b"x-forwarded-for", forwarded.encode())],
     }
     config = ConfiguracaoDeAuth(_env_file=None, auth_trusted_proxy_ips=proxies)
-    assert trusted_client_origin(Request(scope), config) == expected
+    return trusted_client_origin(Request(scope), config)
+
+
+@pytest.mark.parametrize(
+    ("endereco", "rede"),
+    [
+        ("203.0.113.7", "203.0.113.7"),
+        ("::ffff:203.0.113.7", "203.0.113.7"),
+        ("2001:db8:1:2::a", "2001:db8:1:2::/64"),
+        ("2001:db8:1:2:ffff::b", "2001:db8:1:2::/64"),
+        ("2001:DB8::A", "2001:db8::/64"),
+        ("unknown", "unknown"),
+    ],
+)
+def test_rede_do_cliente(endereco: str, rede: str) -> None:
+    assert client_network(endereco) == rede
+
+
+@pytest.mark.parametrize("peer", ["10.0.0.1", "2001:db8:1:2::c"])
+def test_origem_ipv6_vira_a_rede(peer: str) -> None:
+    """Vale para o que o proxy informa e para quem chega sem passar por ele."""
+    proxies = ("10.0.0.1",)
+    assert _origem(peer, "2001:db8:1:2::a", proxies) == "2001:db8:1:2::/64"
+
+
+def test_lista_confiavel_compara_o_endereco_inteiro() -> None:
+    """Um vizinho no mesmo /64 do proxy nao herda a confianca dele."""
+    proxies = ("2001:db8:9:9::1",)
+
+    assert _origem("2001:db8:9:9::1", "203.0.113.1", proxies) == "203.0.113.1"
+    assert _origem("2001:db8:9:9::2", "203.0.113.1", proxies) == "2001:db8:9:9::/64"
+
+
+def _avisos_de_proxy(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.__dict__.get("event") == "untrusted_proxy"]
+
+
+def test_forwarding_de_par_nao_confiavel_avisa_uma_vez_por_hora(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    agora = 100.0
+    monkeypatch.setattr(auth_dependencies, "monotonic", lambda: agora)
+    monkeypatch.setattr(auth_dependencies, "_ultimo_aviso_de_proxy", None)
+
+    with caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            _origem("198.51.100.77", "203.0.113.66", ("10.0.0.1",))
+        assert len(_avisos_de_proxy(caplog)) == 1
+
+        agora += 3599
+        _origem("198.51.100.77", "203.0.113.66", ("10.0.0.1",))
+        assert len(_avisos_de_proxy(caplog)) == 1
+
+        agora += 1
+        _origem("198.51.100.77", "203.0.113.66", ("10.0.0.1",))
+        assert len(_avisos_de_proxy(caplog)) == 2
+
+    for registro in _avisos_de_proxy(caplog):
+        assert registro.levelno == logging.WARNING
+        assert "198.51.100.77" not in str(registro.__dict__)
+        assert "203.0.113.66" not in str(registro.__dict__)
+
+
+@pytest.mark.parametrize(
+    ("peer", "forwarded"), [("10.0.0.1", "203.0.113.1"), ("198.51.100.77", None)]
+)
+def test_proxy_confiavel_ou_acesso_direto_nao_avisam(
+    peer: str,
+    forwarded: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(auth_dependencies, "_ultimo_aviso_de_proxy", None)
+    with caplog.at_level(logging.WARNING):
+        _origem(peer, forwarded, ("10.0.0.1",))
+
+    assert _avisos_de_proxy(caplog) == []
 
 
 def test_header_invalido_de_proxy_recusado() -> None:
@@ -228,6 +311,7 @@ def test_email_disponivel_segue_a_configuracao_de_envio(ligado: bool) -> None:
         ),
         ("/api/account-deletion/confirm", "entrada de autenticacao invalida"),
         ("/api/me/reminders/devices", "entrada invalida"),
+        ("/api/me/feedback", "entrada invalida"),
     ],
 )
 def test_422_de_rota_com_segredo_nao_devolve_a_entrada(

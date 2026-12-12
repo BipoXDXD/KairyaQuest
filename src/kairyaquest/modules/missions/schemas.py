@@ -410,6 +410,8 @@ class MissionComplete(BaseModel):
     operacao: o mesmo identificador com outra evidencia e chave gasta.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     operation_id: TextoPersistivel = Field(
         min_length=1, max_length=TAMANHO_MAXIMO_DO_IDENTIFICADOR
     )

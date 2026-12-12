@@ -316,6 +316,25 @@ const SERVER_BUSY = {
   recovery: 'shared.apiError.serverBusy.recovery',
 }
 
+describe('describeActionFailure com a conta no teto', () => {
+  it.each([
+    ['limite_de_missoes', 'create_mission', 'limits.missions'],
+    ['limite_de_missoes', 'split_mission', 'limits.missions'],
+    ['limite_de_baralhos', 'create_mission', 'limits.decks'],
+    ['limite_de_cartoes', 'create_mission', 'limits.cards'],
+  ] as const)('%s em %s diz o teto e que a proposta continua', (code, kind, message) => {
+    const error = new ApiError('x', 422, code)
+
+    expect(describeActionFailure(error, 'confirm', kind)).toEqual({
+      message,
+      recovery: 'limits.proposalKept',
+      action: 'retry',
+    })
+    // O servidor não gravou a ação como falhou: o cartão segue aberto.
+    expect(recordedErrorCode(error)).toBeNull()
+  })
+})
+
 describe('describeActionFailure com 503 banco_ocupado', () => {
   it.each([
     ['confirm', 'create_mission'],
@@ -366,7 +385,8 @@ describe('describeActionFailure — novas tools da Fase 5', () => {
     ['tempo_esgotado', 504, 'invalidated', 'tutoring.actionFailure.evaluationTimeout.message'],
     ['avaliacao_invalida', 502, 'invalidated', 'tutoring.actionFailure.invalidEvaluation.message'],
     ['ai_unavailable', 503, 'retry', 'tutoring.actionFailure.aiUnavailable.message'],
-    ['ai_limit_exceeded', 429, 'retry', 'tutoring.actionFailure.aiLimitExceeded.message'],
+    ['ai_limit_exceeded', 429, 'retry', 'tutoring.messageFailure.aiLimit.unknown'],
+    ['ai_request_too_large', 422, 'retry', 'ai.tooLarge.evidence.message'],
   ] as const)('mapeia %s para action=%s', (code, status, expectedAction, expectedMessage) => {
     const failure = describeActionFailure(
       new ApiError('x', status, code),
@@ -375,6 +395,22 @@ describe('describeActionFailure — novas tools da Fase 5', () => {
     )
     expect(failure.action).toBe(expectedAction)
     expect(failure.message).toBe(expectedMessage)
+  })
+
+  it('o limite de uso nunca foi gravado na proposta', () => {
+    expect(recordedErrorCode(new ApiError('x', 429, 'ai_limit_exceeded'))).toBeNull()
+    expect(failedActionText('ai_limit_exceeded')).toEqual(FAILED)
+  })
+
+  it.each([
+    [20, 'tutoring.messageFailure.aiLimit.now'],
+    [3600, 'tutoring.messageFailure.aiLimit.today'],
+  ])('limite de uso com espera de %i s diz qual limite', (retryAfterSeconds, message) => {
+    const error = new ApiError('x', 429, 'ai_limit_exceeded', { retryAfterSeconds })
+    expect(describeActionFailure(error, 'confirm', 'request_reward_evaluation')).toMatchObject({
+      message,
+      action: 'retry',
+    })
   })
 
   it.each([
@@ -390,7 +426,6 @@ describe('describeActionFailure — novas tools da Fase 5', () => {
     ['avaliacao_em_andamento', false],
     ['provedor_nao_configurado', false],
     ['ai_unavailable', false],
-    ['ai_limit_exceeded', false],
   ] as const)('recordedErrorCode(%s) => gravado=%s', (code, recorded) => {
     const err = new ApiError('x', 409, code)
     expect(recordedErrorCode(err)).toBe(recorded ? code : null)

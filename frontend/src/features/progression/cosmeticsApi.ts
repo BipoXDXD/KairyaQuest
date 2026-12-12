@@ -141,7 +141,7 @@ export function parseCosmeticsRead(raw: unknown): CosmeticsRead {
 
 /** Busca o catálogo e o loadout de cosméticos (`GET /api/progress/cosmetics`). */
 export async function fetchCosmetics(signal?: AbortSignal): Promise<CosmeticsRead> {
-  return parseCosmeticsRead(await requestJson<unknown>('/progress/cosmetics', signal))
+  return parseCosmeticsRead(await requestJson('/progress/cosmetics', signal))
 }
 
 /** Atualiza o loadout de cosméticos (`PATCH /api/progress/cosmetics`). */
@@ -150,7 +150,7 @@ export async function updateCosmetics(
   scope?: SessionScope,
 ): Promise<CosmeticsRead> {
   return parseCosmeticsRead(
-    await patchJson<unknown>('/progress/cosmetics', payload, {
+    await patchJson('/progress/cosmetics', payload, {
       timeoutMs: MUTATION_TIMEOUT_MS,
       scope,
     }),

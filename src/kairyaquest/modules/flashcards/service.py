@@ -41,7 +41,11 @@ from kairyaquest.modules.flashcards.schemas import (
 )
 from kairyaquest.modules.flashcards.snapshot import build_deck_snapshot
 from kairyaquest.modules.missions.models import Mission
+from kairyaquest.modules.users.account_limits import exigir_espaco
 from kairyaquest.modules.users.auth_domain import AuthenticatedAccount
+
+MAX_BARALHOS_ATIVOS = 100
+MAX_CARTOES_ATIVOS = 5_000
 
 _EXPORT_FORMATS: dict[ImportFormat, tuple[str, str]] = {
     "json": ("application/json; charset=utf-8", "json"),
@@ -59,6 +63,36 @@ class ExportedDeck:
     filename: str
 
 
+def _exigir_vaga_de_baralho(session: Session, user_id: int) -> None:
+    """`record_operation_or_replay` ja travou a conta, aqui e nos cartoes."""
+    ativos = session.scalars(
+        select(func.count())
+        .select_from(FlashcardDeck)
+        .where(FlashcardDeck.user_id == user_id, FlashcardDeck.archived_at.is_(None))
+    ).one()
+    exigir_espaco(
+        usados=ativos,
+        novos=1,
+        limite=MAX_BARALHOS_ATIVOS,
+        codigo="limite_de_baralhos",
+    )
+
+
+def _exigir_vaga_de_cartoes(session: Session, user_id: int, *, novos: int) -> None:
+    """Arquivar o baralho arquiva os cartoes dele: basta olhar o cartao."""
+    ativos = session.scalars(
+        select(func.count())
+        .select_from(Flashcard)
+        .where(Flashcard.user_id == user_id, Flashcard.archived_at.is_(None))
+    ).one()
+    exigir_espaco(
+        usados=ativos,
+        novos=novos,
+        limite=MAX_CARTOES_ATIVOS,
+        codigo="limite_de_cartoes",
+    )
+
+
 def create_deck(
     session: Session,
     *,
@@ -68,11 +102,15 @@ def create_deck(
 ) -> DeckRead:
     """Cria um baralho privado de forma idempotente pelo `operation_id`."""
     if data.mission_id is not None:
+        # A trava que a FK pediria no INSERT, antes da trava da conta: a conclusao
+        # trava a missao e depois a conta, e a ordem inversa seria deadlock.
         mission_exists = session.scalar(
-            select(Mission.id).where(
+            select(Mission.id)
+            .where(
                 Mission.id == data.mission_id,
                 Mission.user_id == user_id,
             )
+            .with_for_update(read=True, key_share=True)
         )
         if mission_exists is None:
             raise FlashcardNaoEncontradoError(
@@ -86,6 +124,7 @@ def create_deck(
     created_holder: list[FlashcardDeck] = []
 
     def _create() -> list[int]:
+        _exigir_vaga_de_baralho(session, user_id)
         now = instante_em_utc(clock())
         deck = FlashcardDeck(
             user_id=user_id,
@@ -221,6 +260,7 @@ def create_cards(
     )
 
     def _create() -> list[int]:
+        _exigir_vaga_de_cartoes(session, user_id, novos=len(data.cards))
         now = instante_em_utc(clock())
         cards = [
             Flashcard(
@@ -494,6 +534,8 @@ def import_deck(
     created_holder: list[FlashcardDeck] = []
 
     def _create() -> list[int]:
+        _exigir_vaga_de_baralho(session, user_id)
+        _exigir_vaga_de_cartoes(session, user_id, novos=len(parsed.cards))
         now = instante_em_utc(clock())
         deck = FlashcardDeck(
             user_id=user_id,

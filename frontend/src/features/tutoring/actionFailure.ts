@@ -1,7 +1,9 @@
+import { queueFailureText } from '../../shared/ai'
 import { ApiError } from '../../shared/api/client'
 import { type FailureLead, leadFor } from '../../shared/api/transportFailure'
 import type { MessageKey } from '../../shared/i18n/catalog'
-import { type FailureText, serverBusyText } from '../../shared/i18n/failureText'
+import { aiLimitText, type FailureText, serverBusyText } from '../../shared/i18n/failureText'
+import { limitReachedKey } from '../../shared/i18n/limitText'
 import {
   MAX_DEADLINE_DAYS,
   MAX_ESTIMATE_MINUTES,
@@ -35,10 +37,17 @@ export type DecisionAction =
   'retry' | 'retry-with-new-operation' | 'refresh' | 'expired' | 'invalidated' | 'out-of-bounds'
 
 /** O texto (chaves do catalogo) e a acao que decide o cartao. */
-export type ActionFailure = FailureText & { action: DecisionAction }
+export type ActionFailure = FailureText & {
+  action: DecisionAction
+  /** A pessoa saiu da fila por escolha: não é erro. */
+  left?: true
+}
+
+/** O limite de uso fica fora do mapa: o texto depende do `Retry-After` (`aiLimitText`). */
+type MappedActionErrorCode = Exclude<ActionErrorCode, 'ai_limit_exceeded'>
 
 /** Exportado so para o teste conferir as chaves no catalogo. */
-export const ACTION_FAILURE_BY_CODE: Readonly<Record<ActionErrorCode, ActionFailure>> = {
+export const ACTION_FAILURE_BY_CODE: Readonly<Record<MappedActionErrorCode, ActionFailure>> = {
   operacao_reutilizada: {
     message: 'tutoring.actionFailure.reusedOperation.message',
     recovery: 'tutoring.actionFailure.reusedOperation.recovery',
@@ -153,13 +162,14 @@ export const ACTION_FAILURE_BY_CODE: Readonly<Record<ActionErrorCode, ActionFail
     recovery: 'tutoring.actionFailure.askNewProposal',
     action: 'invalidated',
   },
-  ai_unavailable: {
-    message: 'tutoring.actionFailure.aiUnavailable.message',
-    recovery: 'tutoring.actionFailure.tryAgainMoment',
+  // Nada foi gravado na proposta, e a entrega ja feita nao muda de tamanho.
+  ai_request_too_large: {
+    message: 'ai.tooLarge.evidence.message',
+    recovery: 'ai.tooLarge.evidence.recovery',
     action: 'retry',
   },
-  ai_limit_exceeded: {
-    message: 'tutoring.actionFailure.aiLimitExceeded.message',
+  ai_unavailable: {
+    message: 'tutoring.actionFailure.aiUnavailable.message',
     recovery: 'tutoring.actionFailure.tryAgainMoment',
     action: 'retry',
   },
@@ -253,7 +263,7 @@ const UNCONFIRMED_REJECT: UnconfirmedText = {
   recovery: 'tutoring.actionFailure.unconfirmedReject.recovery',
 }
 
-function isActionErrorCode(code: string): code is ActionErrorCode {
+function isActionErrorCode(code: string): code is MappedActionErrorCode {
   return Object.hasOwn(ACTION_FAILURE_BY_CODE, code)
 }
 
@@ -262,7 +272,7 @@ function isActionErrorCode(code: string): code is ActionErrorCode {
  * erro, ou `null` se a acao nao mudou. A tela espelha a acao gravada sem outra
  * ida a rede.
  */
-export function recordedErrorCode(error: unknown): ActionErrorCode | null {
+export function recordedErrorCode(error: unknown): MappedActionErrorCode | null {
   if (error instanceof ApiError && error.code !== null && isActionErrorCode(error.code)) {
     return RECORDS[ACTION_FAILURE_BY_CODE[error.code].action] ? error.code : null
   }
@@ -280,8 +290,20 @@ export function describeActionFailure(
   attempted: 'confirm' | 'reject',
   kind: ActionRead['kind'],
 ): ActionFailure {
+  const queue = queueFailureText(error, 'ai.queue.saved.evidence')
+  if (queue !== null) {
+    return { ...queue, action: 'retry' }
+  }
+  if (error instanceof ApiError && error.code === 'ai_limit_exceeded') {
+    return { ...aiLimitText(error), action: 'retry' }
+  }
   if (error instanceof ApiError && error.code !== null && isActionErrorCode(error.code)) {
     return ACTION_FAILURE_BY_CODE[error.code]
+  }
+  // A conta no teto: nada foi gravado, e a proposta vale quando houver espaco.
+  const limit = limitReachedKey(error)
+  if (limit !== null) {
+    return { message: limit, recovery: 'limits.proposalKept', action: 'retry' }
   }
   // Banco ocupado: a decisao nao foi gravada, e repetir e seguro.
   const busy = serverBusyText(error)

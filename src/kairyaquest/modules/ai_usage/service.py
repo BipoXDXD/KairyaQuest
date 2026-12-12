@@ -8,17 +8,24 @@ criação e recuperação pré-despacho. Não há HTTP, commit ou rollback escon
 
 import logging
 import math
+import threading
+from collections import Counter
+from collections.abc import Iterator
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from kairyaquest.core.clock import Clock
+from kairyaquest.modules.ai_usage.dependencies import get_ai_queue
 from kairyaquest.modules.ai_usage.domain import (
+    FULL_MINUTE_TOKENS,
+    MAX_DAILY_REFUNDS,
+    TYPICAL_REQUEST_TOKENS,
     AIObservedUsage,
     AIOutcome,
     AIPolicy,
@@ -29,12 +36,15 @@ from kairyaquest.modules.ai_usage.domain import (
 )
 from kairyaquest.modules.ai_usage.errors import (
     AILimitExceededError,
+    AIRequestTooLargeError,
     AIReservationConflictError,
     AIReservationNotFoundError,
     AIReservationStateError,
     AIUnavailableError,
 )
 from kairyaquest.modules.ai_usage.models import AIReservationRecord, AIUsageBucket
+from kairyaquest.modules.ai_usage.queue import Capacity
+from kairyaquest.modules.ai_usage.schemas import QuotaRead
 from kairyaquest.modules.users.models import User
 
 _SAO_PAULO = ZoneInfo("America/Sao_Paulo")
@@ -51,6 +61,24 @@ _TERMINAL = frozenset(
 _DISPATCHED_HOLDING_SLOT = frozenset(
     {AIReservationState.DISPATCHING, AIReservationState.UNKNOWN}
 )
+
+
+class _OncePerDay:
+    """Deixa passar a primeira chamada de cada dia, neste processo."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._day: datetime | None = None
+
+    def first(self, day: datetime) -> bool:
+        with self._lock:
+            if self._day == day:
+                return False
+            self._day = day
+            return True
+
+
+_exhausted_warning = _OncePerDay()
 
 
 def _bucket(
@@ -89,6 +117,22 @@ def _now(clock: Clock) -> datetime:
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("relogio de IA deve conter fuso")
     return now.astimezone(UTC)
+
+
+def _windows(now: datetime) -> tuple[datetime, datetime, datetime]:
+    """O comeco e o fim do dia de Sao Paulo, e o comeco do minuto, em UTC."""
+    day = now.astimezone(_SAO_PAULO).replace(hour=0, minute=0, second=0, microsecond=0)
+    day_end = day + timedelta(days=1)
+    return (
+        day.astimezone(UTC),
+        day_end.astimezone(UTC),
+        now.replace(second=0, microsecond=0),
+    )
+
+
+def _enabled(policy: AIPolicy) -> bool:
+    """Um limite zerado desliga a IA inteira."""
+    return all(getattr(policy, field.name) > 0 for field in fields(policy))
 
 
 def _keys(user_id: int, day: datetime, minute: datetime) -> tuple[str, ...]:
@@ -145,6 +189,15 @@ def _log_finalized(record: AIReservationRecord, outcome: str) -> None:
     )
 
 
+def _expired_holding_slot(now: datetime) -> tuple[ColumnElement[bool], ...]:
+    return (
+        AIReservationRecord.state.in_(
+            {AIReservationState.RESERVED, *_DISPATCHED_HOLDING_SLOT}
+        ),
+        AIReservationRecord.expires_at <= now,
+    )
+
+
 def _expire(session: Session, now: datetime) -> list[AIReservationRecord]:
     """Recolhe as vagas vencidas de todos os alunos, sob a trava global.
 
@@ -156,12 +209,7 @@ def _expire(session: Session, now: datetime) -> list[AIReservationRecord]:
     """
     expired = session.scalars(
         select(AIReservationRecord)
-        .where(
-            AIReservationRecord.state.in_(
-                {AIReservationState.RESERVED, *_DISPATCHED_HOLDING_SLOT}
-            ),
-            AIReservationRecord.expires_at <= now,
-        )
+        .where(*_expired_holding_slot(now))
         .order_by(AIReservationRecord.id)
         .execution_options(populate_existing=True)
     ).all()
@@ -234,45 +282,134 @@ def _replay(
     return dto
 
 
-def _check_limits(
+def _used(
+    session: Session, keys: tuple[str, ...], now: datetime
+) -> Counter[tuple[str, str]]:
+    """O uso de cada bucket, por contador, sem trava.
+
+    Desconta o que `_expire` devolveria agora: ele so roda quando alguem reserva.
+    """
+    used: Counter[tuple[str, str]] = Counter()
+    for bucket in session.execute(
+        select(
+            AIUsageBucket.key,
+            AIUsageBucket.requests,
+            AIUsageBucket.tokens,
+            AIUsageBucket.active,
+        ).where(AIUsageBucket.key.in_(keys))
+    ):
+        used[bucket.key, "requests"] = bucket.requests
+        used[bucket.key, "tokens"] = bucket.tokens
+        used[bucket.key, "active"] = bucket.active
+    for record in session.execute(
+        select(
+            AIReservationRecord.user_id,
+            AIReservationRecord.state,
+            AIReservationRecord.accounted_tokens,
+            AIReservationRecord.day_start,
+            AIReservationRecord.minute_start,
+        ).where(*_expired_holding_slot(now))
+    ):
+        for key in _keys(record.user_id, record.day_start, record.minute_start):
+            if key.endswith(":concurrency"):
+                used[key, "active"] -= 1
+            elif record.state == AIReservationState.RESERVED:
+                used[key, "requests"] -= 1
+                used[key, "tokens"] -= record.accounted_tokens
+    return used
+
+
+def _is_daily(limit: str) -> bool:
+    return "_daily_" in limit
+
+
+def _exceeded_limits(
     session: Session,
     user_id: int,
     policy: AIPolicy,
-    estimate: int,
-    day: datetime,
-    minute: datetime,
     now: datetime,
-) -> None:
+    *,
+    day_tokens: int,
+    minute_tokens: int,
+) -> Iterator[str]:
+    """Os limites que um pedido estoura; os do dia, antes."""
+    day, _, minute = _windows(now)
     keys = _keys(user_id, day, minute)
-    day_end = (day.astimezone(_SAO_PAULO) + timedelta(days=1)).astimezone(UTC)
-    daily_retry = max(1, math.ceil((day_end - now).total_seconds()))
-    minute_retry = max(
-        1, math.ceil((minute + timedelta(minutes=1) - now).total_seconds())
-    )
+    used = _used(session, keys, now)
     checks = (
-        ("user_daily_requests", keys[4], "requests", 1, daily_retry),
-        ("global_daily_requests", keys[1], "requests", 1, daily_retry),
-        ("user_daily_tokens", keys[4], "tokens", estimate, daily_retry),
-        ("global_daily_tokens", keys[1], "tokens", estimate, daily_retry),
-        ("global_requests_per_minute", keys[2], "requests", 1, minute_retry),
-        ("global_tokens_per_minute", keys[2], "tokens", estimate, minute_retry),
-        ("user_concurrency", keys[3], "active", 1, 1),
-        ("global_concurrency", keys[0], "active", 1, 1),
+        ("user_daily_requests", keys[4], "requests", 1),
+        ("global_daily_requests", keys[1], "requests", 1),
+        ("user_daily_tokens", keys[4], "tokens", day_tokens),
+        ("global_daily_tokens", keys[1], "tokens", day_tokens),
+        ("global_requests_per_minute", keys[2], "requests", 1),
+        ("global_tokens_per_minute", keys[2], "tokens", minute_tokens),
+        ("user_concurrency", keys[3], "active", 1),
+        ("global_concurrency", keys[0], "active", 1),
     )
-    for field, key, counter, cost, retry in checks:
-        bucket = _bucket(session, key)
-        used = 0 if bucket is None else getattr(bucket, counter)
-        if used + cost > getattr(policy, field):
-            _log.warning(
-                "ai_limit_exceeded",
-                extra={
-                    "event": "ai_limit_exceeded",
-                    "limit": field,
-                    "retry_after": retry,
-                    "outcome": "limit_exceeded",
-                },
-            )
-            raise AILimitExceededError(limit=field, retry_after=retry)
+    for limit, key, counter, cost in checks:
+        if used[key, counter] + cost > getattr(policy, limit):
+            yield limit
+
+
+def _check_limits(
+    session: Session, user_id: int, policy: AIPolicy, estimate: int, now: datetime
+) -> None:
+    """Recusa pelos limites e, cabendo neles, por falta da vez na fila.
+
+    A recusa curta, que a fila resolve, deixa nela quanto este pedido precisa. O
+    pedido maior que o minuto inteiro nunca caberia: sai da fila, sem espera.
+    """
+    queue = get_ai_queue()
+    if estimate > policy.global_tokens_per_minute:
+        queue.never_fits(user_id)
+        _log.warning(
+            "ai_request_too_large",
+            extra={
+                "event": "ai_request_too_large",
+                "estimated_tokens": estimate,
+                "outcome": "too_large",
+            },
+        )
+        raise AIRequestTooLargeError()
+    limit = next(
+        _exceeded_limits(
+            session,
+            user_id,
+            policy,
+            now,
+            day_tokens=estimate,
+            minute_tokens=estimate,
+        ),
+        None,
+    )
+    if limit is None:
+        if queue.may_start(user_id):
+            return
+        limit = "queue"
+    _, day_end, minute = _windows(now)
+    if _is_daily(limit):
+        queue.refused(user_id)
+        seconds = (day_end - now).total_seconds()
+    else:
+        queue.remember_need(user_id, estimate)
+        seconds = (
+            1.0
+            if limit.endswith("_concurrency")
+            else (minute + timedelta(minutes=1) - now).total_seconds()
+        )
+        # Quem desperdicou a vez nao entra na fila antes disto.
+        seconds = max(seconds, queue.benched_for(user_id))
+    retry = max(1, math.ceil(seconds))
+    _log.warning(
+        "ai_limit_exceeded",
+        extra={
+            "event": "ai_limit_exceeded",
+            "limit": limit,
+            "retry_after": retry,
+            "outcome": "limit_exceeded",
+        },
+    )
+    raise AILimitExceededError(limit=limit, retry_after=retry)
 
 
 def reserve_ai_request(
@@ -298,8 +435,7 @@ def reserve_ai_request(
     # Uma leitura sem trava apenas evita criar buckets na configuração ausente.
     # Qualquer decisão de replay é refeita dentro da seção serializada.
     existing = _scoped(session, user_id, kind, operation_id)
-    enabled = all(getattr(policy, field.name) > 0 for field in fields(policy))
-    if existing is None and not enabled:
+    if existing is None and not _enabled(policy):
         _log.warning(
             "ai_reservation_unavailable",
             extra={
@@ -315,11 +451,9 @@ def reserve_ai_request(
         return _replay(existing, fingerprint, estimated_input_tokens, max_output_tokens)
     now = _now(clock)
     expired = _expire(session, now)
-    local = now.astimezone(_SAO_PAULO)
-    day = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
-    minute = now.replace(second=0, microsecond=0)
+    day, _, minute = _windows(now)
     estimate = estimated_input_tokens + max_output_tokens
-    _check_limits(session, user_id, policy, estimate, day, minute, now)
+    _check_limits(session, user_id, policy, estimate, now)
     record = AIReservationRecord(
         id=uuid4(),
         user_id=user_id,
@@ -337,6 +471,7 @@ def reserve_ai_request(
     )
     session.add(record)
     _adjust(session, record, requests=1, tokens=estimate, active=1)
+    get_ai_queue().started(user_id)
     for old in expired:
         _log_finalized(old, AIReservationState.EXPIRED.value)
     _log.info(
@@ -401,6 +536,27 @@ def mark_ai_dispatched(
     )
 
 
+def _refunds_of_the_day(
+    session: Session, record: AIReservationRecord, user_day: AIUsageBucket
+) -> int:
+    """Quantos pedidos ja voltaram ao aluno no dia desta reserva.
+
+    Toda reserva soma um pedido ao balde do dia, e so a liberada ou a devolucao
+    o tiram: a diferenca entre as nao liberadas e o balde sao as devolucoes.
+    """
+    charged = session.scalar(
+        select(func.count())
+        .select_from(AIReservationRecord)
+        .where(
+            AIReservationRecord.user_id == record.user_id,
+            AIReservationRecord.day_start == record.day_start,
+            AIReservationRecord.state != AIReservationState.RELEASED,
+        )
+    )
+    assert charged is not None
+    return charged - user_day.requests
+
+
 def finalize_ai_request(
     session: Session,
     *,
@@ -408,13 +564,26 @@ def finalize_ai_request(
     outcome: AIOutcome,
     observed_usage: AIObservedUsage | None,
     clock: Clock,
+    refund_user_request: bool = False,
 ) -> None:
     """Liquida uma vez.
 
     UNKNOWN retém o custo até a reconciliação e a vaga até o prazo da resposta.
     Sobre EXPIRED, cuja vaga já voltou, só o custo e o estado final mudam.
+
+    `refund_user_request` devolve o pedido ao dia do aluno, quando o provedor
+    falhou sem entregar nada, ate `MAX_DAILY_REFUNDS` por dia. O total global
+    fica: a Groq pode ter contado.
     """
     outcome = AIOutcome(outcome)
+    if refund_user_request and (
+        outcome != AIOutcome.FAILED
+        or (
+            observed_usage is not None
+            and observed_usage.input_tokens + observed_usage.output_tokens > 0
+        )
+    ):
+        raise ValueError("devolucao do pedido exige falha sem consumo")
     if outcome == AIOutcome.NOT_DISPATCHED and observed_usage is not None:
         if observed_usage.input_tokens + observed_usage.output_tokens > 0:
             raise AIReservationStateError()
@@ -476,11 +645,83 @@ def finalize_ai_request(
         active=0 if unknown or expired else -1,
     )
     record.accounted_tokens = accounted
+    if refund_user_request:
+        key = _keys(record.user_id, record.day_start, record.minute_start)[4]
+        user_day = _bucket(session, key)
+        assert user_day is not None
+        if _refunds_of_the_day(session, record, user_day) < MAX_DAILY_REFUNDS:
+            user_day.requests -= 1
+            user_day.tokens -= accounted
     if record.state != target:
         record.finished_at = now
     record.state = target
     session.flush()
     _log_finalized(record, outcome.value)
+
+
+def read_quota(
+    session: Session, *, user_id: int, policy: AIPolicy, clock: Clock
+) -> QuotaRead:
+    """Os pedidos do aluno hoje e se uma pergunta típica ainda cabe no global."""
+    now = _now(clock)
+    day, day_end, minute = _windows(now)
+    keys = _keys(user_id, day, minute)
+    global_day, user_day = keys[1], keys[4]
+    counts = _used(session, (global_day, user_day), now)
+    enabled = _enabled(policy)
+    limit = policy.user_daily_requests if enabled else 0
+    used = counts[user_day, "requests"]
+    exhausted = (
+        counts[global_day, "requests"] >= policy.global_daily_requests
+        or counts[global_day, "tokens"] + TYPICAL_REQUEST_TOKENS
+        > policy.global_daily_tokens
+    )
+    # Esgotada, a tela nem envia o pedido: sem este aviso ninguem saberia.
+    if enabled and exhausted and _exhausted_warning.first(day):
+        _log.warning(
+            "ai_service_exhausted",
+            extra={"event": "ai_service_exhausted", "outcome": "limit_exceeded"},
+        )
+    return QuotaRead(
+        limit=limit,
+        used=used,
+        remaining=max(0, limit - used),
+        resets_at=day_end,
+        service_exhausted=not enabled or exhausted,
+    )
+
+
+def read_capacity(
+    session: Session,
+    *,
+    user_id: int,
+    tokens: int | None,
+    policy: AIPolicy,
+    clock: Clock,
+) -> Capacity:
+    """Se um pedido de `tokens` caberia agora. Não trava, não grava, não registra.
+
+    Com `None`, quanto o pedido precisa é desconhecido: o dia é medido com uma
+    pergunta típica, para não recusar à toa, e o minuto precisa estar livre.
+    """
+    if not _enabled(policy):
+        return Capacity.DAILY_LIMIT
+    full_minute = min(FULL_MINUTE_TOKENS, policy.global_tokens_per_minute)
+    limits = set(
+        _exceeded_limits(
+            session,
+            user_id,
+            policy,
+            _now(clock),
+            day_tokens=TYPICAL_REQUEST_TOKENS if tokens is None else tokens,
+            minute_tokens=full_minute if tokens is None else tokens,
+        )
+    )
+    if any(_is_daily(limit) for limit in limits):
+        return Capacity.DAILY_LIMIT
+    if "user_concurrency" in limits:
+        return Capacity.OWN_REQUEST
+    return Capacity.BUSY if limits else Capacity.AVAILABLE
 
 
 def settle_and_delete_account_usage(

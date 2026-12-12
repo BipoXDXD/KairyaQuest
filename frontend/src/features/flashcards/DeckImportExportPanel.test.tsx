@@ -98,6 +98,8 @@ describe('DeckImportExportPanel', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         operation_id: 'op-1',
         deck: {
@@ -222,6 +224,8 @@ describe('DeckImportExportPanel', () => {
       [new SyncBlockedByUpdateError(), /Atualização em andamento/],
       [new ApiError('reused', 409, 'flashcard_operacao_reutilizada'), /já foi enviada/],
       [new ApiError('invalid', 422, null), /Revise o formato/],
+      [new ApiError('decks', 422, 'limite_de_baralhos'), /100 baralhos ativos/],
+      [new ApiError('cards', 422, 'limite_de_cartoes'), /5\.000 cartões ativos/],
       [new ApiError('invalid-code', 400, 'flashcard_importacao_invalida'), /Revise o formato/],
       [new ApiError('server', 500, null), /Não foi possível importar/],
       [new Error('boom'), /Não foi possível importar/],

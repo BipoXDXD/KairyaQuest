@@ -1,7 +1,16 @@
 import { useCallback, useRef, useState } from 'react'
+import { useAiTurn } from '../../shared/ai'
+import { object, decodeResponse, nullable } from '../../shared/api/decode'
+import { evaluationSummary, optional, reward } from '../../shared/ai/evaluation'
 import { EVALUATION_TIMEOUT_MS, postJson } from '../../shared/api/client'
+import type { SessionScope } from '../../shared/types/account'
 import { describeEvaluationFailure, type EvaluationFailure } from './evaluationFailure'
 import type { EvaluationResult } from './types'
+
+const evaluationResult = object<EvaluationResult>({
+  evaluation: evaluationSummary,
+  reward: optional(nullable(reward)),
+})
 
 /** Os estados do pedido de avaliacao de UMA missao, como uniao discriminada. */
 export type EvaluationRequestState =
@@ -14,6 +23,12 @@ export interface UseRequestEvaluationResult {
   state: EvaluationRequestState
   /** Pede a avaliacao. Depois de uma falha, e tambem o "tentar de novo". */
   request: () => void
+  /** Quantos estão na frente na fila da Kairya, ou `null` fora da espera. */
+  waiting: number | null
+  /** O último pedido terminou sem se saber se o servidor tem o veredito. */
+  resultUnknown: boolean
+  /** Sai da fila. A entrega continua guardada. */
+  cancelWaiting: () => void
 }
 
 /**
@@ -37,9 +52,11 @@ export function useRequestEvaluation(
   missionId: number,
   onRewarded?: () => void,
   onResult?: (result: EvaluationResult) => void,
+  scope?: SessionScope,
 ): UseRequestEvaluationResult {
   const [state, setState] = useState<EvaluationRequestState>({ status: 'idle' })
   const inFlight = useRef(false)
+  const { waiting, unknownOperation, run, cancel } = useAiTurn(scope)
 
   const request = useCallback(() => {
     if (inFlight.current) {
@@ -48,10 +65,12 @@ export function useRequestEvaluation(
     inFlight.current = true
     setState({ status: 'requesting' })
 
-    postJson<EvaluationResult>(
-      `/missions/${String(missionId)}/evaluation`,
-      {},
-      { timeoutMs: EVALUATION_TIMEOUT_MS },
+    // O prazo é de cada POST: a espera na fila não o consome.
+    const path = `/missions/${String(missionId)}/evaluation`
+    run(path, () =>
+      postJson(path, {}, { timeoutMs: EVALUATION_TIMEOUT_MS }).then((value) =>
+        decodeResponse(evaluationResult, value),
+      ),
     )
       .then((result) => {
         setState({ status: 'done', result })
@@ -77,7 +96,13 @@ export function useRequestEvaluation(
       .finally(() => {
         inFlight.current = false
       })
-  }, [missionId, onRewarded, onResult])
+  }, [missionId, onRewarded, onResult, run])
 
-  return { state, request }
+  return {
+    state,
+    request,
+    waiting,
+    resultUnknown: unknownOperation !== null,
+    cancelWaiting: cancel,
+  }
 }

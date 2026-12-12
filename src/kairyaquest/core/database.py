@@ -23,6 +23,7 @@ from fastapi import Depends
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.engine.interfaces import DBAPIConnection, Dialect
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolEsgotadoError
 from sqlalchemy.orm import Session
@@ -121,6 +122,27 @@ def _configurar_sessao(
         conexao_dbapi.autocommit = autocommit_anterior
 
 
+# Marca no erro do driver que a conexao nem chegou a abrir: nada foi pedido ao
+# banco. O psycopg levanta o mesmo `OperationalError`, sem SQLSTATE, para isto e
+# para uma conexao perdida durante o COMMIT, em que nao se sabe se gravou. Marca, e
+# nao subclasse: o roteiro de avaliacao da Kairya importa este modulo sem o driver.
+_MARCA_DE_FALHA_AO_CONECTAR = "_kairyaquest_falha_ao_conectar"
+
+
+def _conectar(
+    dialeto: Dialect,
+    _registro: ConnectionPoolEntry,
+    posicionais: tuple[Any, ...],
+    nomeados: dict[str, Any],
+) -> DBAPIConnection:
+    """Abre a conexao no lugar do SQLAlchemy, para marcar a falha na origem."""
+    try:
+        return dialeto.connect(*posicionais, **nomeados)
+    except dialeto.loaded_dbapi.OperationalError as erro:
+        setattr(erro, _MARCA_DE_FALHA_AO_CONECTAR, True)
+        raise
+
+
 # As falhas em que o banco cortou uma espera por um teto da sessao (ADR 0001):
 # 55P03 lock_not_available, 57014 query_canceled (statement_timeout), 40P01
 # deadlock_detected e 25P03 idle_in_transaction_session_timeout. A transacao
@@ -128,10 +150,13 @@ def _configurar_sessao(
 # em `main.py`, porque dois consumidores as classificam: os handlers HTTP e a
 # gravacao final da tutoria, que roda dentro de um stream ja aberto (#177) e
 # nao pode importar `main.py`.
+# 53300 too_many_connections e 57P03 cannot_connect_now sao o servidor sem vaga ou
+# ainda subindo. 57P01 admin_shutdown (reinicio do banco) tem regra propria abaixo.
 SQLSTATE_DA_TRANSACAO_OCIOSA = "25P03"
 SQLSTATES_TRANSITORIOS = frozenset(
-    {"55P03", "57014", "40P01", SQLSTATE_DA_TRANSACAO_OCIOSA}
+    {"55P03", "57014", "40P01", SQLSTATE_DA_TRANSACAO_OCIOSA, "53300", "57P03"}
 )
+SQLSTATE_DO_REINICIO = "57P01"
 
 
 def sqlstate_de(erro: BaseException) -> str | None:
@@ -141,20 +166,46 @@ def sqlstate_de(erro: BaseException) -> str | None:
     return getattr(erro.orig, "sqlstate", None)
 
 
+def _falhou_ao_conectar(erro: BaseException) -> bool:
+    return isinstance(erro, DBAPIError) and getattr(
+        erro.orig, _MARCA_DE_FALHA_AO_CONECTAR, False
+    )
+
+
+def _reinicio_fora_do_commit(erro: BaseException) -> bool:
+    """O banco reiniciou no meio de um comando: a transacao foi desfeita.
+
+    No COMMIT o erro chega sem instrucao, e ali nao se sabe se gravou.
+    """
+    return (
+        isinstance(erro, DBAPIError)
+        and erro.statement is not None
+        and sqlstate_de(erro) == SQLSTATE_DO_REINICIO
+    )
+
+
 def e_falha_transitoria_do_banco(erro: BaseException) -> bool:
-    """Um corte por teto da sessao, ou o pool que nao entregou conexao no
-    `pool_timeout` -- o `TimeoutError` do pool nao e `DBAPIError`, mas e o
-    mesmo "tente de novo em instantes"."""
+    """Um corte por teto da sessao, o banco fora do ar, ou o pool que nao
+    entregou conexao no `pool_timeout` -- o `TimeoutError` do pool nao e
+    `DBAPIError`, mas e o mesmo "tente de novo em instantes".
+
+    So entra o que garante que nada foi gravado."""
     return (
         isinstance(erro, PoolEsgotadoError)
         or sqlstate_de(erro) in SQLSTATES_TRANSITORIOS
+        or _falhou_ao_conectar(erro)
+        or _reinicio_fora_do_commit(erro)
     )
 
 
 def motivo_da_falha_transitoria(erro: BaseException) -> str:
-    """O que um log pode dizer da falha: so o SQLSTATE, ou "pool esgotado".
+    """O que um log pode dizer da falha: so o SQLSTATE, "pool esgotado" ou "sem
+    conexao com o banco".
 
-    Nunca `str(erro)`: a mensagem do SQLAlchemy traz a instrucao SQL."""
+    Nunca `str(erro)`: a mensagem do SQLAlchemy traz a instrucao SQL, e a da
+    conexao, o endereco do banco."""
+    if _falhou_ao_conectar(erro):
+        return "sem conexao com o banco"
     sqlstate = sqlstate_de(erro)
     return "pool esgotado" if sqlstate is None else f"sqlstate {sqlstate}"
 
@@ -164,6 +215,7 @@ def create_engine_from_url(
     poolclass: type[Pool] | None = None,
     limites: LimitesDaSessao | None = None,
     pool_timeout: int | None = None,
+    connect_timeout: int | None = None,
 ) -> Engine:
     """Cria a engine -- e e o UNICO lugar onde uma engine desta base nasce: a
     aplicacao, a suite de testes e o Alembic passam por aqui, e por isso
@@ -182,6 +234,9 @@ def create_engine_from_url(
     `limites` so chega preenchido por `get_engine`: a aplicacao tem tetos de
     sessao, e o Alembic e a suite nao (uma migracao longa nao pode ser cortada).
 
+    `connect_timeout`, em segundos, limita a espera para ABRIR a conexao; `None`
+    fica com o padrao do driver.
+
     O listener nao abre conexao: roda so quando o pool cria uma. A engine
     continua preguicosa, e os testes que dependem disso (a guarda do banco de
     teste so le `engine.url`) continuam valendo."""
@@ -198,6 +253,9 @@ def create_engine_from_url(
         )
     )
     argumentos_do_pool = {"pool_timeout": timeout_do_pool} if poolclass is None else {}
+    argumentos_da_conexao = (
+        {} if connect_timeout is None else {"connect_timeout": connect_timeout}
+    )
     # `hide_parameters`: a mensagem de um erro de banco traria os valores
     # ligados a instrucao -- o texto da missao, a pergunta --, e essa mensagem
     # chega ao log de um 500 (#166).
@@ -206,8 +264,10 @@ def create_engine_from_url(
         pool_pre_ping=True,
         poolclass=poolclass,
         hide_parameters=True,
+        connect_args=argumentos_da_conexao,
         **argumentos_do_pool,
     )
+    event.listen(engine, "do_connect", _conectar)
     event.listen(engine, "connect", partial(_configurar_sessao, limites=limites))
     return engine
 
@@ -238,6 +298,7 @@ def get_engine() -> Engine:
                 _engine = create_engine_from_url(
                     settings.database_url,
                     limites=LimitesDaSessao.da_configuracao(settings),
+                    connect_timeout=settings.db_connect_timeout_seconds,
                 )
     return _engine
 

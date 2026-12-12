@@ -184,8 +184,9 @@
     padding: 12px 16px;
   }
 
+  /* Só enfeite: a altura vai para a conversa e para os pedidos que restam. */
   .tutor-portrait[data-size='scene'] {
-    height: 48px;
+    display: none;
   }
 
   .tutor-conversation {

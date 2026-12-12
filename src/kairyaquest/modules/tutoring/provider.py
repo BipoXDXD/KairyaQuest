@@ -88,7 +88,17 @@ class Fim:
     consumo: ConsumoDoProvedor | None = None
 
 
-EventoDoProvedor = Delta | Proposta | Fim
+@dataclass(frozen=True)
+class Comecou:
+    """Chegou o primeiro pedaco de algo que ainda nao virou evento.
+
+    Uma chamada de ferramenta so sai inteira, no fim, e a recusa nao sai como
+    texto. Sem este aviso, a queda no meio delas pareceria uma falha sem conteudo
+    nenhum, que devolve o pedido ao aluno.
+    """
+
+
+EventoDoProvedor = Delta | Proposta | Comecou | Fim
 
 
 @dataclass(frozen=True)
@@ -168,11 +178,35 @@ class SaidaEstruturada:
 
 
 class ProvedorIndisponivelError(Exception):
-    """O provedor recusou ou falhou, depois das tentativas."""
+    """O provedor recusou ou falhou, depois das tentativas.
+
+    `recebeu`: numa chamada estruturada, se algum conteudo chegou antes.
+    `culpa_do_provedor`: a falha nao veio do pedido (429, 5xx ou conexao). So ela
+    devolve o pedido ao aluno; na duvida, nao devolve.
+    """
+
+    recebeu: bool = False
+
+    def __init__(self, mensagem: str, *, culpa_do_provedor: bool = False) -> None:
+        super().__init__(mensagem)
+        self.culpa_do_provedor = culpa_do_provedor
+
+    @property
+    def devolve_o_pedido(self) -> bool:
+        return self.culpa_do_provedor and not self.recebeu
 
 
 class TempoEsgotadoError(Exception):
-    """A resposta demorou mais que o limite configurado."""
+    """A resposta demorou mais que o limite configurado.
+
+    `recebeu`: como em `ProvedorIndisponivelError`.
+    """
+
+    recebeu: bool = False
+
+    @property
+    def devolve_o_pedido(self) -> bool:
+        return not self.recebeu
 
 
 class Provedor(Protocol):

@@ -29,15 +29,20 @@ from kairyaquest.modules.tutoring.service import estimar_tokens_do_turno
 TOKENS_POR_MINUTO_DA_GROQ = 8_000
 
 
+# O pior texto comum: aspas e quebras de linha dobram de tamanho no JSON.
+COM_ESCAPES = '"\n'
+
+
+@pytest.mark.parametrize("texto", ["t", COM_ESCAPES])
 @pytest.mark.parametrize("idioma", list(Idioma))
-def test_a_avaliacao_da_maior_resposta_cabe(idioma: Idioma) -> None:
+def test_a_avaliacao_da_maior_resposta_cabe(idioma: Idioma, texto: str) -> None:
     turno = montar_turno_da_avaliacao(
         Tentativa(
             mission_id=7,
             attempt=1,
-            instructions="i" * TAMANHO_MAXIMO_DO_TEXTO_DO_PLANO,
-            completion_criterion="c" * TAMANHO_MAXIMO_DO_TEXTO_DO_PLANO,
-            evidence_text="e" * TAMANHO_MAXIMO_DA_EVIDENCIA,
+            instructions=(texto * 500)[:TAMANHO_MAXIMO_DO_TEXTO_DO_PLANO],
+            completion_criterion=(texto * 500)[:TAMANHO_MAXIMO_DO_TEXTO_DO_PLANO],
+            evidence_text=(texto * 4_000)[:TAMANHO_MAXIMO_DA_EVIDENCIA],
             evidence_link="l" * TAMANHO_MAXIMO_DO_LINK,
         ),
         idioma,
@@ -47,10 +52,14 @@ def test_a_avaliacao_da_maior_resposta_cabe(idioma: Idioma) -> None:
     assert reserva <= TOKENS_POR_MINUTO_DA_GROQ
 
 
+@pytest.mark.parametrize("texto", ["t", COM_ESCAPES])
 @pytest.mark.parametrize("idioma", list(Idioma))
-def test_a_sugestao_do_maior_texto_cabe(idioma: Idioma) -> None:
+def test_a_sugestao_do_maior_texto_cabe(idioma: Idioma, texto: str) -> None:
     pedido = SuggestionCreate(
-        operation_id=UUID(int=1), subject="s" * 120, source_text="t" * 4_000, count=10
+        operation_id=UUID(int=1),
+        subject="s" * 120,
+        source_text=(texto * 4_000)[:4_000],
+        count=10,
     )
 
     entrada = _estimate_input_tokens(_build_turn(pedido, idioma))

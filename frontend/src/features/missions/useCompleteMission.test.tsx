@@ -165,6 +165,37 @@ describe('useCompleteMission', () => {
     expect(sentOperationIds(fetchMock)).toEqual([PRIMEIRA_CHAVE, PRIMEIRA_CHAVE])
   })
 
+  it.each([
+    ['sem um campo da missao', { ...concluidaResposta, xp: undefined }],
+    ['com a recompensa quebrada', { ...concluida, reward: { xp_awarded: 1 } }],
+  ])('resposta %s: segue pendente e reenvia a MESMA chave', async (_case, invalida) => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(invalida))
+      .mockResolvedValueOnce(Response.json(concluidaResposta))
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderCompletion()
+
+    act(() => {
+      result.current.complete()
+    })
+    await waitFor(() => {
+      expect(result.current.state).toMatchObject({
+        status: 'failed',
+        failure: { action: 'retry' },
+      })
+    })
+    expect(result.current.registry.isRetryPending(7)).toBe(true)
+
+    act(() => {
+      result.current.complete()
+    })
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('completed')
+    })
+    expect(sentOperationIds(fetchMock)).toEqual([PRIMEIRA_CHAVE, PRIMEIRA_CHAVE])
+  })
+
   it('depois de operacao_reutilizada, a nova tentativa usa uma chave NOVA', async () => {
     // A chave pertence a outra operacao: com ela, toda tentativa seria
     // recusada. Trocar e seguro -- a missao nao foi concluida por ela.

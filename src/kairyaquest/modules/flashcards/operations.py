@@ -6,13 +6,11 @@ from collections.abc import Callable, Mapping
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from kairyaquest.modules.flashcards.errors import FlashcardOperacaoReutilizadaError
 from kairyaquest.modules.flashcards.models import FlashcardOperation
-
-OPERATIONS_UNIQUE_CONSTRAINT = "uq_flashcard_operations_owner_operation"
+from kairyaquest.modules.users.account_limits import travar_conta
 
 
 def operation_fingerprint(kind: str, payload: Mapping[str, object]) -> str:
@@ -48,9 +46,12 @@ def record_operation_or_replay(
     """Executa `create_ids` uma unica vez por `(user_id, operation_id)`.
 
     Em reenvio com mesmo tipo e fingerprint, devolve `(result_ids, True)`.
-    Sob concorrencia real, `ON CONFLICT DO NOTHING` serializa no indice unico
-    e o perdedor reverte seu savepoint antes de ler o recibo vencedor.
+
+    Trava a conta antes de ler o recibo, e quem chama trava antes a missao ou o
+    baralho. A trava serve a duas coisas: `create_ids` conta o teto sem outra aba
+    no meio, e o reenvio que esperou a ultima vaga acha o recibo, e nao o teto.
     """
+    travar_conta(session, user_id)
     existing = session.scalar(
         select(FlashcardOperation).where(
             FlashcardOperation.user_id == user_id,
@@ -63,33 +64,15 @@ def record_operation_or_replay(
             True,
         )
 
-    with session.begin_nested() as savepoint:
-        result_ids = create_ids()
-        inserted_id = session.execute(
-            insert(FlashcardOperation)
-            .values(
-                user_id=user_id,
-                operation_id=operation_id,
-                kind=kind,
-                fingerprint=fingerprint,
-                result_ids=result_ids,
-            )
-            .on_conflict_do_nothing(constraint=OPERATIONS_UNIQUE_CONSTRAINT)
-            .returning(FlashcardOperation.id)
-        ).scalar_one_or_none()
-        if inserted_id is None:
-            savepoint.rollback()
-
-    if inserted_id is None:
-        winner = session.execute(
-            select(FlashcardOperation).where(
-                FlashcardOperation.user_id == user_id,
-                FlashcardOperation.operation_id == operation_id,
-            )
-        ).scalar_one()
-        return (
-            _validate_existing_operation(winner, kind=kind, fingerprint=fingerprint),
-            True,
+    result_ids = create_ids()
+    session.add(
+        FlashcardOperation(
+            user_id=user_id,
+            operation_id=operation_id,
+            kind=kind,
+            fingerprint=fingerprint,
+            result_ids=result_ids,
         )
-
+    )
+    session.flush()
     return result_ids, False

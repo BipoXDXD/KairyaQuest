@@ -12,8 +12,9 @@ import { latestAnswerTo } from './conversationHistory'
 import { LIMIT_RENEWED, UNKNOWN_RESULT } from './messageFailure'
 import { applyShortcut, SHORTCUT_KEYS } from './shortcuts'
 import type { ActionRead, MessageRead, MessageStatus } from './types'
-import type { UseTutorConversationResult } from './useTutorConversation'
+import { isInFlight, type UseTutorConversationResult } from './useTutorConversation'
 import type { TutorStatus } from './useTutorStatus'
+import { QueueNotice, quotaBlocks, QuotaLine, type AiQuota } from '../../shared/ai'
 import { runSyncActivity, useActivity, useFlightActivity } from '../../shared/activity/useActivity'
 import { FailureMessage } from '../../shared/i18n/FailureMessage'
 import type { MessageKey } from '../../shared/i18n/catalog'
@@ -230,6 +231,17 @@ function visibleMessages(
   return messages.filter((m) => m.status !== 'gerando' || m.reply_to_id !== questionId)
 }
 
+/**
+ * O reenvio pode só buscar uma resposta que o servidor já tem, e por isso passa
+ * mesmo com a cota zerada. A que o servidor já deu por falhada ou interrompida
+ * custaria outro pedido.
+ */
+function retryMayFetchAnswer({ send, retryTarget, messages }: UseTutorConversationResult): boolean {
+  if (send.status === 'failed') return send.resultUnknown === true
+  if (send.status === 'unknown') return true
+  return retryTarget !== null && latestAnswerTo(messages, retryTarget.clientMessageId) === undefined
+}
+
 /** O aviso e o botao abaixo dele, alinhado a esquerda (o `Button` nao estica). */
 const NOTICE = 'mt-2 flex flex-col items-start gap-2 text-sm'
 
@@ -275,11 +287,23 @@ function FailureNotice({
     )
   }
   if (send.status === 'failed' && send.failure.action !== 'unavailable') {
+    const { queue } = send.failure
     return (
       <div role="alert" data-testid="tutor-failure" className={NOTICE}>
-        <p className="text-feedback-danger">
+        {/* Sair da fila foi escolha da pessoa, e não erro: sem cor de falha. */}
+        <p className={queue === 'left' ? 'text-text-primary' : 'text-feedback-danger'}>
           <FailureMessage failure={send.failure} />
         </p>
+        {/* O campo já tem outro texto: a pergunta guardada aparece aqui. */}
+        {queue !== undefined && typed !== send.pending.content && (
+          <p
+            data-testid="tutor-waiting-question"
+            className="wrap-anywhere whitespace-pre-wrap text-text-primary"
+          >
+            <span className="text-text-muted">{t('ai.queue.waitingQuestion')} </span>
+            {send.pending.content}
+          </p>
+        )}
         {retryButton}
       </div>
     )
@@ -316,12 +340,15 @@ function FailureNotice({
  */
 export function TutorConversation({
   conversation,
+  quota = null,
   status,
   onReloadStatus,
   renderAction,
   inputRef,
 }: {
   conversation: UseTutorConversationResult & { canEdit?: boolean }
+  /** `null`: não se sabe quantos pedidos restam, e nada é bloqueado por isso. */
+  quota?: AiQuota | null
   status: TutorStatus
   onReloadStatus: () => void
   /** O cartao de uma acao proposta pela Kairya, montado pelo painel. */
@@ -333,6 +360,8 @@ export function TutorConversation({
   const counterId = useId()
   const localInputRef = useRef<HTMLTextAreaElement | null>(null)
   const pendingSelection = useRef<number | null>(null)
+  const regionRef = useRef<HTMLDivElement | null>(null)
+  const noticeRef = useRef<HTMLDivElement | null>(null)
   const { send, length } = conversation
   const unavailable =
     status.status === 'unavailable' ||
@@ -341,7 +370,9 @@ export function TutorConversation({
   const inputDisabled = unavailable || dailyLimitReached || status.status !== 'available'
   const canEdit = conversation.canEdit ?? true
   const readOnly = activitySnapshot.frozen || !canEdit
-  const busy = send.status === 'sending' || send.status === 'writing'
+  const busy = isInFlight(send)
+  const blocked = quotaBlocks(quota)
+  const quotaId = `${counterId}-quota`
   const sendFlight = useFlightActivity(activityPort, busy)
   const shortcutTexts = SHORTCUT_KEYS.map((key) => t(key))
 
@@ -354,6 +385,14 @@ export function TutorConversation({
       localInputRef.current!.setSelectionRange(pos, pos)
     }
   }, [conversation.draft])
+
+  // O aviso fica no fim da região que rola: numa conversa longa, ficaria abaixo da vista.
+  useLayoutEffect(() => {
+    if (send.status !== 'failed' && send.status !== 'unknown') return
+    const region = regionRef.current!
+    region.scrollTop +=
+      noticeRef.current!.getBoundingClientRect().top - region.getBoundingClientRect().top
+  }, [send.status])
 
   const handleShortcut = (shortcutText: string) => {
     const next = applyShortcut(conversation.draft, shortcutText, shortcutTexts)
@@ -376,6 +415,7 @@ export function TutorConversation({
           novo), so o tabIndex deixa quem usa teclado rola-la (axe
           scrollable-region-focusable). O nome diz o que o foco alcancou. */}
       <div
+        ref={regionRef}
         role="region"
         aria-label={t('tutoring.conversation.region')}
         tabIndex={0}
@@ -406,48 +446,64 @@ export function TutorConversation({
             <PartialAnswer send={send} />
           </ol>
         ) : null}
-        <FailureNotice
-          conversation={conversation}
-          canRetry={!inputDisabled && !activitySnapshot.frozen}
-          onRetry={() => {
-            if (sendFlight.begin()) {
-              conversation.retry()
+        <div ref={noticeRef}>
+          <FailureNotice
+            conversation={conversation}
+            canRetry={
+              !inputDisabled &&
+              !activitySnapshot.frozen &&
+              (!blocked || retryMayFetchAnswer(conversation))
             }
-          }}
-        />
+            onRetry={() => {
+              if (sendFlight.begin()) {
+                conversation.retry()
+              }
+            }}
+          />
+        </div>
       </div>
 
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault()
-          if (readOnly || !conversation.canSubmit) return
+          if (readOnly || blocked || !conversation.canSubmit) return
           if (sendFlight.begin()) {
             conversation.submit()
           }
         }}
       >
-        <div
-          role="group"
-          aria-label={t('tutoring.shortcuts.label')}
-          data-testid="tutor-shortcuts"
-          className="flex flex-wrap gap-2"
-        >
-          {SHORTCUT_KEYS.map((key) => {
-            const label = t(key)
-            return (
-              <button
-                key={key}
-                type="button"
-                disabled={inputDisabled || busy || readOnly}
-                onClick={() => handleShortcut(label)}
-                className="min-h-11 rounded-pill border border-border-strong bg-bg-raised px-3 py-2 text-sm text-text-primary hover:border-action-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60 motion-safe:transition-colors motion-safe:duration-150"
-              >
-                {label}
-              </button>
-            )
-          })}
-        </div>
+        {/* Na espera, o aviso ocupa o lugar dos atalhos, que não servem agora:
+            fica à vista mesmo com a conversa longa, e o campo não sai do lugar. */}
+        {send.status === 'queued' ? (
+          <QueueNotice
+            ahead={send.ahead}
+            onCancel={conversation.cancelWaiting}
+            returnFocusTo={localInputRef}
+          />
+        ) : (
+          <div
+            role="group"
+            aria-label={t('tutoring.shortcuts.label')}
+            data-testid="tutor-shortcuts"
+            className="flex flex-wrap gap-2"
+          >
+            {SHORTCUT_KEYS.map((key) => {
+              const label = t(key)
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={inputDisabled || busy || readOnly}
+                  onClick={() => handleShortcut(label)}
+                  className="min-h-11 rounded-pill border border-border-strong bg-bg-raised px-3 py-2 text-sm text-text-primary hover:border-action-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60 motion-safe:transition-colors motion-safe:duration-150"
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        )}
         <label
           htmlFor={`${counterId}-input`}
           className="font-body text-base font-bold text-text-primary"
@@ -472,6 +528,7 @@ export function TutorConversation({
           }}
           className="w-full resize-none rounded-ui border border-border-strong bg-bg-canvas px-3 py-2 font-body text-base text-text-primary placeholder:text-text-muted hover:border-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60"
         />
+        <QuotaLine id={quotaId} quota={quota} />
         <div className="flex items-center justify-between gap-2">
           <p id={counterId} data-testid="tutor-counter" className="text-xs text-text-muted">
             {length.counter !== null && <CounterText counter={length.counter} />}
@@ -480,7 +537,8 @@ export function TutorConversation({
             type="submit"
             variant="primary"
             data-testid="tutor-send"
-            disabled={inputDisabled || !conversation.canSubmit || readOnly}
+            disabled={inputDisabled || blocked || !conversation.canSubmit || readOnly}
+            aria-describedby={quota === null ? undefined : quotaId}
           >
             {t(busy ? 'tutoring.send.busy' : 'tutoring.send.idle')}
           </Button>

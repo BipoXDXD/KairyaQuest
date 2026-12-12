@@ -1,5 +1,9 @@
 """Erros de dominio comuns, traduzidos para HTTP pelos handlers."""
 
+from typing import Literal
+
+CodigoDeLimite = Literal["limite_de_missoes", "limite_de_baralhos", "limite_de_cartoes"]
+
 
 class DomainError(Exception):
     """Base de todo erro previsto pelo dominio.
@@ -226,6 +230,18 @@ class CursorInvalidoError(DomainError):
 
 class LimiteDeMateriasError(DomainError):
     """Atingido o limite de materias ativas ou de vinculos permitidos por materia."""
+
+
+class LimiteAtingidoError(DomainError):
+    """A conta ja tem o maximo de missoes avulsas abertas, de baralhos ou de cartoes.
+
+    Quem ja passou do teto mantem tudo; so nao cria mais.
+    """
+
+    def __init__(self, codigo: CodigoDeLimite, limite: int) -> None:
+        super().__init__(f"limite de {limite} itens atingido")
+        self.codigo = codigo
+        self.limite = limite
 
 
 class DivisaoInvalidaError(DomainError):

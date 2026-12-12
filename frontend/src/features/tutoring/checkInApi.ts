@@ -1,4 +1,5 @@
 import { MUTATION_TIMEOUT_MS, postJson, requestJson } from '../../shared/api/client'
+import { readCheckIn } from './responses'
 
 export type CheckInStatus =
   'active' | 'clear' | 'dismissed_today' | 'suppressed_paused' | 'suppressed_quiet_hours'
@@ -25,11 +26,13 @@ export interface CheckInRead {
 }
 
 /** Busca o retrato determinístico de check-in da Kairya sem consumo de IA. */
-export function fetchKairyaCheckIn(signal?: AbortSignal): Promise<CheckInRead> {
-  return requestJson<CheckInRead>('/tutoring/check-in', signal)
+export async function fetchKairyaCheckIn(signal?: AbortSignal): Promise<CheckInRead> {
+  return readCheckIn(await requestJson('/tutoring/check-in', signal))
 }
 
 /** Registra a dispensa idempotente do check-in para o dia civil atual. */
-export function dismissKairyaCheckIn(): Promise<CheckInRead> {
-  return postJson<CheckInRead>('/tutoring/check-in/dismiss', {}, { timeoutMs: MUTATION_TIMEOUT_MS })
+export async function dismissKairyaCheckIn(): Promise<CheckInRead> {
+  return readCheckIn(
+    await postJson('/tutoring/check-in/dismiss', {}, { timeoutMs: MUTATION_TIMEOUT_MS }),
+  )
 }

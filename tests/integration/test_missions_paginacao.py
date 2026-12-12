@@ -20,7 +20,8 @@ from sqlalchemy.orm import Session
 from integration.authenticated_client import authenticated_client
 from kairyaquest.core.database import get_session
 from kairyaquest.main import app
-from kairyaquest.modules.missions.service import criar_missao
+from kairyaquest.modules.missions.domain import MissionState, MissionType
+from kairyaquest.modules.missions.models import Mission
 from kairyaquest.modules.users.models import User
 
 ESTUDANTE = 1
@@ -38,15 +39,21 @@ def client(legacy_account: None, session: Session) -> Iterator[TestClient]:
 
 
 def _criar(session: Session, prazo: datetime, *, user_id: int = ESTUDANTE) -> int:
-    return criar_missao(
-        session,
+    """Direto na tabela: a pagina precisa de mais missoes do que o teto de
+    abertas deixa `criar_missao` gravar."""
+    missao = Mission(
         user_id=user_id,
+        mission_type=MissionType.AVULSA,
         instructions="Ler o capitulo",
         completion_criterion="Resumo entregue",
         difficulty=2,
         estimated_minutes=30,
         deadline=prazo,
-    ).id
+        state=MissionState.PENDENTE,
+    )
+    session.add(missao)
+    session.flush()
+    return missao.id
 
 
 def _ids(resposta: Any) -> list[int]:

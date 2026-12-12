@@ -17,6 +17,7 @@ from integration.provedor_falso import (
 )
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.provider import (
+    Comecou,
     ConsumoDoProvedor,
     Delta,
     Fim,
@@ -88,7 +89,7 @@ def test_o_roteiro_escolhe_o_motivo_de_parada(
 
     eventos = list(_provedor(falso).responder(TURNO))
 
-    assert eventos == [Fim(parada, substituto=None)]
+    assert eventos == [Comecou(), Fim(parada, substituto=None)]
 
 
 def test_o_roteiro_com_refusal_emite_delta_refusal_e_para_como_recusada(

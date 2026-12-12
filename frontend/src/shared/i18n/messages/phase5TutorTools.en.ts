@@ -65,8 +65,6 @@ export const phase5TutorToolsEn = {
     "The evaluation couldn't be used. Kairya answered outside the rubric.",
   'tutoring.actionFailure.aiUnavailable.message':
     "Kairya couldn't evaluate right now. The AI service is temporarily unavailable.",
-  'tutoring.actionFailure.aiLimitExceeded.message':
-    "Couldn't run the evaluation. The daily AI limit has been reached.",
 
   'tutoring.actionFailure.unconfirmedSplit.message':
     "Couldn't confirm the mission split. The server's answer was lost.",

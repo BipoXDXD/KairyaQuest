@@ -1,0 +1,7 @@
+[
+  { "event": "queued", "data": { "ahead": 1 } },
+  { "event": "ready", "data": {} },
+  { "event": "timeout", "data": {} },
+  { "event": "full", "data": {} },
+  { "event": "refused", "data": {} }
+]

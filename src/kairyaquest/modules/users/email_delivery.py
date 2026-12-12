@@ -1,6 +1,7 @@
 """Intenções duráveis; segredo efêmero e HTTP fora de qualquer transação."""
 
 import hashlib
+import logging
 import smtplib
 import ssl
 from collections.abc import Callable, Mapping
@@ -35,6 +36,10 @@ from kairyaquest.modules.users.models import User
 ENDPOINT_RESEND = "https://api.resend.com/emails"
 _BUDGET_KEY = hashlib.sha256(b"global-email-delivery").hexdigest()
 SessionFactory = Callable[[], Session]
+_log = logging.getLogger(__name__)
+# A ultima janela em que cada teto esgotado foi ao log: o consumidor tenta de novo a
+# cada poucos segundos. Por processo; um reinicio pode repetir a linha.
+_reported_windows: dict[str, datetime] = {}
 
 
 class DeliveryState(StrEnum):
@@ -66,6 +71,7 @@ class DispatchResult(StrEnum):
     EXPIRED = "expired"
     UNCONFIGURED = "unconfigured"
     IDLE = "idle"
+    FAILED = "failed"
 
 
 class ResendEmailSender:
@@ -244,8 +250,8 @@ def email_is_configured(config: ConfiguracaoDeEmail) -> bool:
     return config.email_api_key is not None
 
 
-class _BudgetUnavailable(Exception):
-    pass
+class EmailBudgetUnavailableError(Exception):
+    """A cota de envio da janela acabou; nada foi reservado."""
 
 
 @dataclass(frozen=True)
@@ -286,10 +292,20 @@ def _terminal(intention: EmailIntention, state: EmailIntentionState) -> None:
     intention.lease_expires_at = None
 
 
-def _reserve_budget(
-    session: Session, config: ConfiguracaoDeEmail, now: datetime
+def reserve_email_budget(
+    session: Session,
+    config: ConfiguracaoDeEmail,
+    now: datetime,
+    *,
+    keep_daily: int = 0,
+    keep_monthly: int = 0,
+    sender: str = "",
 ) -> None:
-    """Janelas civis UTC; ambas reservam ou toda a transação é revertida."""
+    """Janelas civis UTC; ambas reservam ou toda a transação é revertida.
+
+    `keep_*` é quanto quem chama deixa livre para quem tem prioridade sobre ele.
+    `sender` identifica no log quem parou antes do teto.
+    """
     utc = now.astimezone(UTC)
     day = utc.replace(hour=0, minute=0, second=0, microsecond=0)
     month = day.replace(day=1)
@@ -298,17 +314,18 @@ def _reserve_budget(
         if month.month == 12
         else month.replace(month=month.month + 1)
     )
-    for scope, start, expiry, limit in (
+    for window, start, expiry, limit, keep in (
         (
-            "email_delivery.daily",
+            "daily",
             day,
             day + timedelta(days=1),
             config.email_daily_limit,
+            keep_daily,
         ),
-        ("email_delivery.monthly", month, next_month, config.email_monthly_limit),
+        ("monthly", month, next_month, config.email_monthly_limit, keep_monthly),
     ):
         statement = insert(AuthRateBucket).values(
-            scope=scope,
+            scope=f"email_delivery.{window}",
             key_hash=_BUDGET_KEY,
             window_start=start,
             expires_at=expiry,
@@ -322,11 +339,26 @@ def _reserve_budget(
                     AuthRateBucket.window_start,
                 ],
                 set_={"count": AuthRateBucket.count + 1},
-                where=AuthRateBucket.count < limit,
+                where=AuthRateBucket.count < limit - keep,
             ).returning(AuthRateBucket.count)
         )
         if accepted is None:
-            raise _BudgetUnavailable
+            _report_exhausted(f"{sender}_{window}" if keep else window, start)
+            raise EmailBudgetUnavailableError
+
+
+def _report_exhausted(limit: str, window_start: datetime) -> None:
+    if _reported_windows.get(limit) == window_start:
+        return
+    _reported_windows[limit] = window_start
+    _log.warning(
+        "cota de envio de e-mail esgotada",
+        extra={
+            "event": "email_budget_exhausted",
+            "limit": limit,
+            "outcome": "limit_exceeded",
+        },
+    )
 
 
 def _reserve(
@@ -339,7 +371,12 @@ def _reserve(
             select(EmailIntention.id, EmailIntention.user_id)
             .join(UserCredential, UserCredential.user_id == EmailIntention.user_id)
             .where(_available(clock()))
-            .order_by(EmailIntention.created_at, EmailIntention.id)
+            # O cadastro é aberto a qualquer um: fica atrás de senha e exclusão.
+            .order_by(
+                EmailIntention.purpose == AuthTokenPurpose.EMAIL_VERIFICATION,
+                EmailIntention.created_at,
+                EmailIntention.id,
+            )
             .limit(1)
             .with_for_update(of=UserCredential, skip_locked=True)
         ).one_or_none()
@@ -367,9 +404,20 @@ def _reserve(
         if intention.attempts >= config.email_max_attempts:
             _terminal(intention, EmailIntentionState.FAILED)
             intention.last_error_code = "attempt_limit"
-            return DispatchResult.EXPIRED
+            return DispatchResult.FAILED
         with session.begin_nested() as budget:
-            _reserve_budget(session, config, now)
+            if intention.purpose == AuthTokenPurpose.EMAIL_VERIFICATION:
+                # Cadastros em massa não gastam o e-mail de quem troca a senha.
+                reserve_email_budget(
+                    session,
+                    config,
+                    now,
+                    keep_daily=config.email_reserved_daily // 2,
+                    keep_monthly=config.email_reserved_monthly // 2,
+                    sender="verification",
+                )
+            else:
+                reserve_email_budget(session, config, now)
             token = issue_token(
                 session,
                 user_id=intention.user_id,
@@ -511,7 +559,7 @@ def _record(
             or intention.attempts >= config.email_max_attempts
         ):
             _terminal(intention, EmailIntentionState.FAILED)
-            return DispatchResult.EXPIRED
+            return DispatchResult.FAILED
         if intention.expires_at <= now:
             _terminal(intention, EmailIntentionState.EXPIRED)
             return DispatchResult.EXPIRED
@@ -527,7 +575,7 @@ def dispatch_email_intention(
     clock: Clock,
     config: ConfiguracaoDeEmail | None = None,
 ) -> DispatchResult:
-    """Despacha uma intenção. `expired` também representa falha terminal.
+    """Despacha uma intenção. `expired` também representa cancelamento.
 
     As três transações são curtas; somente digest/lease/custos são duráveis.
     Queda após HTTP mantém custo e lease, pois a entrega é desconhecida.
@@ -537,7 +585,7 @@ def dispatch_email_intention(
         return DispatchResult.UNCONFIGURED
     try:
         reservation = _reserve(factory, policy, clock)
-    except _BudgetUnavailable:
+    except EmailBudgetUnavailableError:
         return DispatchResult.UNCONFIGURED
     if isinstance(reservation, DispatchResult):
         return reservation

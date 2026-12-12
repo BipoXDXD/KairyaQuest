@@ -9,12 +9,14 @@ interface SideNavProps {
   active: Area | null
   onNavigate: (area: Area) => void
   dueFlashcardsCount?: number
+  /** Abre o diálogo de opinião. Ausente, o botão não aparece. */
+  onFeedback?: () => void
 }
 
 const ITEM_CLASS =
   'flex min-h-11 min-w-0 w-full flex-col items-center justify-center gap-1 rounded-ui border-t-2 px-1 py-1 text-center font-body text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:flex-row lg:justify-start lg:gap-2 lg:border-t-0 lg:border-l-4 lg:px-3 lg:py-2 lg:text-left lg:text-base'
 const UTILITY_ITEM_CLASS =
-  'flex min-h-11 min-w-0 w-full flex-row items-center justify-center gap-2 rounded-ui border-t-2 px-2 py-1 text-left font-body text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:justify-start lg:border-t-0 lg:border-l-4 lg:px-3 lg:py-2 lg:text-base'
+  'flex min-h-11 min-w-0 w-full flex-row items-center justify-center gap-2 rounded-ui border-t-2 px-2 py-1 text-left font-body text-xs transition-colors sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:justify-start lg:border-t-0 lg:border-l-4 lg:px-3 lg:py-2 lg:text-base'
 const CURRENT_CLASS = 'border-action-primary bg-bg-raised font-bold text-text-primary'
 const OTHER_CLASS = 'border-transparent text-text-muted hover:bg-bg-raised hover:text-text-primary'
 
@@ -30,7 +32,10 @@ const AREA_ICON_PATH: Readonly<Record<Area, string>> = {
   sessions: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0',
 }
 
-function AreaIcon({ area }: { area: Area }): ReactElement {
+const FEEDBACK_ICON_PATH =
+  'M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 4v-4H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm4 6h6'
+
+function NavIcon({ path }: { path: string }): ReactElement {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -44,7 +49,7 @@ function AreaIcon({ area }: { area: Area }): ReactElement {
       aria-hidden="true"
       className="shrink-0"
     >
-      <path d={AREA_ICON_PATH[area]} />
+      <path d={path} />
     </svg>
   )
 }
@@ -54,7 +59,7 @@ function AreaIcon({ area }: { area: Area }): ReactElement {
  * Mantém um único landmark `<nav>`, rail lateral no desktop e barra inferior
  * de 5 colunas + atalhos superiores de Rascunhos/Conta no mobile (`390x844`).
  */
-export function SideNav({ active, onNavigate, dueFlashcardsCount = 0 }: SideNavProps) {
+export function SideNav({ active, onNavigate, dueFlashcardsCount = 0, onFeedback }: SideNavProps) {
   const t = useT()
   const primaryAreas = AREAS.filter((area) => area.group === 'primary')
   const utilityAreas = AREAS.filter((area) => area.group === 'utility')
@@ -92,7 +97,7 @@ export function SideNav({ active, onNavigate, dueFlashcardsCount = 0 }: SideNavP
                 </svg>
               </span>
             )}
-            <AreaIcon area={area.id} />
+            <NavIcon path={AREA_ICON_PATH[area.id]} />
             {dueBadge !== null && (
               <span
                 data-testid="nav-flashcards-due"
@@ -121,7 +126,7 @@ export function SideNav({ active, onNavigate, dueFlashcardsCount = 0 }: SideNavP
     <nav
       aria-label={t('shell.nav.label')}
       data-testid="side-nav"
-      className="border-b border-border-subtle bg-bg-surface px-3 py-2 lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0 lg:px-4 lg:py-6"
+      className="border-b border-border-subtle bg-bg-surface px-3 py-2 lg:sticky lg:top-0 lg:flex lg:h-screen lg:overflow-y-auto lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0 lg:px-4 lg:py-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 lg:mb-6 lg:flex-col lg:items-start lg:gap-3">
         <div className="min-w-0">
@@ -138,8 +143,25 @@ export function SideNav({ active, onNavigate, dueFlashcardsCount = 0 }: SideNavP
       <ul className="mobile-bottom-nav grid grid-cols-5 gap-1 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:border-t max-lg:border-border-subtle max-lg:bg-bg-surface max-lg:px-2 max-lg:pt-2 lg:flex lg:flex-col lg:gap-2">
         {primaryAreas.map((area) => renderAreaLink(area, ITEM_CLASS))}
       </ul>
-      <ul className="mt-2 grid grid-cols-2 gap-2 lg:mt-4 lg:flex lg:flex-col lg:gap-2">
+      {/* Com a opinião são três na MESMA linha no celular: uma linha a mais
+          empurraria o conteúdo da primeira dobra. */}
+      <ul
+        className={`mt-2 grid ${onFeedback === undefined ? 'grid-cols-2' : 'grid-cols-3'} gap-2 lg:mt-4 lg:flex lg:flex-col lg:gap-2`}
+      >
         {utilityAreas.map((area) => renderAreaLink(area, UTILITY_ITEM_CLASS))}
+        {onFeedback !== undefined && (
+          <li className="min-w-0">
+            <button
+              type="button"
+              data-testid="nav-feedback"
+              onClick={onFeedback}
+              className={`${UTILITY_ITEM_CLASS} ${OTHER_CLASS}`}
+            >
+              <NavIcon path={FEEDBACK_ICON_PATH} />
+              <span className="min-w-0 break-words lg:flex-1">{t('feedback.open')}</span>
+            </button>
+          </li>
+        )}
       </ul>
     </nav>
   )

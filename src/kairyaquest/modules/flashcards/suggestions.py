@@ -317,6 +317,8 @@ def suggest_flashcards(
     error_message: str | None = None
     cause: Exception | None = None
     observado: AIObservedUsage | None = None
+    # So a falha declarada do provedor, sem resposta, devolve o pedido ao aluno.
+    devolver = False
 
     try:
         chamada = provider.generate_structured(
@@ -326,12 +328,15 @@ def suggest_flashcards(
             label=ROTULO_DAS_SUGESTOES,
         )
     except TempoEsgotadoError as erro:
-        outcome = AIOutcome.UNKNOWN
-        next_state = "unknown"
+        devolver = erro.devolve_o_pedido
+        if not devolver:
+            outcome = AIOutcome.UNKNOWN
+            next_state = "unknown"
         error_message = "tempo esgotado ao gerar sugestoes"
         cause = erro
     except ProvedorIndisponivelError as erro:
         outcome = AIOutcome.FAILED
+        devolver = erro.devolve_o_pedido
         next_state = "failed"
         error_message = "provedor indisponivel ao gerar sugestoes"
         cause = erro
@@ -362,6 +367,7 @@ def suggest_flashcards(
             outcome=outcome,
             observed_usage=observado,
             clock=clock,
+            refund_user_request=devolver,
         )
         payload_candidates = (
             None

@@ -76,6 +76,7 @@ def test_exporta_tudo_do_aluno_e_nada_do_outro(
         "flashcard_decks",
         "flashcard_suggestions",
         "tutor_conversation",
+        "feedback",
     ]
     assert dados["schema_version"] == 1
     assert dados["exported_at"] == "2026-12-11T12:00:00Z"
@@ -92,6 +93,7 @@ def test_exporta_tudo_do_aluno_e_nada_do_outro(
     assert len(dados["flashcard_decks"]) == 2
     assert len(dados["flashcard_suggestions"]) == 1
     assert len(dados["tutor_conversation"]) == 2
+    assert len(dados["feedback"]) == 1
     assert len(dados["progress"]["xp_entries"]) == 1
 
 
@@ -169,6 +171,7 @@ DESTINOS: dict[str, Callable[[Dados], Dados]] = {
     "flashcard_suggestions": lambda d: d["flashcard_suggestions"][0],
     "tutor_messages": lambda d: d["tutor_conversation"][1],
     "tutor_actions": lambda d: d["tutor_conversation"][1]["actions"][0],
+    "user_feedback": lambda d: d["feedback"][0],
 }
 ANINHADAS = {
     "users": {"email", "email_verified_at", "identities"},
@@ -225,6 +228,7 @@ def test_conta_vazia_exporta_listas_vazias(
         "flashcard_decks",
         "flashcard_suggestions",
         "tutor_conversation",
+        "feedback",
     ):
         assert dados[chave] == [], chave
 
@@ -241,6 +245,17 @@ def test_lembretes_levam_o_horario_e_os_aparelhos(
             "last_opened_at": "2026-12-11T12:00:00Z",
         }
     ]
+
+
+def test_opiniao_entra_e_o_aviso_por_email_nao(
+    conta: ContaDeTeste, fabrica: Fabrica
+) -> None:
+    _, texto, dados = _exportar(fabrica, conta)
+    assert dados["feedback"] == [
+        {"body": TEXTO, "screen": "flashcards", "created_at": "2026-12-11T12:00:00Z"}
+    ]
+    assert "notification_emails" not in texto
+    assert "aviso-de-teste" not in texto
 
 
 def test_arquivados_entram(conta: ContaDeTeste, fabrica: Fabrica) -> None:

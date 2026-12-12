@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react'
 import { useMissionMutationLifetime } from './missionDrafts'
 import { MUTATION_TIMEOUT_MS, postJson } from '../../shared/api/client'
+import { decodeResponse } from '../../shared/api/decode'
+import { missionCompletion } from '../../shared/api/missionDecoders'
 import type { Mission } from '../../shared/types/mission'
 import type { MissionCompletion, Reward } from '../../shared/types/reward'
 import { describeCompletionFailure, type CompletionFailure } from './completionFailure'
@@ -135,11 +137,14 @@ export function useCompleteMission(
             missionId,
             'complete',
             described === undefined ? {} : { evidence: described.body },
-            (body, scope) =>
-              postJson(`/missions/${String(missionId)}/complete`, body, {
-                timeoutMs: MUTATION_TIMEOUT_MS,
-                scope,
-              }),
+            async (body, scope) =>
+              decodeResponse(
+                missionCompletion,
+                await postJson(`/missions/${String(missionId)}/complete`, body, {
+                  timeoutMs: MUTATION_TIMEOUT_MS,
+                  scope,
+                }),
+              ),
             (completion) => {
               if (!lifetime.mounted || !registry.isCurrent()) return
               const { reward, ...mission } = completion
@@ -177,7 +182,7 @@ export function useCompleteMission(
       // ja encontra esta conclusao em voo.
       registry.started()
 
-      postJson<MissionCompletion>(
+      postJson(
         `/missions/${String(missionId)}/complete`,
         {
           operation_id: operationId,
@@ -185,6 +190,7 @@ export function useCompleteMission(
         },
         { timeoutMs: MUTATION_TIMEOUT_MS, scope: registry.scope },
       )
+        .then((response) => decodeResponse(missionCompletion, response))
         .then((completion) => {
           if (!lifetime.mounted || !registry.isCurrent()) return
           // So o sucesso apaga o rascunho: a entrega foi feita. O reagendamento

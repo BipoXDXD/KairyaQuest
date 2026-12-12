@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -401,8 +402,8 @@ def test_sucesso_quantidade_exata_replay_e_zero_cartoes_ou_xp(
         ),
         pytest.param(
             TempoEsgotadoError("timeout"),
-            "unknown",
-            AIReservationState.UNKNOWN,
+            "failed",
+            AIReservationState.FAILED,
             id="timeout",
         ),
         pytest.param(
@@ -663,6 +664,24 @@ def test_politica_fechada_e_quota_recusam_sem_chamar_provedor(
     assert int(r_429.headers["Retry-After"]) >= 1
     assert len(provider.calls) == 1
 
+    # Um pedido maior que o minuto inteiro nunca caberia: 422, sem Retry-After.
+    suggestions_app.dependency_overrides[get_ai_policy] = lambda: replace(
+        tight_policy, user_daily_requests=2, global_tokens_per_minute=1_000
+    )
+    r_422 = harness["b"].post(
+        "/api/flashcards/suggestions",
+        json={
+            "operation_id": str(uuid4()),
+            "subject": "S",
+            "source_text": "Material",
+            "count": 1,
+        },
+    )
+    assert r_422.status_code == 422
+    assert r_422.json()["code"] == "ai_request_too_large"
+    assert "Retry-After" not in r_422.headers
+    assert len(provider.calls) == 1
+
 
 def test_provedor_ausente_libera_reserva_sem_consumo_e_retomada_de_reserva_expirada(
     harness: dict[str, Any],
@@ -869,7 +888,7 @@ def test_conflito_de_reserva_a7_direto_e_dependencias_reais(
         if name.startswith("KAIRYAQUEST_AI_"):
             monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
-    assert get_ai_policy() == AIPolicy(60, 0, 0, 0, 0, 0, 1, 0, 120)
+    assert get_ai_policy() == AIPolicy(6, 0, 0, 0, 0, 0, 1, 0, 120)
     monkeypatch.setenv(
         "KAIRYAQUEST_DATABASE_URL", "postgresql+psycopg://127.0.0.1:9/db"
     )

@@ -196,7 +196,7 @@ describe('LegalPages', () => {
       locale: 'pt-BR',
       path: 'Conta → Seus dados',
       rights: '4. Seus direitos (LGPD)',
-      retention: '5. O que permanece após a exclusão',
+      retention: '5. Prazos e o que permanece após a exclusão',
       services: '3. Processadores externos e armazenamento local',
       download: /baixar.*JSON/,
       link: /30 minutos/,
@@ -207,14 +207,14 @@ describe('LegalPages', () => {
       record: /sem nome, e-mail ou conteúdo, por 8 meses/,
       logs: /O número interno da conta, sem nome nem e-mail, também pode aparecer nos registros técnicos do servidor até eles serem substituídos por novos\./,
       devices: /até 24 horas.*limpar os dados do site/,
-      email: /Zoho Mail.*exclusão da conta/,
-      updated: 'Última atualização: 11 de dezembro de 2026.',
+      email: /Zoho Mail.*senha, exclusão e aviso/,
+      updated: 'Última atualização: 12 de dezembro de 2026.',
     },
     {
       locale: 'en',
       path: 'Account → Your data',
       rights: '4. Your rights (LGPD)',
-      retention: '5. What remains after deletion',
+      retention: '5. Retention periods and what remains after deletion',
       services: '3. External processors and local storage',
       download: /download.*JSON/,
       link: /30 minutes/,
@@ -225,8 +225,8 @@ describe('LegalPages', () => {
       record: /no name, email, or content, for 8 months/,
       logs: /The internal account number, with no name or email, may also appear in the server’s technical logs until newer ones replace them\./,
       devices: /within 24 hours.*clear the site data/,
-      email: /Zoho Mail.*account deletion/,
-      updated: 'Last updated: December 11, 2026.',
+      email: /Zoho Mail.*password, deletion, and/,
+      updated: 'Last updated: December 12, 2026.',
     },
   ] as const)(
     'PrivacyPolicyPage informa os caminhos e os prazos da exclusao em $locale',
@@ -276,6 +276,53 @@ describe('LegalPages', () => {
       const page = screen.getByTestId('privacy-page')
       expect(page).toHaveTextContent(scope)
       expect(page).not.toHaveTextContent(overclaim)
+    },
+  )
+
+  it.each([
+    {
+      locale: 'pt-BR',
+      retention: '5. Prazos e o que permanece após a exclusão',
+      inactivity:
+        'Se você ficar 12 meses sem entrar, apagamos a conta e tudo o que está nela. Antes disso, enviamos dois e-mails: um com 30 e outro com 7 dias de antecedência. Entrar uma vez cancela a exclusão. Cadastros sem e-mail confirmado são apagados depois de 7 dias.',
+      services: '3. Processadores externos e armazenamento local',
+      zoho: 'O Zoho Mail envia os e-mails de confirmação, senha, exclusão e aviso de conta sem uso, e recebe as opiniões que você nos manda.',
+      oldZoho: /exclusivamente para enviar mensagens/,
+      data: '1. Dados coletados',
+      feedback:
+        'Guardamos o texto, a tela de onde você escreveu e a data. Uma cópia chega ao nosso e-mail, identificada pelo número da sua conta. A conversa com a Kairya não vai junto. Excluir a conta apaga o texto do app, mas não a cópia já recebida: peça por avisos@kairyaquest.io.',
+      daily: /até 6 pedidos por dia/,
+      notice: /aviso de conta sem uso/,
+    },
+    {
+      locale: 'en',
+      retention: '5. Retention periods and what remains after deletion',
+      inactivity:
+        'If you go 12 months without signing in, we delete your account and everything in it. Before that, we send two emails: one 30 days and one 7 days ahead. Signing in once cancels the deletion. Sign-ups without a confirmed email are deleted after 7 days.',
+      services: '3. External processors and local storage',
+      zoho: 'Zoho Mail sends the confirmation, password, deletion, and unused-account notice emails, and receives the feedback you send us.',
+      oldZoho: /strictly to deliver/,
+      data: '1. Data we collect',
+      feedback:
+        'We store the text, the screen you wrote from, and the date. A copy reaches our email, identified by your account number. Your chat with Kairya is not included. Deleting your account erases the text from the app, but not the copy already received: ask for that at avisos@kairyaquest.io.',
+      daily: /up to 6 requests per day/,
+      notice: /unused-account notice/,
+    },
+  ] as const)(
+    'a política diz os prazos de conta sem uso, o Zoho e a opinião, em $locale',
+    ({ locale, ...expected }) => {
+      renderWithI18n(<PrivacyPolicyPage />, { locale })
+      const region = (name: string) => screen.getByRole('region', { name })
+      expect(region(expected.retention)).toHaveTextContent(expected.inactivity)
+      expect(region(expected.services)).toHaveTextContent(expected.zoho)
+      expect(region(expected.data)).toHaveTextContent(expected.feedback)
+      expect(screen.getByTestId('privacy-page')).not.toHaveTextContent(expected.oldZoho)
+
+      cleanup()
+      renderWithI18n(<TermsOfUsePage />, { locale })
+      const terms = screen.getByTestId('terms-page')
+      expect(terms).toHaveTextContent(expected.daily)
+      expect(terms).toHaveTextContent(expected.notice)
     },
   )
 })

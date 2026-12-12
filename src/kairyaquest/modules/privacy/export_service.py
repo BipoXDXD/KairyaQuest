@@ -65,6 +65,7 @@ def export_account(session: Session, *, user_id: int, clock: Clock) -> ExportFil
         "flashcard_decks": _flashcard_decks(leitor),
         "flashcard_suggestions": _flashcard_suggestions(leitor),
         "tutor_conversation": _tutor_conversation(leitor),
+        "feedback": leitor.linhas("user_feedback"),
     }
     return ExportFile(
         filename=f"kairyaquest-export-{exported_at.date().isoformat()}.json",

@@ -17,17 +17,17 @@ import hashlib
 import json
 import logging
 import math
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import NoReturn
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.exc import TimeoutError as PoolEsgotadoError
-from sqlalchemy.orm import Session, aliased, selectinload
+from sqlalchemy.orm import Session, aliased, raiseload, selectinload
 
 from kairyaquest.core.clock import Clock
 from kairyaquest.core.database import (
@@ -110,7 +110,6 @@ from kairyaquest.modules.missions.service import (
     buscar_para_escrever,
     criar_missao,
     dividir_missao,
-    listar_missoes,
     missao_reagendavel,
     reagendar_missao,
     registrar_evidencia,
@@ -162,6 +161,7 @@ from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
 from kairyaquest.modules.tutoring.persona import persona_do_idioma
 from kairyaquest.modules.tutoring.provider import (
     Delta,
+    Fim,
     Parada,
     Proposta,
     Provedor,
@@ -194,6 +194,10 @@ FOLGA_DO_ORFAO = timedelta(seconds=30)
 
 # Quantas mensagens o GET devolve. Sem paginacao no 1b (spec, "Fora").
 MENSAGENS_NA_TELA = 50
+
+# As avulsas abertas de um turno. O teto de criacao e 50; a folga e de quem ja
+# tinha mais quando ele chegou.
+MAX_AVULSAS_NO_CONTEXTO = 60
 
 
 @dataclass(frozen=True)
@@ -403,14 +407,12 @@ def preparar_turno(
         planos = ler_planos_para_contexto(session, user_id, clock=lambda: agora)
         preferencias = ler_preferencias(session, user_id)
         materias = ler_materias_para_contexto(session, user_id)
+        pendentes = ler_avulsas_abertas(session, user_id)
         turno = montar_turno(
             persona=persona_do_idioma(idioma),
             agora=agora,
-            pendentes=[
-                missao
-                for missao in listar_missoes(session, user_id)
-                if missao.state is not MissionState.CONCLUIDA
-            ],
+            pendentes=pendentes,
+            pendentes_fora_da_lista=_avulsas_fora_da_lista(session, user_id, pendentes),
             progresso=ler_progresso(session, user_id),
             historico=_historico(session, pergunta, tutoria.historico),
             pergunta_id=pergunta.id,
@@ -447,6 +449,43 @@ def preparar_turno(
         user_id=user_id,
         reservation_id=reserva.id,
     )
+
+
+def ler_avulsas_abertas(session: Session, user_id: int) -> list[Mission]:
+    """As avulsas que o turno mostra: abertas, na ordem de `listar_missoes`.
+
+    Duas consultas, com qualquer tamanho: o contexto le o historico de prazos.
+    Outro relacionamento levanta, em vez de custar uma consulta por missao.
+    """
+    consulta = (
+        select(Mission)
+        .options(selectinload(Mission.reschedules), raiseload("*"))
+        .where(*_avulsas_abertas(user_id))
+        .order_by(Mission.deadline, Mission.id)
+        .limit(MAX_AVULSAS_NO_CONTEXTO)
+    )
+    return list(session.scalars(consulta))
+
+
+def _avulsas_abertas(user_id: int) -> tuple[ColumnElement[bool], ...]:
+    return (
+        Mission.user_id == user_id,
+        Mission.mission_type == MissionType.AVULSA,
+        Mission.state != MissionState.CONCLUIDA,
+    )
+
+
+def _avulsas_fora_da_lista(
+    session: Session, user_id: int, lidas: Sequence[Mission]
+) -> int:
+    """Quantas abertas o teto da leitura deixou de fora. So conta com ele cheio."""
+    if len(lidas) < MAX_AVULSAS_NO_CONTEXTO:
+        return 0
+    total = session.scalar(
+        select(func.count()).select_from(Mission).where(*_avulsas_abertas(user_id))
+    )
+    assert total is not None
+    return total - len(lidas)
 
 
 def ler_materias_para_contexto(
@@ -575,6 +614,9 @@ def transmitir(
     substituto: str | None = None
     codigo: CodigoDoStream | None = None
     despachada = False
+    # Qualquer evento do provedor conta: so a falha dele, sem nada, devolve o pedido.
+    recebeu = False
+    devolver = False
     # So o `Fim` o traz. Todo encerramento da reserva leva este MESMO valor:
     # repetir com outro levanta `AIReservationStateError`.
     observado: AIObservedUsage | None = None
@@ -599,6 +641,7 @@ def transmitir(
         inicio = clock()
         try:
             for evento in eventos:
+                recebeu = True
                 if isinstance(evento, Delta):
                     try:
                         rejeitar_nul(evento.texto)
@@ -612,7 +655,7 @@ def transmitir(
                     yield Trecho(evento.texto)
                 elif isinstance(evento, Proposta):
                     proposta = evento
-                else:
+                elif isinstance(evento, Fim):
                     terminou = True
                     parada = evento.parada
                     substituto = evento.substituto
@@ -623,14 +666,16 @@ def transmitir(
                     raise TempoEsgotadoError("a resposta passou do limite total")
         finally:
             eventos.close()
-    except TempoEsgotadoError:
+    except TempoEsgotadoError as erro:
         codigo = CodigoDoStream.TEMPO_ESGOTADO
+        devolver = not recebeu and erro.devolve_o_pedido
     except AIReservationNotFoundError:
         # So o despacho a levanta, antes de chamar o modelo. Se a conta foi
         # excluida, este e o fim; se ela esta viva, o `_encerrar` volta a levantar.
         codigo = CodigoDoStream.TEMPO_ESGOTADO
-    except ProvedorIndisponivelError:
+    except ProvedorIndisponivelError as erro:
         codigo = CodigoDoStream.PROVEDOR_INDISPONIVEL
+        devolver = not recebeu and erro.devolve_o_pedido
     except BaseException as erro:
         if not despachada:
             outcome = AIOutcome.NOT_DISPATCHED
@@ -687,11 +732,14 @@ def transmitir(
             cortada,
             substituto,
             observado,
+            devolver,
         )
     except (DBAPIError, PoolEsgotadoError) as erro:
         if not e_falha_transitoria_do_banco(erro):
             raise
-        _falhar_por_banco_ocupado(fabrica, preparo, texto, erro, observado, clock)
+        _falhar_por_banco_ocupado(
+            fabrica, preparo, texto, erro, observado, devolver, clock
+        )
         final = RespostaFalhou(CodigoDoStream.BANCO_OCUPADO)
     yield final
 
@@ -706,6 +754,7 @@ def _gravar_o_final(
     cortada: bool,
     substituto: str | None,
     observado: AIObservedUsage | None,
+    devolver: bool,
 ) -> RespostaConcluida | RespostaFalhou:
     """Grava o desfecho do turno e devolve o evento que o anuncia.
 
@@ -721,6 +770,7 @@ def _gravar_o_final(
             reservation_id=preparo.reservation_id,
             outcome_ia=AIOutcome.FAILED,
             observado=observado,
+            devolver=devolver,
             clock=clock,
         )
         return RespostaFalhou(codigo)
@@ -756,6 +806,7 @@ def _falhar_por_banco_ocupado(
     texto: str,
     erro: DBAPIError | PoolEsgotadoError,
     observado: AIObservedUsage | None,
+    devolver: bool,
     clock: Clock,
 ) -> None:
     """Tenta UMA vez, best-effort, gravar `falhou`/`banco_ocupado` (#177).
@@ -785,6 +836,7 @@ def _falhar_por_banco_ocupado(
             reservation_id=preparo.reservation_id,
             outcome_ia=AIOutcome.FAILED,
             observado=observado,
+            devolver=devolver,
             clock=clock,
         )
     except (DBAPIError, PoolEsgotadoError) as segundo:
@@ -1666,10 +1718,12 @@ def _encerrar(
     outcome_ia: AIOutcome,
     observado: AIObservedUsage | None,
     clock: Clock,
+    devolver: bool = False,
 ) -> None:
     """Grava o fim sem sucesso -- so sobre uma linha ainda `gerando`.
 
-    Com a conta excluida, nada e gravado (`_travar_conta`)."""
+    Com a conta excluida, nada e gravado (`_travar_conta`). `devolver` devolve o
+    pedido a cota do aluno."""
     with fabrica() as session:
         if not _travar_conta(session, user_id, resposta_id):
             return
@@ -1687,6 +1741,7 @@ def _encerrar(
             outcome=outcome_ia,
             observed_usage=observado,
             clock=clock,
+            refund_user_request=devolver,
         )
         session.commit()
 

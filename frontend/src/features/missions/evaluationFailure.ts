@@ -1,7 +1,8 @@
+import { queueFailureText } from '../../shared/ai'
 import { ApiError } from '../../shared/api/client'
 import { type FailureLead, leadFor } from '../../shared/api/transportFailure'
 import type { MessageKey } from '../../shared/i18n/catalog'
-import { type FailureText, serverBusyText } from '../../shared/i18n/failureText'
+import { aiLimitText, type FailureText, serverBusyText } from '../../shared/i18n/failureText'
 import type { EvaluationErrorCode } from './types'
 
 /**
@@ -18,7 +19,11 @@ import type { EvaluationErrorCode } from './types'
 export type EvaluationAction = 'retry' | 'refresh' | 'unavailable'
 
 /** O texto (chaves do catalogo) e a acao que decide o botao. */
-export type EvaluationFailure = FailureText & { action: EvaluationAction }
+export type EvaluationFailure = FailureText & {
+  action: EvaluationAction
+  /** A pessoa saiu da fila por escolha: não é erro. */
+  left?: true
+}
 
 /**
  * A traducao de cada `code` conhecido, EXAUSTIVA sobre o tipo: um code novo em
@@ -51,6 +56,12 @@ export const EVALUATION_FAILURE_BY_CODE: Readonly<Record<EvaluationErrorCode, Ev
       message: 'missions.evaluationFailure.timeout.message',
       recovery: 'missions.failure.tryAgain',
       action: 'retry',
+    },
+    // A entrega ja feita nao muda de tamanho: repetir daria a mesma recusa.
+    ai_request_too_large: {
+      message: 'ai.tooLarge.evidence.message',
+      recovery: 'ai.tooLarge.evidence.recovery',
+      action: 'unavailable',
     },
     avaliacao_invalida: {
       message: 'missions.evaluationFailure.invalidEvaluation.message',
@@ -108,6 +119,10 @@ function knownFailure(code: string | null): EvaluationFailure | null {
 
 /** A mensagem e a acao da tela para um pedido de avaliacao que falhou. */
 export function describeEvaluationFailure(error: unknown): EvaluationFailure {
+  const queue = queueFailureText(error, 'ai.queue.saved.evidence')
+  if (queue !== null) {
+    return { ...queue, action: 'retry' }
+  }
   if (!(error instanceof ApiError)) {
     return generic(GENERIC_LEAD.fallback)
   }
@@ -116,6 +131,9 @@ export function describeEvaluationFailure(error: unknown): EvaluationFailure {
   if (busy !== null) {
     return { ...busy, action: 'retry' }
   }
+  if (error.code === 'ai_limit_exceeded') {
+    return { ...aiLimitText(error), action: 'retry' }
+  }
   const known = knownFailure(error.code)
   if (known !== null) {
     return known
@@ -123,7 +141,7 @@ export function describeEvaluationFailure(error: unknown): EvaluationFailure {
   // Sem `code` conhecido, so dois status dizem que a missao nao esta la:
   // - 404 sem `code` (esse traz `missao_nao_encontrada`): rota ausente ou deploy
   //   desencontrado. Repetir nao adianta; recarregar mostra a verdade.
-  // - 422: `POST /evaluation` nao tem corpo, entao o unico 422 possivel e o do
+  // - 422: `POST /evaluation` nao tem corpo, entao o unico outro 422 e o do
   //   id do caminho fora da faixa -- uma missao que nao existe. NAO e evidencia
   //   recusada (a conclusao e que tem corpo, e la o 422 e outra coisa).
   if ((error.status === 404 && error.code === null) || error.status === 422) {

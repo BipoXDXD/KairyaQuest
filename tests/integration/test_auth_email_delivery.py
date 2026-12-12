@@ -404,7 +404,7 @@ def test_falhas_tem_retry_limitado_e_nao_estendem_validade_da_intencao(
         assert result == (
             delivery.DispatchResult.RETRY_SCHEDULED
             if attempt < 3
-            else delivery.DispatchResult.EXPIRED
+            else delivery.DispatchResult.FAILED
         )
         with email_factory() as session:
             intention = session.get(EmailIntention, intention_id)
@@ -460,6 +460,31 @@ def test_reserva_de_cota_e_duravel_e_recusa_sem_token_ou_tentativa(
         assert intention.state == EmailIntentionState.PENDING
         assert len(session.scalars(select(AuthToken)).all()) == 1
         assert sorted(session.scalars(select(AuthRateBucket.count)).all()) == [1, 1]
+
+
+def test_cadastros_em_massa_nao_gastam_o_email_de_quem_troca_a_senha(
+    email_factory: sessionmaker[Session],
+) -> None:
+    config = _config(email_daily_limit=5, email_reserved_daily=4)
+    sender = _sender()
+
+    def dispatch() -> delivery.DispatchResult:
+        return delivery.dispatch_email_intention(
+            email_factory, sender, clock=lambda: NOW, config=config
+        )
+
+    for _ in range(4):
+        _account(email_factory, now=NOW - timedelta(minutes=1))
+    # Metade da reserva fica para senha e exclusao: 5 - 4 // 2 = 3 cadastros.
+    assert [dispatch() for _ in range(4)] == [
+        *[delivery.DispatchResult.SENT] * 3,
+        delivery.DispatchResult.UNCONFIGURED,
+    ]
+    # O cadastro que ficou esperando e mais antigo e nao segura a fila.
+    _account(email_factory, purpose=AuthTokenPurpose.PASSWORD_RESET)
+    assert dispatch() is delivery.DispatchResult.SENT
+    assert sender.messages[-1].subject == "Redefina sua senha"
+    assert dispatch() is delivery.DispatchResult.UNCONFIGURED
 
 
 def test_releitura_antes_do_http_recusa_reset_que_mudou_geracao(
@@ -755,7 +780,7 @@ def test_lease_desconhecida_com_tres_tentativas_nao_emite_quarta(
             config=_config(),
             clock=lambda: NOW + timedelta(seconds=60),
         )
-        == delivery.DispatchResult.EXPIRED
+        == delivery.DispatchResult.FAILED
     )
     assert sender.messages == []
     with email_factory() as session:
@@ -885,11 +910,10 @@ def test_falha_apos_http_e_terminal_quando_rejeitada_ou_expirada(
         callback=timeout,
         state="permanent_failure" if permanent else "temporary_failure",
     )
-    assert (
-        delivery.dispatch_email_intention(
-            email_factory, sender, config=_config(), clock=lambda: now
-        )
-        == delivery.DispatchResult.EXPIRED
+    assert delivery.dispatch_email_intention(
+        email_factory, sender, config=_config(), clock=lambda: now
+    ) == (
+        delivery.DispatchResult.FAILED if permanent else delivery.DispatchResult.EXPIRED
     )
     with email_factory() as session:
         intention = _intention(session, intention_id)
@@ -973,7 +997,7 @@ def test_opt_in_dedicado_do_lifespan_usa_factory_e_sender_do_teste(
     def no_runtime_engine() -> None:
         pytest.fail("opt-in dedicado tentou resolver banco runtime")
 
-    def start_isolated() -> worker_module.EmailWorker:
+    def start_isolated(**_opcoes: object) -> worker_module.EmailWorker:
         worker = worker_module.EmailWorker(
             email_factory, sender, config=_config(), clock=lambda: NOW, poll_seconds=60
         )

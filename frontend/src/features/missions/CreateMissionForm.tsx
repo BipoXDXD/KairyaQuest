@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useActivity, useFlightActivity } from '../../shared/activity/useActivity'
 import { ApiError } from '../../shared/api/client'
+import { limitReachedKey } from '../../shared/i18n/limitText'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { plural } from '../../shared/i18n/plural'
 import { useLocale } from '../../shared/i18n/useLocale'
@@ -79,6 +80,10 @@ function describeCreateFailure(error: unknown): SubmitFailure {
         messageKey: 'missions.create.failure.deadlineOutOfBounds',
         vars: { days: MAX_DEADLINE_DAYS },
       }
+    }
+    const limit = limitReachedKey(error)
+    if (limit !== null) {
+      return { kind: 'validation', messageKey: limit }
     }
     if (error.status === 422 || error.status === 400) {
       return { kind: 'validation', messageKey: 'missions.create.failure.invalid' }

@@ -7,12 +7,24 @@ import {
   requestJson,
   requestText,
 } from '../../shared/api/client'
+import {
+  decodeResponse,
+  instant,
+  integer,
+  listOf,
+  literal,
+  nullable,
+  object,
+  oneOf,
+  text,
+} from '../../shared/api/decode'
 import { attachmentFilename } from '../../shared/lib/attachmentFilename'
 import { invalidLocalData, snapshotScope } from '../../shared/storage/codecs'
 import type { SessionScope } from '../../shared/types/account'
 import { assertPositiveInt } from './codecs'
 import type {
   CardArchiveRead,
+  CardInput,
   CardPatch,
   CardRead,
   CardsCreate,
@@ -27,11 +39,98 @@ import type {
   DeckPatch,
   DeckRead,
   DeckSnapshot,
+  DeckSummaryRead,
+  ReviewReceipt,
   ReviewSync,
   SuggestionCreate,
   SuggestionRead,
   SyncRead,
 } from './types'
+
+const DECK_SHAPE = {
+  id: integer,
+  title: text,
+  mission_id: nullable(integer),
+  content_version: integer,
+  created_at: instant,
+  updated_at: instant,
+}
+const deck = object<DeckRead>(DECK_SHAPE)
+
+const deckList = object<DeckListRead>({
+  items: listOf(
+    object<DeckSummaryRead>({ ...DECK_SHAPE, card_count: integer, due_count: integer }),
+  ),
+  next_cursor: nullable(text),
+  total_decks: integer,
+})
+
+const CARD_INPUT_SHAPE = { question: text, answer: text, subject: text }
+
+const card = object<CardRead>({
+  ...CARD_INPUT_SHAPE,
+  id: integer,
+  deck_id: integer,
+  content_version: integer,
+  review_version: integer,
+  step: literal(0, 1, 2, 3, 4, 5),
+  due_at: instant,
+  created_at: instant,
+  last_reviewed_at: nullable(instant),
+})
+
+const cardsCreated = object<CardsCreated>({
+  operation_id: text,
+  deck_id: integer,
+  card_ids: listOf(integer),
+})
+
+const deckSnapshot = object<DeckSnapshot>({
+  schema_version: literal(1),
+  schedule_version: literal(1),
+  account_id: text,
+  generated_at: instant,
+  deck,
+  cards: listOf(card),
+})
+
+const syncRead = object<SyncRead>({
+  schema_version: literal(1),
+  schedule_version: literal(1),
+  generated_at: instant,
+  results: listOf(
+    object<ReviewReceipt>({
+      operation_id: text,
+      card_id: integer,
+      status: oneOf('applied', 'conflict'),
+      reason: nullable(oneOf('content_changed', 'review_changed')),
+      effective_at: nullable(instant),
+      received_at: instant,
+    }),
+  ),
+  cards: listOf(card),
+})
+
+const suggestion = object<SuggestionRead>({
+  operation_id: text,
+  status: oneOf('ready'),
+  candidates: listOf(object<CardInput>(CARD_INPUT_SHAPE)),
+})
+
+const deckArchive = object<DeckArchiveRead>({ id: integer, archived_at: instant })
+
+const cardArchive = object<CardArchiveRead>({
+  id: integer,
+  deck_id: integer,
+  archived_at: instant,
+})
+
+const deckImport = object<DeckImportRead>({
+  operation_id: text,
+  deck,
+  imported_count: integer,
+  card_ids: listOf(integer),
+})
 
 export interface ListDecksOptions {
   limit?: number
@@ -54,7 +153,7 @@ export async function listDecks(
   }
   const query = params.toString()
   const path = query === '' ? '/flashcards/decks' : `/flashcards/decks?${query}`
-  return requestJson<DeckListRead>(path, options.signal, { scope: captured })
+  return decodeResponse(deckList, await requestJson(path, options.signal, { scope: captured }))
 }
 
 /** Cria um novo baralho privado com operation_id idempotente e sem efeitos em missoes/XP. */
@@ -65,10 +164,13 @@ export async function createDeck(scope: SessionScope, body: DeckCreate): Promise
     title: body.title,
     mission_id: body.mission_id,
   }
-  return postJson<DeckRead>('/flashcards/decks', payload, {
-    scope: captured,
-    timeoutMs: MUTATION_TIMEOUT_MS,
-  })
+  return decodeResponse(
+    deck,
+    await postJson('/flashcards/decks', payload, {
+      scope: captured,
+      timeoutMs: MUTATION_TIMEOUT_MS,
+    }),
+  )
 }
 
 /** Cria de 1 a 100 cartoes em um baralho existente de forma idempotente. */
@@ -87,10 +189,13 @@ export async function createCards(
       subject: card.subject,
     })),
   }
-  return postJson<CardsCreated>(`/flashcards/decks/${String(validDeckId)}/cards`, payload, {
-    scope: captured,
-    timeoutMs: MUTATION_TIMEOUT_MS,
-  })
+  return decodeResponse(
+    cardsCreated,
+    await postJson(`/flashcards/decks/${String(validDeckId)}/cards`, payload, {
+      scope: captured,
+      timeoutMs: MUTATION_TIMEOUT_MS,
+    }),
+  )
 }
 
 /** Edita um cartao existente exigindo expected_content_version para evitar sobrescrita cega. */
@@ -107,10 +212,13 @@ export async function updateCard(
     subject: body.subject,
     expected_content_version: assertPositiveInt(body.expected_content_version),
   }
-  return patchJson<CardRead>(`/flashcards/cards/${String(validCardId)}`, payload, {
-    scope: captured,
-    timeoutMs: MUTATION_TIMEOUT_MS,
-  })
+  return decodeResponse(
+    card,
+    await patchJson(`/flashcards/cards/${String(validCardId)}`, payload, {
+      scope: captured,
+      timeoutMs: MUTATION_TIMEOUT_MS,
+    }),
+  )
 }
 
 /** Baixa o snapshot completo de um baralho para estudo offline. */
@@ -121,9 +229,12 @@ export async function downloadDeckSnapshot(
 ): Promise<DeckSnapshot> {
   const captured = snapshotScope(scope)
   const validDeckId = assertPositiveInt(deckId)
-  return requestJson<DeckSnapshot>(`/flashcards/decks/${String(validDeckId)}/download`, signal, {
-    scope: captured,
-  })
+  return decodeResponse(
+    deckSnapshot,
+    await requestJson(`/flashcards/decks/${String(validDeckId)}/download`, signal, {
+      scope: captured,
+    }),
+  )
 }
 
 /** Sincroniza um lote de eventos de revisao pendentes por acao explicita. */
@@ -132,10 +243,13 @@ export async function syncReviewsApi(scope: SessionScope, body: ReviewSync): Pro
   const payload: ReviewSync = {
     events: body.events.map((event) => ({ ...event })),
   }
-  return postJson<SyncRead>('/flashcards/reviews/sync', payload, {
-    scope: captured,
-    timeoutMs: MUTATION_TIMEOUT_MS,
-  })
+  return decodeResponse(
+    syncRead,
+    await postJson('/flashcards/reviews/sync', payload, {
+      scope: captured,
+      timeoutMs: MUTATION_TIMEOUT_MS,
+    }),
+  )
 }
 
 /** Solicita candidatos revisaveis de flashcards gerados por IA sem salva-los automaticamente. */
@@ -150,10 +264,13 @@ export async function createSuggestions(
     source_text: body.source_text,
     count: body.count,
   }
-  return postJson<SuggestionRead>('/flashcards/suggestions', payload, {
-    scope: captured,
-    timeoutMs: EVALUATION_TIMEOUT_MS,
-  })
+  return decodeResponse(
+    suggestion,
+    await postJson('/flashcards/suggestions', payload, {
+      scope: captured,
+      timeoutMs: EVALUATION_TIMEOUT_MS,
+    }),
+  )
 }
 
 const EXPORT_MEDIA_TYPES: Record<DeckImportFormat, string> = {
@@ -181,30 +298,39 @@ export async function renameDeck(
     title: body.title,
     expected_content_version: assertPositiveInt(body.expected_content_version),
   }
-  return patchJson<DeckRead>(`/flashcards/decks/${String(validDeckId)}`, payload, {
-    scope: captured,
-    timeoutMs: MUTATION_TIMEOUT_MS,
-  })
+  return decodeResponse(
+    deck,
+    await patchJson(`/flashcards/decks/${String(validDeckId)}`, payload, {
+      scope: captured,
+      timeoutMs: MUTATION_TIMEOUT_MS,
+    }),
+  )
 }
 
 /** Arquiva (soft-archive) um baralho ativo e seus cartoes preservando historico. */
 export async function archiveDeck(scope: SessionScope, deckId: number): Promise<DeckArchiveRead> {
   const captured = snapshotScope(scope)
   const validDeckId = assertPositiveInt(deckId)
-  return deleteJson<DeckArchiveRead>(`/flashcards/decks/${String(validDeckId)}`, {
-    scope: captured,
-    timeoutMs: MUTATION_TIMEOUT_MS,
-  })
+  return decodeResponse(
+    deckArchive,
+    await deleteJson(`/flashcards/decks/${String(validDeckId)}`, {
+      scope: captured,
+      timeoutMs: MUTATION_TIMEOUT_MS,
+    }),
+  )
 }
 
 /** Arquiva (soft-archive) um cartao ativo preservando recibos historicos. */
 export async function archiveCard(scope: SessionScope, cardId: number): Promise<CardArchiveRead> {
   const captured = snapshotScope(scope)
   const validCardId = assertPositiveInt(cardId)
-  return deleteJson<CardArchiveRead>(`/flashcards/cards/${String(validCardId)}`, {
-    scope: captured,
-    timeoutMs: MUTATION_TIMEOUT_MS,
-  })
+  return decodeResponse(
+    cardArchive,
+    await deleteJson(`/flashcards/cards/${String(validCardId)}`, {
+      scope: captured,
+      timeoutMs: MUTATION_TIMEOUT_MS,
+    }),
+  )
 }
 
 /** Exporta um baralho em JSON, TSV ou CSV preservando isolamento de sessao e prazo de leitura. */
@@ -241,8 +367,11 @@ export async function importDeck(
     default_subject: body.default_subject,
     payload: body.payload,
   }
-  return postJson<DeckImportRead>('/flashcards/decks/import', payload, {
-    scope: captured,
-    timeoutMs: MUTATION_TIMEOUT_MS,
-  })
+  return decodeResponse(
+    deckImport,
+    await postJson('/flashcards/decks/import', payload, {
+      scope: captured,
+      timeoutMs: MUTATION_TIMEOUT_MS,
+    }),
+  )
 }

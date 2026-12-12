@@ -173,6 +173,27 @@ describe('useRescheduleMission', () => {
     },
   )
 
+  it('resposta sem um campo obrigatorio: falha para repetir, com a MESMA chave', async () => {
+    const fetchMock = routeFetch({
+      [ROTA]: (_init, call) =>
+        Response.json(call === 1 ? { ...reagendada, xp: undefined } : reagendada),
+    })
+    const { result } = renderReschedule()
+    act(() => {
+      result.current.reschedule(RASCUNHO)
+    })
+    await waitFor(() => {
+      expect(result.current.state).toMatchObject({ status: 'failed', failure: { action: 'retry' } })
+    })
+    act(() => {
+      result.current.reschedule(RASCUNHO)
+    })
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('rescheduled')
+    })
+    expect(sentKeys(fetchMock)).toEqual([K1, K1])
+  })
+
   it('depois de editar a hora civil usa a conversao de minutos, sem conservar segundos antigos', async () => {
     const fetchMock = routeFetch({ [ROTA]: sucesso })
     const { result } = renderReschedule()

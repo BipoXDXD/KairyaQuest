@@ -10,6 +10,7 @@ externo que monta o de producao, e nao no de producao.
 """
 
 import os
+from dataclasses import replace
 from datetime import timedelta
 from functools import cache
 from urllib.parse import urlsplit
@@ -21,10 +22,13 @@ from integration.auth_do_e2e import (
     create_loopback_email_worker,
     roteador_de_auth_do_e2e,
 )
+from integration.ia_do_e2e import IADoE2E, roteador_da_ia_do_e2e
 from integration.push_do_e2e import PushDoE2E, roteador_de_push_do_e2e
 from integration.relogio_do_e2e import RelogioDoE2E, montar_app_do_e2e
 from kairyaquest.core.config import ConfiguracaoDeEmail, Settings
+from kairyaquest.core.database import get_engine
 from kairyaquest.main import app as app_de_producao
+from kairyaquest.modules.ai_usage.dependencies import get_quota_policy
 from kairyaquest.modules.ai_usage.domain import AIPolicy
 from kairyaquest.modules.flashcards.dependencies import (
     MAX_TOKENS_SUGGESTIONS,
@@ -73,9 +77,10 @@ def _url_do_falso() -> str:
     return url
 
 
-@cache
-def politica_ia_do_e2e() -> AIPolicy:
-    return AIPolicy(
+relogio_e2e = RelogioDoE2E()
+ia_e2e = IADoE2E(
+    relogio_e2e,
+    AIPolicy(
         user_daily_requests=100,
         global_daily_requests=1000,
         # A bateria inteira conversa com a mesma conta e reserva ate 7 mil por turno.
@@ -86,11 +91,18 @@ def politica_ia_do_e2e() -> AIPolicy:
         user_concurrency=10,
         global_concurrency=100,
         reserved_ttl_seconds=120,
-    )
+    ),
+    engine=get_engine,
+)
+
+
+def tutoria_falsa() -> Tutoria:
+    """A tutoria com a politica de agora: o cenario pode ter mudado a cota."""
+    return replace(_tutoria_de_base(), politica_ia=ia_e2e.politica())
 
 
 @cache
-def tutoria_falsa() -> Tutoria:
+def _tutoria_de_base() -> Tutoria:
     settings = Settings()
     base_url = _url_do_falso()
     return Tutoria(
@@ -104,7 +116,7 @@ def tutoria_falsa() -> Tutoria:
         turnos_por_dia=settings.tutor_daily_turn_limit,
         limite=timedelta(seconds=settings.tutor_timeout_seconds),
         modelo=MODELO_GROQ,
-        politica_ia=politica_ia_do_e2e(),
+        politica_ia=ia_e2e.politica(),
         max_tokens=settings.tutor_max_tokens,
     )
 
@@ -125,14 +137,24 @@ app_de_producao.dependency_overrides[get_tutoria] = tutoria_falsa
 app_de_producao.dependency_overrides[get_flashcards_provider] = (
     provedor_flashcards_falso
 )
-app_de_producao.dependency_overrides[get_ai_policy] = politica_ia_do_e2e
+# A cota que a tela mostra e a fila leem a mesma politica que reserva.
+app_de_producao.dependency_overrides[get_ai_policy] = lambda: ia_e2e.politica()
+app_de_producao.dependency_overrides[get_quota_policy] = lambda: ia_e2e.politica()
 # Esta entrada pode ser importada diretamente sem e2e-env/conftest. O
 # consumidor de producao deve continuar inerte no harness nesse caminho
 # tambem. Nao usar vazio: env_ignore_empty permitiria fallback ao .env.
 # P7 liga o consumidor fake em memoria somente com opt-in explicito no
 # ambiente (`KAIRYAQUEST_E2E_FAKE_EMAIL=1`), sem usar ResendEmailSender.
 for name in tuple(os.environ):
-    if name.lower().startswith(("kairyaquest_email_", "kairyaquest_push_")):
+    if name.lower().startswith(
+        (
+            "kairyaquest_email_",
+            "kairyaquest_push_",
+            "kairyaquest_alerts_",
+            "kairyaquest_retention_",
+            "kairyaquest_contact_",
+        )
+    ):
         del os.environ[name]
 os.environ.update(
     {
@@ -148,17 +170,19 @@ os.environ.update(
         "KAIRYAQUEST_PUSH_ENABLED": "false",
         "KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY": "e2e-push-disabled",
         "KAIRYAQUEST_PUSH_CONTACT_URL": "https://example.org",
+        "KAIRYAQUEST_ALERTS_ENABLED": "false",
+        "KAIRYAQUEST_RETENTION_ENABLED": "false",
+        "KAIRYAQUEST_CONTACT_EMAIL": "e2e-disabled@example.org",
     }
 )
 
 
 def _start_loopback_email_worker(
-    _config: ConfiguracaoDeEmail | None = None,
+    _config: ConfiguracaoDeEmail | None = None, **_opcoes: object
 ) -> EmailWorker:
     return create_loopback_email_worker(email_store_e2e, relogio_e2e)
 
 
-relogio_e2e = RelogioDoE2E()
 email_store_e2e = LoopbackEmailStore()
 google_oauth_e2e = LoopbackGoogleOAuthClient()
 google_oauth_e2e.reset()
@@ -170,6 +194,9 @@ if fake_email_enabled:
     vars(main_module)["start_email_worker"] = _start_loopback_email_worker
 # A limpeza diaria apaga pelo relogio real; aqui o relogio e controlado.
 vars(main_module)["start_cleanup_worker"] = lambda: None
+# Alertas e retencao tambem: a retencao apagaria contas pelo relogio real.
+vars(main_module)["start_operations_worker"] = lambda: None
+vars(main_module)["attach_alert_counter"] = lambda: lambda: None
 # O push do E2E so envia o teste que a tela pede, e em memoria.
 vars(main_module)["start_reminder_worker"] = lambda: None
 push_e2e = PushDoE2E(relogio_e2e)
@@ -180,6 +207,7 @@ def _resetar_e2e() -> None:
     email_store_e2e.clear()
     google_oauth_e2e.reset()
     push_e2e.resetar()
+    ia_e2e.resetar()
 
 
 app = montar_app_do_e2e(
@@ -194,6 +222,7 @@ app = montar_app_do_e2e(
             google_oauth=google_oauth_e2e,
         ),
         roteador_de_push_do_e2e(push_e2e),
+        roteador_da_ia_do_e2e(ia_e2e),
     ],
     ao_resetar=_resetar_e2e,
 )

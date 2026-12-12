@@ -56,6 +56,7 @@ KAIRYAQUEST_WEB_IMAGE=ghcr.io/<owner>/kairyaquest-web@sha256:<digest>
 
 KAIRYAQUEST_DATABASE_URL=postgresql+psycopg://kairyaquest:<senha-forte-gerada>@postgres:5432/kairyaquest
 KAIRYAQUEST_DATABASE_POOL_TIMEOUT_SECONDS=10
+KAIRYAQUEST_DB_CONNECT_TIMEOUT_SECONDS=3
 KAIRYAQUEST_DB_LOCK_TIMEOUT_MS=5000
 KAIRYAQUEST_DB_STATEMENT_TIMEOUT_MS=15000
 KAIRYAQUEST_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS=60000
@@ -67,12 +68,14 @@ KAIRYAQUEST_LOG_FORMAT=json
 KAIRYAQUEST_AUTH_PUBLIC_ORIGIN=https://study.seudominio.com
 KAIRYAQUEST_AUTH_CSRF_SECRET=<segredo-csrf-32b+>
 KAIRYAQUEST_AUTH_ABUSE_SECRET=<segredo-abuse-32b+>
-# IP do contêiner `web` na rede app_edge, nunca 127.0.0.1 (seção 4, "IP do proxy confiável")
-KAIRYAQUEST_AUTH_TRUSTED_PROXY_IPS=["<ip-do-web>"]
+# Rede do `web` com a `api` (seção 4, "IP do proxy confiável"). O IP tem de ser alto.
+KAIRYAQUEST_EDGE_SUBNET=<sub-rede>
+KAIRYAQUEST_WEB_IP=<ip-do-web>
 
 # IA (Groq Free) — opcional; ausência mantém Kairya indisponível com segurança
 KAIRYAQUEST_GROQ_API_KEY=
-KAIRYAQUEST_AI_USER_DAILY_REQUESTS=60
+# A Política de Privacidade promete 6: mude os dois juntos
+KAIRYAQUEST_AI_USER_DAILY_REQUESTS=6
 KAIRYAQUEST_AI_GLOBAL_DAILY_REQUESTS=500
 KAIRYAQUEST_AI_USER_DAILY_TOKENS=50000
 KAIRYAQUEST_AI_GLOBAL_DAILY_TOKENS=200000
@@ -82,14 +85,26 @@ KAIRYAQUEST_AI_GLOBAL_TOKENS_PER_MINUTE=8000
 KAIRYAQUEST_AI_USER_CONCURRENCY=1
 KAIRYAQUEST_AI_GLOBAL_CONCURRENCY=8
 KAIRYAQUEST_AI_RESERVED_TTL_SECONDS=120
+# Fila da Kairya: vive na memória, e por isso vale só com um processo da API
+KAIRYAQUEST_AI_QUEUE_WAIT_SECONDS=60
+KAIRYAQUEST_AI_QUEUE_MAX_WAITING=3
 
 # E-mail transacional (Resend) — opt-in
 KAIRYAQUEST_EMAIL_ENABLED=false
 KAIRYAQUEST_EMAIL_API_KEY=
 KAIRYAQUEST_EMAIL_FROM=
 KAIRYAQUEST_EMAIL_PUBLIC_BASE_URL=
-KAIRYAQUEST_EMAIL_DAILY_LIMIT=0
-KAIRYAQUEST_EMAIL_MONTHLY_LIMIT=0
+KAIRYAQUEST_EMAIL_DAILY_LIMIT=50
+KAIRYAQUEST_EMAIL_MONTHLY_LIMIT=1000
+# Quanto os avisos deixam livre para cadastro e senha; metade disto só senha e
+# exclusão de conta usam
+KAIRYAQUEST_EMAIL_RESERVED_DAILY=20
+KAIRYAQUEST_EMAIL_RESERVED_MONTHLY=300
+
+# Operação (seção 6). O contato recebe alertas e opiniões dos alunos
+KAIRYAQUEST_CONTACT_EMAIL=
+KAIRYAQUEST_ALERTS_ENABLED=false
+KAIRYAQUEST_RETENTION_ENABLED=false
 
 # Lembretes por Web Push — opt-in. Ligue só depois de gerar a chave (seção 5)
 KAIRYAQUEST_PUSH_ENABLED=false
@@ -119,22 +134,10 @@ Aponte o router HTTPS do Traefik para `http://127.0.0.1:8080`, enviando `X-Forwa
 
 Quem se conecta à API é o contêiner `web`, não o loopback. `KAIRYAQUEST_AUTH_TRUSTED_PROXY_IPS` precisa ter o IP dele na rede `app_edge`. Com outro valor, a API ignora o `X-Forwarded-For` e todos os alunos dividem um só limite por origem: um anônimo consegue bloquear o login e as confirmações de exclusão de todos. A variável só aceita IPs exatos; faixa (CIDR) e `*` são recusados.
 
-1. **Fixe o IP.** O `compose.prod.yaml` do repositório não fixa, e o endereço pode mudar quando o contêiner é recriado. No arquivo do servidor, **substitua** o `networks` de `web` e o `app_edge` do fim do arquivo pelo que segue, com uma sub-rede privada livre. Acrescentar sem tirar o que existe duplica a chave, e o Compose recusa o arquivo. Use um endereço alto dela, para a `api`, que sobe antes, não ocupá-lo:
-
-   ```yaml
-   services:
-     web:
-       networks:
-         app_edge:
-           ipv4_address: <ip-do-web>
-   networks:
-     app_edge:
-       ipam:
-         config:
-           - subnet: <sub-rede>
-   ```
-
-2. **Confira o IP em uso** e copie-o para `.env.prod`. Depois recrie a API com o `up` da seção 5, passo 3.
+1. **Defina os dois valores no `.env.prod`.** O `compose.prod.yaml` fixa o IP do `web` e monta `KAIRYAQUEST_AUTH_TRUSTED_PROXY_IPS` a partir dele; um valor antigo dessa lista no `.env.prod` é ignorado. Sem os dois, o Compose nem sobe.
+   - `KAIRYAQUEST_EDGE_SUBNET`: uma sub-rede privada livre. Se a rede já existe, use a dela, lida com `docker network inspect`; mudar a faixa recria a rede e derruba o site por instantes.
+   - `KAIRYAQUEST_WEB_IP`: um endereço **alto** dessa sub-rede, como o `.200` de uma `/24`. A `api` sobe antes e pega o primeiro livre: com um IP baixo, o `web` pode não subir.
+2. **Se o servidor usa outro arquivo do Compose,** leve a ele o IP fixo do `web`, a lista com esse IP e `KAIRYAQUEST_AUTH_REQUIRE_TRUSTED_PROXY=true`. Com essa última, a API se recusa a subir se a lista estiver vazia ou só com loopback. Antes de ligá-la, confira que o IP da lista é o do `web`:
 
    ```bash
    docker inspect -f '{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}' \
@@ -152,14 +155,26 @@ Quem se conecta à API é o contêiner `web`, não o loopback. `KAIRYAQUEST_AUTH
 
    `2` ou mais: as origens têm limites separados. `1`: ainda dividem o mesmo.
 
-O Nginx repassa o `X-Forwarded-For` como chega, e a API usa o último endereço que não esteja na lista. A borda precisa, portanto, pôr o IP do aluno no fim. Se houver dois proxies antes do `web`, confira esse cabeçalho: o último endereço pode ser o de um deles.
+O Nginx entrega à API um endereço só, o do aluno. Ele aceita `CF-Connecting-IP` apenas de quem está nas faixas da Cloudflare, listadas em `docker/nginx.conf`; nos outros casos, vale quem falou com o Traefik. A API ignora e registra (`untrusted_proxy`) o cabeçalho que vier de quem não é o `web`.
+
+**A cada seis meses, confira as faixas da Cloudflare** (`https://www.cloudflare.com/ips-v4` e `/ips-v6`). Uma faixa nova fora da lista não derruba nada, mas os alunos que chegarem por ela dividem um limite só.
+
+### Limites de pedidos no Nginx
+
+| Onde | Limite por origem | Resposta |
+|---|---|---|
+| `/api` | 30 por segundo, com folga de 300, e 100 ao mesmo tempo | `429 rate_limited` |
+| Chamadas que usam a IA | 60 por minuto, com folga de 40 | `429 rate_limited` |
+
+No IPv6, a origem é o bloco `/64`.
 
 ### Headers de Segurança Validados no Nginx (`docker/nginx.conf`)
 
 O proxy `web` injeta em todas as respostas (inclusive erros `4xx`/`5xx`):
 - `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`
 - `Permissions-Policy`: `camera=(), microphone=(), geolocation=(), payment=(), usb=()`
-- `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Cache-Control: private, no-store`.
+- `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`.
+- `Cache-Control`: `private, no-store` em tudo, menos nos arquivos de `/assets` com hash no nome (um ano) e em `/art`, `/audio`, `/fonts` e `/icons` (`no-cache`, com revalidação).
 
 ---
 
@@ -170,10 +185,9 @@ O proxy `web` injeta em todas as respostas (inclusive erros `4xx`/`5xx`):
 docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait postgres
 
 # 2. Aplicar migrações Alembic em container efêmero com a mesma imagem da API.
-#    O lock_timeout faz a migração desistir em 5 s, em vez de parar o site, se outra
-#    transação segurar uma tabela. Basta repetir o comando. A 0024 tem regra própria, abaixo.
-docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps \
-  -e PGOPTIONS='-c lock_timeout=5s' api alembic upgrade head
+#    Se outra transação segurar uma tabela, a migração desiste em 5 s, em vez de parar
+#    o site. Basta repetir o comando. A 0024 tem regra própria, abaixo.
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic upgrade head
 
 # 3. Subir API e Web/Nginx
 docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait api web
@@ -200,6 +214,14 @@ WHERE state IN ('dispatching', 'unknown') GROUP BY state;
 - **Se ela parar no meio por outro motivo,** os limites já podem estar valendo com a revisão na `0023`. Repita o mesmo comando.
 - **Migre com `api` e `web` parados e suba a imagem nova em seguida.** Com a API antiga no ar, um texto acima de 500 dá erro de servidor, e não `422`, e o detalhe do erro pode levar o texto do aluno ao log.
 - **A segunda conta as vagas de IA presas.** Repita depois da primeira pergunta em produção: as vencidas viram `expired`.
+
+### Migração `0025`
+
+Cria `user_feedback`, `notification_emails` e `alert_counters`, sem mexer nas tabelas que existem. Pode rodar com a API antiga no ar.
+
+### Provar que os limites separam os alunos
+
+Depois de cada mudança na borda, faça 600 pedidos rápidos a `/api/auth/providers` por uma rede até aparecer o `429` e, no mesmo instante, um pedido por outra rede. O segundo tem de dar `200`. Se também der `429`, todos estão dividindo um limite: volte a imagem `web` anterior.
 
 ### Lembretes por Web Push
 
@@ -250,6 +272,42 @@ Inspeção rápida de logs por `request_id`:
 docker compose --env-file .env.prod -f compose.prod.yaml logs --tail=200 api | grep '"request_id":"<id>"'
 ```
 
+### Alertas
+
+Com `KAIRYAQUEST_ALERTS_ENABLED=true`, o contato recebe um resumo das falhas: no máximo um por hora e seis por dia. O e-mail traz só o tipo e a quantidade. Exige `KAIRYAQUEST_CONTACT_EMAIL` e `KAIRYAQUEST_LOG_LEVEL=INFO`.
+
+| Sinal | O que significa | O que fazer |
+|---|---|---|
+| `http_5xx` | Pedidos terminaram em erro do servidor | Procure `http_request_completed` com `status` 5xx no log e siga o `request_id` |
+| `ai_exhausted` | Os pedidos ou os tokens do dia acabaram para todos | Nada urgente: volta à meia-noite de Brasília. Se for rotina, reveja o limite |
+| `email_budget` | O limite de e-mails do dia ou do mês acabou | Cadastro e senha podem parar: confira o consumo no provedor |
+| `email_failed` | O provedor recusou um e-mail de conta | Procure `email_dispatch_failed`; confira a chave e o domínio |
+| `worker_failed` | Limpeza, lembrete ou retenção falhou | Procure `privacy_cleanup_failed`, `reminder_failed` ou `retention_failed` |
+| `untrusted_proxy` | Um `X-Forwarded-For` veio de quem não é o `web` | Confira `KAIRYAQUEST_WEB_IP`: os alunos podem estar dividindo um limite |
+
+**O alerta sai pelo mesmo e-mail que ele vigia.** Com a chave errada, nada chega. Depois de cada deploy ou troca de chave, faça um cadastro de teste e procure `email_dispatch_failed` e `alert_digest_failed` no log. As contagens ficam guardadas e saem quando o envio voltar.
+
+### Contas sem uso (retenção)
+
+Com `KAIRYAQUEST_RETENTION_ENABLED=true`, a API apaga contas sem acesso há 12 meses, depois de dois avisos por e-mail, e cadastros não confirmados em 7 dias. A Política de Privacidade promete isso: só a deixe desligada pelo tempo de um reparo.
+
+- **Antes de ligar,** conte quem seria atingido na primeira rodada e avise o responsável se houver alguém:
+
+  ```sql
+  SELECT count(*) FROM users
+   WHERE state = 'pending_verification' AND created_at < now() - interval '7 days';
+  SELECT count(*) FROM users u JOIN user_credentials c ON c.user_id = u.id
+   WHERE u.state = 'active'
+     AND GREATEST(u.created_at, c.updated_at) < now() - interval '335 days'
+     AND NOT EXISTS (SELECT 1 FROM auth_sessions s WHERE s.user_id = u.id
+                      AND s.last_seen_at > now() - interval '335 days');
+  ```
+
+- **Nada é apagado nas primeiras 24 horas de cada processo.** Reinícios mais frequentes adiam a exclusão. Uma vez por mês, confira se há contas vencidas e deixe a API 24 horas sem deploy.
+- **Depois de uma queda longa do site ou de um acerto de relógio,** reinicie a API, para as 24 horas recomeçarem.
+- **Para reativar uma conta por SQL,** faça na mesma transação `UPDATE user_credentials SET updated_at = now()` para ela. Sem isso, ela pode ser apagada na rodada seguinte.
+- **Aviso recusado** volta no máximo a cada 7 dias. Sem os dois avisos aceitos, a conta não é apagada.
+
 ---
 
 ## 7. Backup e Restore do PostgreSQL
@@ -284,7 +342,7 @@ Um dump antigo traz de volta contas que os alunos já excluíram. Por isso o reg
 - Use a imagem atual da API: ela precisa conter a migração `0022` e o comando do passo 6.
 - Os passos 2 e 3 rodam **uma vez só**. Para recomeçar depois deles, vá a [Se a restauração falhar](#se-a-restauração-falhar).
 
-**1. Pare a aplicação** e suspenda o agendamento dos dumps até o passo 7.
+**1. Pare a aplicação,** suspenda o agendamento dos dumps até o passo 7 e ponha `KAIRYAQUEST_RETENTION_ENABLED=false` no `.env.prod`.
 
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yaml stop api web
@@ -432,7 +490,7 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
   -c 'SELECT count(*) FROM account_deletions'
 ```
 
-**6. Reaplique as exclusões e encerre as sessões.** O comando imprime só quantas contas apagou. Se falhar, corrija a causa e rode de novo: ele continua de onde parou.
+**6. Reaplique as exclusões e encerre as sessões.** O comando também apaga os avisos de inatividade e dá 7 dias novos aos cadastros pendentes: o dump não sabe quem voltou a usar o app. Ele imprime só quantas contas apagou. Se falhar, corrija a causa e rode de novo: ele continua de onde parou.
 
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api \
@@ -475,7 +533,7 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
 
 Só continue se a última linha for `0|0`. Todos os alunos entram de novo, e os links pendentes de verificação, de nova senha e de exclusão deixam de valer: quem precisar pede outro. As senhas também voltam a ser as do dump.
 
-**7. Reabra o tráfego** e reative o agendamento dos dumps. O banco anterior muda de nome antes: enquanto `kairyaquest_anterior` existir, `kairyaquest` ainda não recebeu gravações e pode ser refeito; depois daqui, não.
+**7. Reabra o tráfego** e reative o agendamento dos dumps. Só agora, com o passo 6 concluído sem erro, volte `KAIRYAQUEST_RETENTION_ENABLED=true`. O banco anterior muda de nome antes: enquanto `kairyaquest_anterior` existir, `kairyaquest` ainda não recebeu gravações e pode ser refeito; depois daqui, não.
 
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
@@ -522,6 +580,12 @@ Possível só antes do passo 8, e **não se aplica em perda total**: o banco ant
 
 > [!WARNING]
 > Depois do passo 7, desfazer perde tudo o que os alunos gravaram desde a reabertura, e as contas excluídas nesse intervalo voltam. Nesse caso, pare `api` e `web` (passo 1) e rode antes o último bloco do passo 2 com `ORIGEM=kairyaquest`. Só continue com `registro salvo`.
+>
+> Tire desse arquivo as exclusões automáticas, porque o banco restaurado pode ter apagado como "não confirmada" uma conta que no anterior está ativa. As feitas antes da restauração já estão no banco anterior:
+>
+> ```bash
+> sed -i "/'unconfirmed:/d; /'inactive:/d" "$REGISTRO"
+> ```
 
 ```bash
 ANTES=kairyaquest_pre_restauracao  # antes do passo 7: kairyaquest_anterior
@@ -554,13 +618,14 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
 2. **Rollback apenas de aplicação (migração compatível):**
    - Se a imagem anterior não conhece a exclusão de conta (anterior à migração `0022`), cancele antes os e-mails de exclusão ainda não enviados, como descrito abaixo.
    - Se a imagem anterior não conhece o estado `expired` (anterior à migração `0024`), execute antes "Voltar da `0024`", no fim desta seção. Sem isso, a API quebra ao ler uma reserva vencida.
+   - A imagem anterior à migração `0025` ignora as tabelas novas: opiniões, alertas e retenção param, e excluir uma conta continua apagando as linhas dela.
    - Restaure os digests anteriores em `.env.prod`.
    - Execute `docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait api web`.
 3. **Rollback com reversão de schema (somente se necessário e validado):**
    - Pare `api` e `web`.
    - Execute `alembic downgrade <revisao_anterior>` com a imagem atual, ou restaure o dump pré-deploy.
    - Restaurar um dump, mesmo o pré-deploy, segue a seção 7 inteira, com a imagem atual da API. Depois do passo 6, prepare a imagem anterior como no item 2, mas reabra pelo passo 7, nunca só com o `up`; o esquema fica na versão atual.
-   - A `0022`, a `0023` e a `0024` têm regra própria, descrita abaixo.
+   - A `0022`, a `0023`, a `0024` e a `0025` têm regra própria, descrita abaixo.
    - Suba os digests anteriores e valide `/ready`.
 
 ### Cancelar os e-mails de exclusão antes de voltar a imagem
@@ -634,4 +699,16 @@ Para voltar **também o esquema**, mantenha `api` e `web` parados. O downgrade f
 
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic downgrade 0023
+```
+
+### Downgrade da `0025`
+
+Prefira voltar só a aplicação (item 2). A migração recusa o downgrade se `user_feedback` ou `notification_emails` tiver linhas. Apagá-las perde opiniões dos alunos e a memória dos avisos já enviados, e exige autorização própria. Com `api` e `web` parados:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 --single-transaction \
+  -c 'DELETE FROM notification_emails' \
+  -c 'DELETE FROM user_feedback'
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic downgrade 0024
 ```

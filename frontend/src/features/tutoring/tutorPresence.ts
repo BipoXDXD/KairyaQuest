@@ -1,5 +1,5 @@
 import type { KairyaEvent } from '../kairya'
-import type { SendState } from './useTutorConversation'
+import { isInFlight, type SendState } from './useTutorConversation'
 
 /** O que da conversa move a expressao da Kairya: o envio e o rascunho. */
 export interface PresenceInput {
@@ -17,6 +17,7 @@ function isOffline(send: SendState): boolean {
   if (send.status === 'unknown') return true
   return (
     send.status === 'failed' &&
+    send.failure.queue === undefined &&
     (send.failure.action === 'unavailable' || send.failure.action === 'retry')
   )
 }
@@ -27,12 +28,15 @@ function draftEvents(prev: string, next: string): KairyaEvent[] {
   return []
 }
 
-const isSettled = (send: SendState) => send.status !== 'sending' && send.status !== 'writing'
+const isSettled = (send: SendState) => !isInFlight(send)
 
 function sendEvents(prev: SendState, next: SendState): KairyaEvent[] {
   switch (next.status) {
     case 'sending':
       return isSettled(prev) ? [{ type: 'questionSent' }] : []
+    case 'queued':
+      // Ainda é o mesmo envio: a Kairya continua pensando.
+      return []
     case 'writing':
       return next.partial !== '' && (prev.status !== 'writing' || prev.partial === '')
         ? [{ type: 'firstToken' }]

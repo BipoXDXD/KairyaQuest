@@ -148,6 +148,27 @@ describe('useStartMission', () => {
     expect(sentKeys(fetchMock)).toEqual([K1, K1])
   })
 
+  it('resposta sem um campo obrigatorio: falha para repetir, com a MESMA chave', async () => {
+    const fetchMock = routeFetch({
+      [ROTA]: (_init, call) =>
+        Response.json(call === 1 ? { ...iniciada, xp: undefined } : iniciada),
+    })
+    const { result } = renderStart()
+    act(() => {
+      result.current.start()
+    })
+    await waitFor(() => {
+      expect(result.current.state).toMatchObject({ status: 'failed', failure: { action: 'retry' } })
+    })
+    act(() => {
+      result.current.start()
+    })
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('started')
+    })
+    expect(sentKeys(fetchMock)).toEqual([K1, K1])
+  })
+
   it('a falha chega traduzida, com a mensagem e a acao, e nunca o erro cru', async () => {
     routeFetch({ [ROTA]: comCode('transicao_ilegal', 409) })
     const { result } = renderStart()

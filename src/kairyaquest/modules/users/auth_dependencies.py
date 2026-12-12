@@ -1,9 +1,12 @@
 """Fronteiras HTTP: origem, contexto CSRF, identidade e contagem durável."""
 
+import logging
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
-from ipaddress import ip_address
+from ipaddress import IPv6Address, IPv6Network, ip_address
+from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
@@ -37,7 +40,13 @@ from kairyaquest.modules.users.auth_sessions import authenticate_session
 from kairyaquest.modules.users.email_delivery import email_is_configured
 from kairyaquest.modules.users.models import User
 
+_log = logging.getLogger(__name__)
+
 AuthClock = Annotated[Clock, Depends(get_clock)]
+
+INTERVALO_DO_AVISO_DE_PROXY = 3600.0
+_ultimo_aviso_de_proxy: float | None = None
+_trava_do_aviso_de_proxy = threading.Lock()
 
 
 def get_auth_configuration() -> ConfiguracaoDeAuth:
@@ -189,12 +198,48 @@ def clear_secure_cookie(response: Response, key: str) -> None:
     response.delete_cookie(key, secure=True, httponly=True, samesite="lax", path="/")
 
 
+def client_network(address: str) -> str:
+    """IPv4 inteiro ou o /64 do IPv6: quem tem um /64 troca de endereço à vontade."""
+    try:
+        parsed = ip_address(address)
+    except ValueError:
+        return address
+    if not isinstance(parsed, IPv6Address):
+        return address
+    if parsed.ipv4_mapped is not None:
+        return str(parsed.ipv4_mapped)
+    return str(IPv6Network((int(parsed), 64), strict=False))
+
+
+def _avisar_proxy_nao_confiavel() -> None:
+    """Uma vez por hora por processo, e sem o IP: é sinal de lista desatualizada."""
+    global _ultimo_aviso_de_proxy
+    with _trava_do_aviso_de_proxy:
+        agora = monotonic()
+        if (
+            _ultimo_aviso_de_proxy is not None
+            and agora - _ultimo_aviso_de_proxy < INTERVALO_DO_AVISO_DE_PROXY
+        ):
+            return
+        _ultimo_aviso_de_proxy = agora
+    _log.warning(
+        "X-Forwarded-For recebido de um par fora da lista de proxies confiaveis",
+        extra={"event": "untrusted_proxy"},
+    )
+
+
 def trusted_client_origin(request: Request, config: ConfiguracaoDeAuth) -> str:
+    """A rede de quem pediu. O `nginx` entrega um IP só, já resolvido."""
+    return client_network(_client_address(request, config))
+
+
+def _client_address(request: Request, config: ConfiguracaoDeAuth) -> str:
     peer = request.client.host if request.client is not None else "unknown"
-    if peer not in config.auth_trusted_proxy_ips:
-        return peer
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded is None:
+        return peer
+    if peer not in config.auth_trusted_proxy_ips:
+        _avisar_proxy_nao_confiavel()
         return peer
     try:
         addresses = [str(ip_address(value.strip())) for value in forwarded.split(",")]

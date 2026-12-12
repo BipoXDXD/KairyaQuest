@@ -1019,7 +1019,7 @@ def _conversa_so_passa_no_prazo(
         assert _eventos_sse(no_prazo.text)[-1][0] == "done"
 
 
-def test_sugestao_com_tempo_esgotado_devolve_a_vaga_no_prazo(
+def test_sugestao_interrompida_no_meio_devolve_a_vaga_no_prazo(
     harness: _Harness,
 ) -> None:
     _user_id, email = harness.create_user("sugestao-timeout")
@@ -1029,7 +1029,9 @@ def test_sugestao_com_tempo_esgotado_devolve_a_vaga_no_prazo(
         def generate_structured(
             self, turno: Turno, ferramenta: Ferramenta, *, max_tokens: int, label: str
         ) -> SaidaEstruturada:
-            raise TempoEsgotadoError("sem resposta")
+            erro = TempoEsgotadoError("parou no meio")
+            erro.recebeu = True
+            raise erro
 
     with harness.client_for(email, tutoria=harness.tutoria()) as client:
         app.dependency_overrides[get_ai_policy] = lambda: politica

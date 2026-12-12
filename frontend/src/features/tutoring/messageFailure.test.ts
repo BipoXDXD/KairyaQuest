@@ -114,6 +114,14 @@ describe('describePreStreamFailure', () => {
     },
   )
 
+  it('o texto que nunca cabe pede para encurtar, sem repetir', () => {
+    expect(describePreStreamFailure(new ApiError('x', 422, 'ai_request_too_large'))).toEqual({
+      message: 'ai.tooLarge.message',
+      recovery: 'ai.tooLarge.recovery',
+      action: 'edit',
+    })
+  })
+
   it('o 422 sem code pede para editar, e nao para repetir', () => {
     // Repetir o mesmo corpo daria o mesmo 422; so mudar o texto resolve.
     expect(describePreStreamFailure(new ApiError('x', 422, null))).toEqual({

@@ -6,8 +6,8 @@ from typing import Protocol
 from sqlalchemy.orm import Session, sessionmaker
 
 from kairyaquest.core.clock import Clock
-from kairyaquest.core.config import ConfiguracaoDeIA, Settings
-from kairyaquest.modules.ai_usage.domain import AIPolicy
+from kairyaquest.core.config import Settings
+from kairyaquest.modules.ai_usage.dependencies import politica_ia_da_configuracao
 from kairyaquest.modules.missions.models import MissionEvaluation
 from kairyaquest.modules.progression.service import Recompensa
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
@@ -50,21 +50,6 @@ def configurar_avaliador_de_entrega(avaliador: AvaliadorDeEntrega | None) -> Non
 def get_avaliador_de_entrega() -> AvaliadorDeEntrega | None:
     """Devolve o avaliador de entrega configurado, ou `None`."""
     return _avaliador_de_entrega
-
-
-def politica_ia_da_configuracao(config: ConfiguracaoDeIA) -> AIPolicy:
-    """Converte os 9 campos `ai_*` de configuracao em `AIPolicy`."""
-    return AIPolicy(
-        user_daily_requests=config.ai_user_daily_requests,
-        global_daily_requests=config.ai_global_daily_requests,
-        user_daily_tokens=config.ai_user_daily_tokens,
-        global_daily_tokens=config.ai_global_daily_tokens,
-        global_requests_per_minute=config.ai_global_requests_per_minute,
-        global_tokens_per_minute=config.ai_global_tokens_per_minute,
-        user_concurrency=config.ai_user_concurrency,
-        global_concurrency=config.ai_global_concurrency,
-        reserved_ttl_seconds=config.ai_reserved_ttl_seconds,
-    )
 
 
 def get_tutoria() -> Tutoria | None:

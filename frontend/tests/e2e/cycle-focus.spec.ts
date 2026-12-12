@@ -1,5 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import { expect, type Page, type Route } from '@playwright/test'
+import { COTA_DA_KAIRYA } from './layoutData'
 import { meReadFromSeed } from './auth'
 import { test } from './saudacaoJaVista'
 import type { Cycle } from '../../src/features/missions/types'
@@ -98,6 +99,7 @@ async function setup(page: Page) {
     },
     '/api/plans/current': { plan: null, streak: 0, days_to_milestone: 7 },
     '/api/tutoring/status': { available: true },
+    '/api/ai/quota': COTA_DA_KAIRYA,
     '/api/tutoring/messages': [],
     '/api/tutoring/check-in': {
       status: 'clear',

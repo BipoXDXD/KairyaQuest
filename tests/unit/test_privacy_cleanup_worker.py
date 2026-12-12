@@ -219,7 +219,7 @@ def _montar(
 ) -> list[str]:
     eventos: list[str] = []
     monkeypatch.setattr(
-        main, "start_email_worker", lambda: _Parado("email", eventos, email)
+        main, "start_email_worker", lambda **_: _Parado("email", eventos, email)
     )
     monkeypatch.setattr(
         main, "start_cleanup_worker", lambda: _Parado("limpeza", eventos, limpeza)

@@ -2,6 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import { renderWithI18n } from '../../test/i18n'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ActionDecisions } from './actionDecisions'
 import { translate } from '../../shared/i18n/catalog'
 import { en } from '../../shared/i18n/messages/en'
 import { useLocale } from '../../shared/i18n/useLocale'
@@ -1009,6 +1010,7 @@ describe('origem e consumo do desfecho do reagendamento', () => {
       }
     }
     const keys: ActionKeys = {
+      decisions: new ActionDecisions(),
       operationIdFor: () => {
         throw failure
       },

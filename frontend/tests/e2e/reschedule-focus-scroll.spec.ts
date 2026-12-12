@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test'
+import { COTA_DA_KAIRYA } from './layoutData'
 import { meReadFromSeed } from './auth'
 import { test } from './saudacaoJaVista'
 import type { Mission } from '../../src/shared/types/mission'
@@ -103,6 +104,7 @@ async function setup(page: Page) {
       late_daily: null,
     },
     '/api/tutoring/status': { available: true },
+    '/api/ai/quota': COTA_DA_KAIRYA,
     '/api/tutoring/messages': [],
     '/api/tutoring/check-in': {
       status: 'clear',

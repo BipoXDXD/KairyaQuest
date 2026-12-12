@@ -9,10 +9,10 @@ aceita dar para um bloqueio previsto (README s8: "explique bloqueios").
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import ExitStack, asynccontextmanager
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Protocol
 
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.encoders import jsonable_encoder
@@ -26,12 +26,13 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import Message, Receive, Scope, Send
 
 from kairyaquest.core.clock import Clock
-from kairyaquest.core.config import ConfiguracaoDeLog
+from kairyaquest.core.config import ConfiguracaoDeLog, ConfiguracaoDeOperacao
 from kairyaquest.core.database import (
     SQLSTATE_DA_TRANSACAO_OCIOSA,
     descartar_engine,
     e_falha_transitoria_do_banco,
     get_engine_se_configurada,
+    motivo_da_falha_transitoria,
     sqlstate_de,
 )
 from kairyaquest.core.errors import (
@@ -48,6 +49,7 @@ from kairyaquest.core.errors import (
     DivisaoInvalidaError,
     EnvioInvalidoError,
     EstimativaForaDoLimite,
+    LimiteAtingidoError,
     LimiteDeMateriasError,
     LimiteDiarioDaTutoriaError,
     MateriaNaoEncontradaError,
@@ -75,6 +77,7 @@ from kairyaquest.core.json_mutacao import exigir_json_na_mutacao
 from kairyaquest.core.log import configurar_logging
 from kairyaquest.core.request_context import bind_request_context, sanitize_request_id
 from kairyaquest.modules.ai_usage import errors as ai_errors
+from kairyaquest.modules.ai_usage.router import router as ai_usage_router
 from kairyaquest.modules.evaluation.errors import AvaliacaoFalhouError
 from kairyaquest.modules.evaluation.router import router as evaluation_router
 from kairyaquest.modules.evaluation.rubric import rubricas
@@ -87,6 +90,11 @@ from kairyaquest.modules.flashcards.suggestions import cards_prompts
 from kairyaquest.modules.missions.cycle_router import router as cycle_router
 from kairyaquest.modules.missions.domain import FalhaDaAvaliacao, TransicaoIlegalError
 from kairyaquest.modules.missions.router import router as missions_router
+from kairyaquest.modules.operations.alerts import attach_alert_counter
+from kairyaquest.modules.operations.errors import FeedbackOperationReusedError
+from kairyaquest.modules.operations.notifications import dispatch_next_notification
+from kairyaquest.modules.operations.router import router as operations_router
+from kairyaquest.modules.operations.worker import start_operations_worker
 from kairyaquest.modules.privacy.cleanup_worker import start_cleanup_worker
 from kairyaquest.modules.privacy.router import router as privacy_router
 from kairyaquest.modules.progression.router import router as progression_router
@@ -105,6 +113,16 @@ from kairyaquest.modules.users.email_worker import start_email_worker
 from kairyaquest.modules.users.router import router as users_router
 
 _log = logging.getLogger(__name__)
+
+
+class _Worker(Protocol):
+    def stop(self) -> bool: ...
+
+
+def _parar(worker: _Worker | None, aviso: str) -> None:
+    """Para o worker, se iniciou; `aviso` vai ao log se ele nao parou no prazo."""
+    if worker is not None and not worker.stop():
+        _log.warning(aviso)
 
 
 @asynccontextmanager
@@ -130,10 +148,13 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
     O desligamento tambem fecha o pool do banco (`descartar_engine`, pendencia
     14). Com e-mail desabilitado ou sem configuração/cota, a partida não inicia
     o consumidor de e-mail. A limpeza diária (`privacy/cleanup_worker.py`) inicia
-    sempre. Os lembretes (`reminders/worker.py`) iniciam só com o push ligado, e
+    sempre. Alertas e retencao (`operations/worker.py`) iniciam so se ligados.
+    Os lembretes (`reminders/worker.py`) iniciam só com o push ligado, e
     ligado sem chave válida derruba a partida. Todos rodam em segundo plano e
     resolvem a engine só na própria thread: a partida não espera o banco, e o
     `/health` continua sem exigi-lo.
+    A configuracao de contas e de operacao e conferida antes dos consumidores: uma
+    lista de proxies que nao serve, por exemplo, derruba a partida.
     Se parar um deles ou fechar o pool falhar, o resto ainda é encerrado e o log,
     restaurado.
 
@@ -150,32 +171,40 @@ async def _ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
     handlers_de_antes = raiz.handlers[:]
     nivel_de_antes = app_logger.level
     config_log = ConfiguracaoDeLog()
+    ConfiguracaoDeOperacao()
     nivel = config_log.log_level
     configurar_logging(nivel, formato=config_log.log_format)
     _log.info("log configurado no nivel %s", nivel)
     email_worker = None
+    operations_worker = None
     cleanup_worker = None
     reminder_worker = None
+    soltar_alertas: Callable[[], None] | None = None
     try:
-        email_worker = start_email_worker()
+        soltar_alertas = attach_alert_counter()
+        email_worker = start_email_worker(when_idle=dispatch_next_notification)
+        operations_worker = start_operations_worker()
         cleanup_worker = start_cleanup_worker()
         reminder_worker = start_reminder_worker()
         yield
     finally:
         try:
-            try:
-                if email_worker is not None and not email_worker.stop():
-                    _log.warning("consumidor de e-mail ainda em voo; lease preservada")
-            finally:
-                try:
-                    if cleanup_worker is not None and not cleanup_worker.stop():
-                        _log.warning("limpeza diaria ainda em andamento")
-                finally:
-                    try:
-                        if reminder_worker is not None and not reminder_worker.stop():
-                            _log.warning("lembrete ainda em envio; nao sera repetido")
-                    finally:
-                        descartar_engine()
+            # A pilha desfaz do fim para o comeco, e a falha de um passo nao
+            # pula os outros: leia de baixo para cima.
+            with ExitStack() as encerrar:
+                if soltar_alertas is not None:
+                    encerrar.callback(soltar_alertas)
+                encerrar.callback(descartar_engine)
+                for worker, aviso in (
+                    (reminder_worker, "lembrete ainda em envio; nao sera repetido"),
+                    (cleanup_worker, "limpeza diaria ainda em andamento"),
+                    (operations_worker, "operacao ainda em andamento"),
+                    (
+                        email_worker,
+                        "consumidor de e-mail ainda em voo; lease preservada",
+                    ),
+                ):
+                    encerrar.callback(_parar, worker, aviso)
         finally:
             for handler in raiz.handlers[:]:
                 if handler not in handlers_de_antes:
@@ -257,6 +286,8 @@ app.include_router(users_router)
 app.include_router(auth_router)
 app.include_router(privacy_router)
 app.include_router(reminders_router)
+app.include_router(ai_usage_router)
+app.include_router(operations_router)
 # Registra handlers proprios de flashcards antes dos globais de `main.py`
 # para preservar o mapeamento canonico de `CodigoDeErro` dos erros de IA e provedor.
 register_flashcards_exception_handlers(app)
@@ -344,6 +375,7 @@ class CodigoDeErro(StrEnum):
     BANCO_OCUPADO = "banco_ocupado"
     AI_UNAVAILABLE = "ai_unavailable"
     AI_LIMIT_EXCEEDED = "ai_limit_exceeded"
+    AI_REQUEST_TOO_LARGE = "ai_request_too_large"
     AI_OPERATION_REUSED = "ai_operation_reused"
     AI_RESERVATION_STATE_CONFLICT = "ai_reservation_state_conflict"
     AI_RESERVATION_NOT_FOUND = "ai_reservation_not_found"
@@ -354,6 +386,10 @@ class CodigoDeErro(StrEnum):
     COSMETICO_BLOQUEADO = "cosmetico_bloqueado"
     CURSOR_INVALIDO = "cursor_invalido"
     LIMITE_DE_MATERIAS = "limite_de_materias"
+    LIMITE_DE_MISSOES = "limite_de_missoes"
+    LIMITE_DE_BARALHOS = "limite_de_baralhos"
+    LIMITE_DE_CARTOES = "limite_de_cartoes"
+    OPINIAO_REUTILIZADA = "feedback_operation_reused"
     DIVISAO_INVALIDA = tutoring_domain.DIVISAO_INVALIDA
     ENVIO_INVALIDO = tutoring_domain.ENVIO_INVALIDO
     AVALIACAO_JA_CONCLUIDA = tutoring_domain.AVALIACAO_JA_CONCLUIDA
@@ -364,6 +400,7 @@ _PREFIXOS_COM_422_REDIGIDO = {
     "/api/auth/": "entrada de autenticacao invalida",
     "/api/account-deletion/": "entrada de autenticacao invalida",
     "/api/me/reminders": "entrada invalida",
+    "/api/me/feedback": "entrada invalida",
 }
 
 
@@ -747,6 +784,13 @@ def _limite_de_materias(request: Request, exc: LimiteDeMateriasError) -> JSONRes
     )
 
 
+@app.exception_handler(LimiteAtingidoError)
+def _limite_atingido(request: Request, exc: LimiteAtingidoError) -> JSONResponse:
+    return _erro(
+        status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc), CodigoDeErro(exc.codigo)
+    )
+
+
 # O status de cada falha da avaliacao (E13). 502 quando o problema esta do
 # outro lado (o provedor falhou, ou respondeu fora do esquema), 504 quando foi
 # o tempo. Os tres dizem ao cliente "nenhum bonus aconteceu" sem ler o corpo.
@@ -755,6 +799,14 @@ _STATUS_DA_FALHA: dict[FalhaDaAvaliacao, int] = {
     FalhaDaAvaliacao.TEMPO_ESGOTADO: status.HTTP_504_GATEWAY_TIMEOUT,
     FalhaDaAvaliacao.AVALIACAO_INVALIDA: status.HTTP_502_BAD_GATEWAY,
 }
+
+
+@app.exception_handler(FeedbackOperationReusedError)
+def _opiniao_reutilizada(
+    request: Request, exc: FeedbackOperationReusedError
+) -> JSONResponse:
+    """A mesma chave com outro texto: o cliente manda de novo com uma chave nova."""
+    return _erro(status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.OPINIAO_REUTILIZADA)
 
 
 @app.exception_handler(AvaliacaoFalhouError)
@@ -810,7 +862,8 @@ def _banco_ocupado(request: Request, exc: DBAPIError) -> JSONResponse:
     propria requisicao deixou a transacao ociosa alem do teto, o que e defeito
     (ADR 0001).
 
-    O log leva o SQLSTATE, o metodo e o caminho, nunca o SQL nem os parametros.
+    O log leva o motivo (SQLSTATE ou falta de conexao), o metodo e o
+    caminho, nunca o SQL, os parametros nem o endereco do banco.
     """
     if not e_falha_transitoria_do_banco(exc):
         raise exc
@@ -825,8 +878,8 @@ def _banco_ocupado(request: Request, exc: DBAPIError) -> JSONResponse:
         )
     else:
         _log.warning(
-            "banco ocupado (sqlstate %s) em %s %s",
-            sqlstate,
+            "banco ocupado (%s) em %s %s",
+            motivo_da_falha_transitoria(exc),
             request.method,
             request.url.path,
         )
@@ -1050,6 +1103,17 @@ def _ai_limit_exceeded(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         content={"detail": str(exc), "code": CodigoDeErro.AI_LIMIT_EXCEEDED},
         headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
+@app.exception_handler(ai_errors.AIRequestTooLargeError)
+def _ai_request_too_large(
+    request: Request, exc: ai_errors.AIRequestTooLargeError
+) -> JSONResponse:
+    return _erro(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        str(exc),
+        CodigoDeErro.AI_REQUEST_TOO_LARGE,
     )
 
 

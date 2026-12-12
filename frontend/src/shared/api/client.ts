@@ -274,20 +274,19 @@ async function open(
  * Faz o pedido e devolve o JSON do corpo, com as falhas ja traduzidas em
  * `ApiError` pelo `open`. `onErrorStatus` e repassado ao `open`.
  *
- * O tipo `T` e uma afirmacao de quem chama, nao uma validacao: o cliente nao
- * valida o formato do corpo. Validar aqui exigiria um schema por endpoint, e o
- * contrato ja e verificado do outro lado, pelos testes do backend.
+ * O JSON sai como `unknown`: quem chama confere o formato com um leitor de
+ * `decode.ts`, e nao afirma um tipo que ninguem verificou.
  */
 async function send<T>(
   path: string,
   init: ClientRequestInit,
+  readBody: (response: Response) => Promise<T>,
   onErrorStatus?: () => void,
-  readBody: (response: Response) => Promise<unknown> = readJsonBody,
 ): Promise<T> {
   const { response, assertCurrent } = await open(path, init, onErrorStatus)
   const body = await readBody(response)
   assertCurrent()
-  return body as T
+  return body
 }
 
 /**
@@ -386,16 +385,17 @@ export function subscribeJsonReadError(listener: JsonReadErrorListener): () => v
   }
 }
 
-export async function requestJson<T>(
+export async function requestJson(
   path: string,
   signal?: AbortSignal,
   options: HttpOptions = {},
-): Promise<T> {
+): Promise<unknown> {
   try {
-    const data = await sendWithin<T>(
+    const data = await sendWithin(
       path,
       { ...options, headers: { Accept: 'application/json' } },
       READ_TIMEOUT_MS,
+      readJsonBody,
       signal,
     )
     for (const listener of jsonReadSuccessListeners) {
@@ -437,13 +437,7 @@ export async function requestText(
   options: TextRequestOptions = {},
 ): Promise<{ text: string; headers: Headers }> {
   const { signal, timeoutMs = READ_TIMEOUT_MS, ...httpOptions } = options
-  return sendWithin<{ text: string; headers: Headers }>(
-    path,
-    httpOptions,
-    timeoutMs,
-    signal,
-    readTextBody,
-  )
+  return sendWithin(path, httpOptions, timeoutMs, readTextBody, signal)
 }
 
 /**
@@ -538,12 +532,12 @@ export interface PostOptions extends HttpOptions {
  *
  * O prazo mora em `sendWithin`, o mesmo do `requestJson`.
  */
-export async function postJson<T>(
+export async function postJson(
   path: string,
   body: unknown,
   options: PostOptions = {},
-): Promise<T> {
-  return sendWithBody<T>('POST', path, body, options)
+): Promise<unknown> {
+  return sendWithBody('POST', path, body, options)
 }
 
 /**
@@ -552,32 +546,32 @@ export async function postJson<T>(
  * Mesmo tratamento de erro e de prazo do `postJson`, e pelo mesmo motivo nao
  * recebe `AbortSignal` do chamador: cancelar nao desfaz a gravacao.
  */
-export async function patchJson<T>(
+export async function patchJson(
   path: string,
   body: unknown,
   options: PostOptions = {},
-): Promise<T> {
-  return sendWithBody<T>('PATCH', path, body, options)
+): Promise<unknown> {
+  return sendWithBody('PATCH', path, body, options)
 }
 
 /**
  * Faz um PUT em `path` com `body` serializado em JSON, e devolve a resposta.
  */
-export async function putJson<T>(
+export async function putJson(
   path: string,
   body: unknown,
   options: PostOptions = {},
-): Promise<T> {
-  return sendWithBody<T>('PUT', path, body, options)
+): Promise<unknown> {
+  return sendWithBody('PUT', path, body, options)
 }
 
 /** O corpo comum de `postJson`, `putJson` e `patchJson`: JSON, cabecalhos e prazo. */
-async function sendWithBody<T>(
+async function sendWithBody(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body: unknown,
   options: PostOptions,
-): Promise<T> {
+): Promise<unknown> {
   const init: ClientRequestInit = {
     auth: options.auth,
     scope: options.scope,
@@ -595,9 +589,9 @@ async function sendWithBody<T>(
   }
   const { timeoutMs } = options
   if (timeoutMs === undefined) {
-    return send<T>(path, init)
+    return send(path, init, readJsonBody)
   }
-  return sendWithin<T>(path, init, timeoutMs)
+  return sendWithin(path, init, timeoutMs, readJsonBody)
 }
 
 /**
@@ -621,8 +615,8 @@ async function sendWithin<T>(
   path: string,
   init: ClientRequestInit,
   timeoutMs: number,
+  readBody: (response: Response) => Promise<T>,
   signal?: AbortSignal,
-  readBody: (response: Response) => Promise<unknown> = readJsonBody,
 ): Promise<T> {
   const deadline = new AbortController()
   const combined =
@@ -637,7 +631,7 @@ async function sendWithin<T>(
     timer = abortAfter(ERROR_BODY_TIMEOUT_MS)
   }
   try {
-    return await send<T>(path, { ...init, signal: combined.signal }, rearmForErrorBody, readBody)
+    return await send(path, { ...init, signal: combined.signal }, readBody, rearmForErrorBody)
   } catch (cause) {
     if (deadline.signal.aborted && !isErrorStatus(cause)) {
       throw new ApiTimeoutError({ cause })
@@ -738,6 +732,14 @@ function parseFrame(frame: string): StreamEvent {
 }
 
 /**
+ * O quadro so tem comentario (linhas que comecam com `:`): e o batimento que
+ * mantem a conexao da fila aberta. O padrao SSE manda ignora-lo.
+ */
+function isCommentFrame(frame: string): boolean {
+  return frame.split('\n').every((line) => line === '' || line.startsWith(':'))
+}
+
+/**
  * Faz um POST em `path` e entrega, um a um, os eventos SSE da resposta.
  *
  * `fetch` e `ReadableStream`, e nao `EventSource`: o `EventSource` so faz GET,
@@ -807,6 +809,10 @@ export async function* postStream(
       while (end !== -1) {
         const frame = buffer.slice(0, end)
         buffer = buffer.slice(end + FRAME_SEPARATOR.length)
+        if (isCommentFrame(frame)) {
+          end = buffer.indexOf(FRAME_SEPARATOR)
+          continue
+        }
         let event: StreamEvent
         try {
           event = parseFrame(frame)
@@ -828,6 +834,6 @@ export async function* postStream(
   }
 }
 
-export function deleteJson<T>(path: string, options: PostOptions = {}): Promise<T> {
-  return sendWithBody<T>('DELETE', path, {}, options)
+export function deleteJson(path: string, options: PostOptions = {}): Promise<unknown> {
+  return sendWithBody('DELETE', path, {}, options)
 }

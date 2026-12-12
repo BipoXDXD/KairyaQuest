@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { useActivity, useFlightActivity } from '../../shared/activity/useActivity'
+import { useActivity } from '../../shared/activity/useActivity'
 import type { ActionRead, ConfirmRead } from './types'
 import type { ActionKeys } from './useActionKeys'
 import { useDecideAction, type DecisionState } from './useDecideAction'
@@ -48,6 +48,8 @@ export function useProposalDecisionFeedback(
   outcomeRef: RefObject<HTMLParagraphElement | null>
   announcement: string
   confirmResult: ConfirmRead | null
+  waiting: number | null
+  cancelWaiting: () => void
 } {
   const cardRef = useRef<HTMLDivElement>(null)
   const outcomeRef = useRef<HTMLParagraphElement>(null)
@@ -74,18 +76,33 @@ export function useProposalDecisionFeedback(
     },
     [changed],
   )
-  const { state, confirm, reject, confirmResult } = useDecideAction(action, keys, {
-    changed: localChanged,
-    missionCreated,
-  })
-  const { port: activityPort } = useActivity()
-  const decisionFlight = useFlightActivity(
-    activityPort,
-    state.status === 'confirming' || state.status === 'rejecting',
+  const { state, confirm, reject, confirmResult, waiting, cancelWaiting } = useDecideAction(
+    action,
+    keys,
+    { changed: localChanged, missionCreated },
   )
+  const { port: activityPort } = useActivity()
+  // O cartão voltou à tela com uma confirmação já em andamento.
+  const resumed = useRef(state.status === 'confirming')
+  const resumedAction = useRef(action)
 
   useLayoutEffect(() => {
     mounted.current = true
+    if (resumed.current) {
+      // Quem recebe o retorno é o cartão antigo; este só espera a ação mudar. O
+      // foco só conta como "no botão" se voltar a ele depois daqui.
+      resumed.current = false
+      attempt.current = {
+        id: resumedAction.current.id,
+        kind: resumedAction.current.kind,
+        expected: 'executada',
+        origin: cardRef.current!.querySelector<HTMLElement>('[data-testid="proposal-confirm"]'),
+        navigated: true,
+        cancelled: false,
+        settled: true,
+        succeeded: true,
+      }
+    }
     const checkVisibility = () => {
       if ((attempt.current !== null || published.current !== '') && !visible(cardRef.current)) {
         if (attempt.current !== null) attempt.current.cancelled = true
@@ -97,6 +114,8 @@ export function useProposalDecisionFeedback(
     }
     const movedFocus = (event: FocusEvent) => {
       const pending = attempt.current
+      // O foco que volta ao botão (como o do Cancelar da fila) desfaz a saída.
+      if (pending !== null && event.target === pending.origin) pending.navigated = false
       if (
         pending !== null &&
         event.target !== pending.origin &&
@@ -191,7 +210,7 @@ export function useProposalDecisionFeedback(
   const start = (expected: Attempt['expected'], send: () => void) => {
     // A segunda chamada no mesmo tick não pode substituir a origem da primeira.
     if (busy.current) return
-    if (!decisionFlight.begin()) return
+    if (!keys.decisions.holdActivity(action.id, activityPort)) return
     busy.current = true
     const active = document.activeElement
     attempt.current = {
@@ -215,7 +234,7 @@ export function useProposalDecisionFeedback(
       send()
     } catch (error) {
       // operationIdFor pode lançar ANTES de useDecideAction adquirir sua guarda.
-      decisionFlight.abort()
+      keys.decisions.releaseActivity(action.id)
       busy.current = false
       attempt.current = null
       throw error
@@ -230,5 +249,7 @@ export function useProposalDecisionFeedback(
     outcomeRef,
     announcement,
     confirmResult,
+    waiting,
+    cancelWaiting,
   }
 }

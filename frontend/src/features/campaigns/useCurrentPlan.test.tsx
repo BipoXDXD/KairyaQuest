@@ -12,6 +12,12 @@ const HTTP_FAILURE = {
   text: { message: 'shared.apiError.http.message', recovery: 'shared.apiError.http.recovery' },
 } as const
 
+/** O texto do formato inesperado, que a tela de erro já mostra. */
+const FORMAT_FAILURE = {
+  kind: 'api',
+  text: { message: 'shared.apiError.format.message', recovery: 'shared.apiError.format.recovery' },
+} as const
+
 const plano: Plan = {
   week_start: '2026-09-21',
   days: [],
@@ -48,6 +54,49 @@ describe('useCurrentPlan', () => {
       })
     })
     expect(requestsTo(fetchMock, 'GET /api/plans/current')).toHaveLength(1)
+  })
+
+  it('le os dias e descarta campo novo', async () => {
+    const comDias: Plan = {
+      ...plano,
+      days: [{ day: '2026-09-21', availability: 'perdida', mission: null }],
+    }
+    routeFetch({
+      'GET /api/plans/current': () => Response.json({ ...payload(comDias), novidade: 1 }),
+    })
+    const { result } = renderHook(() => useCurrentPlan())
+    await waitFor(() => {
+      expect(result.current.state).toMatchObject({ status: 'loaded', plan: comDias })
+    })
+  })
+
+  it.each([
+    ['sem a sequencia', { ...payload(plano), streak: undefined }],
+    ['sem a chave do plano', { streak: 0, days_to_milestone: 7 }],
+    ['com um dia quebrado', payload({ ...plano, days: [{ day: '2026-09-21' }] } as never)],
+  ])('resposta %s vira a tela de erro', async (_case, response) => {
+    routeFetch({ 'GET /api/plans/current': () => Response.json(response) })
+    const { result } = renderHook(() => useCurrentPlan())
+    await waitFor(() => {
+      expect(result.current.state).toEqual({ status: 'error', failure: FORMAT_FAILURE })
+    })
+  })
+
+  it('refresh com resposta invalida mantem a trilha e avisa que pode estar velha', async () => {
+    routeFetch({
+      'GET /api/plans/current': (_init, call) =>
+        Response.json(call === 1 ? payload(plano) : { plan: {} }),
+    })
+    const { result } = renderHook(() => useCurrentPlan())
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('loaded')
+    })
+    act(() => {
+      result.current.refresh()
+    })
+    await waitFor(() => {
+      expect(result.current.state).toMatchObject({ plan: plano, refreshFailed: true })
+    })
   })
 
   it('sem plano na semana e estado proprio, e nao erro', async () => {

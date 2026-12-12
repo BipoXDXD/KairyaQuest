@@ -12,7 +12,8 @@ from enum import StrEnum
 from sqlalchemy import ColumnElement, Table, select
 
 # Registram no `Base.metadata` as tabelas classificadas, mesmo quando este modulo
-# e importado sozinho.
+# e importado sozinho. As de `operations` ficam de fora: ele depende deste modulo.
+# O app as registra pelas rotas, e o `reapply`, por `kairyaquest.model_registry`.
 import kairyaquest.modules.ai_usage.models
 import kairyaquest.modules.flashcards.models
 import kairyaquest.modules.missions.models
@@ -314,6 +315,14 @@ TABLES: Mapping[str, TableRule] = {
             "operation_id": _IDEMPOTENCIA,
         },
     ),
+    "user_feedback": TableRule(
+        Erase.OWNER,
+        exported=("body", "screen", "created_at"),
+        omitted={"id": _INTERNO, "user_id": _DONO, "operation_id": _IDEMPOTENCIA},
+    ),
+    "notification_emails": TableRule(
+        Erase.OWNER, reason="controle interno: fila de avisos por e-mail"
+    ),
     "auth_sessions": TableRule(
         Erase.OWNER, reason="segurança: sessões e seus verificadores"
     ),
@@ -341,6 +350,9 @@ TABLES: Mapping[str, TableRule] = {
     "account_deletions": TableRule(
         Erase.GLOBAL,
         reason="registro sem dados pessoais, que precisa sobreviver à conta",
+    ),
+    "alert_counters": TableRule(
+        Erase.GLOBAL, reason="soma de falhas do serviço, sem nada de um aluno"
     ),
 }
 

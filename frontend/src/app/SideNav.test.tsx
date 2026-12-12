@@ -172,6 +172,32 @@ describe('SideNav', () => {
   })
 })
 
+describe('SideNav: Enviar opinião', () => {
+  it('o trilho rola quando a janela é baixa, para o último item não ficar cortado', () => {
+    renderWithI18n(<SideNav active="headquarters" onNavigate={vi.fn()} onFeedback={vi.fn()} />)
+    expect(screen.getByTestId('side-nav')).toHaveClass('lg:h-screen', 'lg:overflow-y-auto')
+  })
+
+  it('é um botão no fim dos atalhos, sem virar área, com alvo >= 44px', async () => {
+    stubViewport('mobile')
+    const onFeedback = vi.fn()
+    const view = renderWithI18n(
+      <SideNav active="headquarters" onNavigate={vi.fn()} onFeedback={onFeedback} />,
+    )
+    const nav = screen.getByRole('navigation')
+    expect(within(nav).getAllByRole('link')).toHaveLength(7)
+    const button = within(nav).getByRole('button', { name: 'Enviar opinião' })
+    const utilities = within(nav).getAllByRole('list')[1]!
+    // Os três na mesma linha: outra linha empurraria o conteúdo no celular.
+    expect(utilities).toHaveClass('grid-cols-3')
+    expect(utilities.lastElementChild).toContainElement(button)
+    expect(button).toHaveClass('min-h-11')
+    fireEvent.click(button)
+    expect(onFeedback).toHaveBeenCalledTimes(1)
+    expect((await axe.run(view.container)).violations).toEqual([])
+  })
+})
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })

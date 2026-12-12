@@ -381,7 +381,8 @@ describe('CreateMissionForm', () => {
 
   it('cobre erros de validação de minutos/prazo, erros HTTP 422/500, loading, frozen e falha de IndexedDB', async () => {
     let resolvePost!: (res: Response) => void
-    let postBehavior: 'pending' | 'estimate422' | 'deadline422' | 'generic422' | 'server500' =
+    let postBehavior:
+      'pending' | 'estimate422' | 'deadline422' | 'limit422' | 'generic422' | 'server500' =
       'pending'
     const fetchMock = routeFetch({
       'POST /api/missions': () => {
@@ -398,6 +399,9 @@ describe('CreateMissionForm', () => {
         }
         if (postBehavior === 'deadline422') {
           return Response.json({ code: 'prazo_fora_do_limite', detail: 'bad' }, { status: 422 })
+        }
+        if (postBehavior === 'limit422') {
+          return Response.json({ code: 'limite_de_missoes', detail: 'bad' }, { status: 422 })
         }
         if (postBehavior === 'generic422') {
           return Response.json({ detail: 'bad' }, { status: 422 })
@@ -455,6 +459,13 @@ describe('CreateMissionForm', () => {
       fireEvent.submit(screen.getByTestId('create-mission-form'))
     })
     expect(await screen.findByTestId('create-mission-error')).toHaveTextContent(/365 days/)
+
+    postBehavior = 'limit422'
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('create-mission-form'))
+    })
+    expect(await screen.findByTestId('create-mission-error')).toHaveTextContent(/50 open/)
+    expect(screen.getByTestId('create-mission-instructions')).toHaveValue('Study physics')
 
     postBehavior = 'generic422'
     await act(async () => {

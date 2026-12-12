@@ -97,7 +97,7 @@ export function useProgressSummary(): UseProgressSummaryResult {
   useEffect(() => {
     const id = (requestId.current += 1)
     const controller = new AbortController()
-    requestJson<unknown>('/progress/summary', controller.signal)
+    requestJson('/progress/summary', controller.signal)
       .then(parseProgressSummary)
       .then((summary) => {
         if (requestId.current !== id) {
@@ -118,7 +118,7 @@ export function useProgressSummary(): UseProgressSummaryResult {
 
   const refresh = useCallback(() => {
     const id = (requestId.current += 1)
-    requestJson<unknown>('/progress/summary')
+    requestJson('/progress/summary')
       .then(parseProgressSummary)
       .then((summary) => {
         if (requestId.current !== id) {

@@ -67,6 +67,21 @@ server.middlewares.stack.unshift({
   },
 })
 
+/**
+ * Quem fecha a pagina encerra o pedido ate a API, como no Nginx de producao. Sob
+ * HTTP/2, o Node da por terminada (`writableFinished`) a resposta que o navegador
+ * cancelou, e o proxy do Vite deixaria o stream aberto na API.
+ */
+server.middlewares.stack.unshift({
+  route: '',
+  handle(_req, res, next) {
+    res.on('unpipe', (origem) => {
+      if (!origem.readableEnded) origem.destroy()
+    })
+    next()
+  },
+})
+
 const shutdown = () => {
   server.httpServer.close(() => {
     process.exit(0)

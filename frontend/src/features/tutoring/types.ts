@@ -237,6 +237,7 @@ export type PreStreamErrorCode =
   | 'operacao_reutilizada'
   | 'limite_diario_da_tutoria'
   | 'ai_limit_exceeded'
+  | 'ai_request_too_large'
   | 'ai_unavailable'
 
 /**
@@ -280,3 +281,4 @@ export type ActionErrorCode =
   | 'avaliacao_invalida'
   | 'ai_unavailable'
   | 'ai_limit_exceeded'
+  | 'ai_request_too_large'

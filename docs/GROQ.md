@@ -193,6 +193,35 @@ passaram a pedir uma proposta.
 - **Cache:** apareceu em parte das chamadas (4.096 tokens na quinta), então o
   orçamento não conta com ele.
 
+### Cota de cada aluno e fila
+
+Desde a Fase 11, cada aluno tem **6 pedidos por dia**, somando perguntas, avaliações e
+sugestões de flashcards (`KAIRYAQUEST_AI_USER_DAILY_REQUESTS`). A contagem zera à
+meia-noite de Brasília. A Política de Privacidade cita esse número: mude os dois juntos.
+
+Quando o minuto da conta está cheio, o aluno entra na fila (`POST /api/ai/queue`, SSE) e
+espera até 60 segundos. Cabem 3 pessoas, contando quem está com a vez.
+
+| Evento | Significado |
+|---|---|
+| `queued` | Quantos estão na frente (`ahead`) |
+| `ready` | É a vez: o navegador repete o pedido em até 10 segundos |
+| `timeout` | O prazo acabou sem vaga, ou a consulta ao banco falhou |
+| `full` | Não há lugar, ou a conta deixou passar a vez e espera 60 segundos |
+| `refused` | A cota do dia acabou |
+
+- **A fila organiza a espera e não aumenta a vazão.** Na prática começa uma pergunta por
+  minuto, às vezes duas.
+- **Falha da Groq sem resposta nenhuma devolve o pedido ao aluno, até 3 vezes por dia.**
+  Vale para 429, 5xx, queda de conexão e tempo esgotado. Os outros erros 4xx, que vêm do
+  próprio pedido, e a resposta que chegou em parte contam como usados. O total do app não
+  muda em nenhum caso.
+- **Pedido maior que o limite por minuto é recusado na hora** (422,
+  `ai_request_too_large`): não gasta cota e sai da fila, porque esperar não resolve. Texto
+  comum no tamanho máximo cabe; o que estoura são milhares de caracteres de controle, que
+  crescem seis vezes no JSON.
+- **A fila vive na memória:** um reinício a esvazia, e ela só funciona com um processo.
+
 ## Exigência operacional de gratuidade e tratamento de falhas
 
 **A chave e o nome do modelo não garantem o plano da conta.** A API de Chat

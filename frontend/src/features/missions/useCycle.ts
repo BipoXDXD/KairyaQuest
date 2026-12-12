@@ -1,8 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { requestJson } from '../../shared/api/client'
+import { decodeResponse, integer, nullable, object, text } from '../../shared/api/decode'
+import { mission } from '../../shared/api/missionDecoders'
 import { loadFailureFor, type LoadFailure } from '../../shared/i18n/failureText'
 import { useRefreshOnReturn } from '../../shared/hooks/useRefreshOnReturn'
 import type { Cycle } from './types'
+
+const cycleDecoder = object<Cycle>({
+  today: text,
+  mission: nullable(mission),
+  streak: integer,
+  days_to_milestone: integer,
+  special: nullable(mission),
+  late_daily: nullable(mission),
+})
+
+async function fetchCycle(signal?: AbortSignal): Promise<Cycle> {
+  return decodeResponse(cycleDecoder, await requestJson('/cycle', signal))
+}
 
 /**
  * Os estados da secao do ciclo, como uniao discriminada (mesmo desenho de
@@ -64,7 +79,7 @@ export function useCycle(): UseCycleResult {
   useEffect(() => {
     const id = (requestId.current += 1)
     const controller = new AbortController()
-    requestJson<Cycle>('/cycle', controller.signal)
+    fetchCycle(controller.signal)
       .then((cycle) => {
         if (requestId.current !== id) {
           return
@@ -84,7 +99,7 @@ export function useCycle(): UseCycleResult {
 
   const refresh = useCallback(() => {
     const id = (requestId.current += 1)
-    requestJson<Cycle>('/cycle')
+    fetchCycle()
       .then((cycle) => {
         if (requestId.current !== id) {
           return

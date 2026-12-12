@@ -11,6 +11,7 @@ import {
   type FlashcardsStudyStatus,
   type FlashcardsSyncStatus,
 } from '../features/flashcards'
+import { useAiQuota } from '../shared/ai'
 import { useT } from '../shared/i18n/useT'
 import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort } from '../shared/types/activity'
@@ -56,6 +57,7 @@ export function Flashcards({
   const [section, setSection] = useState<FlashcardsSection>(
     initialSection ?? (initialDeckId !== null ? 'study' : 'library'),
   )
+  const { quota } = useAiQuota(section === 'suggestions' ? scope : undefined)
 
   const state = useFlashcards({ scope, activity, initialDeckId, readOnly, now })
 
@@ -260,6 +262,9 @@ export function Flashcards({
               decks={deckOptions}
               writeStatus={state.suggestionWriteStatus}
               generating={state.generatingSuggestions}
+              waiting={state.suggestionWaiting}
+              quota={quota}
+              resultUnknown={state.suggestionResultUnknown}
               saving={state.savingSuggestions}
               error={state.suggestionError}
               successCount={state.suggestionSuccessCount}
@@ -268,6 +273,7 @@ export function Flashcards({
               onUpdateCandidate={(id, patch) => state.updateCandidate(id, patch)}
               onRemoveCandidate={(id) => state.removeCandidate(id)}
               onGenerate={state.generateSuggestions}
+              onCancelWaiting={state.cancelSuggestionWaiting}
               onSaveSelected={state.saveSelectedSuggestions}
             />
           </div>

@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import Select, select, tuple_
+from sqlalchemy import Select, func, select, tuple_
 from sqlalchemy.orm import Session, selectinload
 
 from kairyaquest.core.clock import Clock
@@ -27,6 +27,7 @@ from kairyaquest.core.errors import (
 from kairyaquest.modules.missions.cycle_domain import NAO_CONCLUIVEIS
 from kairyaquest.modules.missions.cycle_service import ler_missao
 from kairyaquest.modules.missions.domain import (
+    MAX_MISSOES_ABERTAS,
     MissionState,
     MissionType,
     MotivoDoReagendamento,
@@ -68,6 +69,7 @@ from kairyaquest.modules.missions.operations import (
     operacao_gravada as _operacao_gravada,
 )
 from kairyaquest.modules.progression.service import registrar_conclusao
+from kairyaquest.modules.users.account_limits import exigir_espaco, travar_conta
 
 CONCLUSAO = TipoDeOperacao.CONCLUSAO
 INICIO = TipoDeOperacao.INICIO
@@ -119,6 +121,27 @@ def validar_prazo_da_avulsa(deadline: datetime, agora: datetime) -> None:
         )
 
 
+def _exigir_vaga_de_missao(session: Session, user_id: int, *, novas: int) -> None:
+    """Avulsas abertas, pendentes ou em andamento, contadas com a conta travada.
+    As do ciclo nao contam: quem limita o plano e a semana."""
+    travar_conta(session, user_id)
+    abertas = session.scalars(
+        select(func.count())
+        .select_from(Mission)
+        .where(
+            Mission.user_id == user_id,
+            Mission.mission_type == MissionType.AVULSA,
+            Mission.state != MissionState.CONCLUIDA,
+        )
+    ).one()
+    exigir_espaco(
+        usados=abertas,
+        novos=novas,
+        limite=MAX_MISSOES_ABERTAS,
+        codigo="limite_de_missoes",
+    )
+
+
 def criar_missao(
     session: Session,
     *,
@@ -130,6 +153,8 @@ def criar_missao(
     deadline: datetime,
 ) -> Mission:
     """Cria a missao em PENDENTE e devolve com o `id` ja atribuido.
+
+    Trava a linha da conta e recusa com `LimiteAtingidoError` acima do teto.
 
     Os argumentos sao somente-nomeados de proposito: `difficulty` e
     `estimated_minutes` sao dois `int` seguidos, e trocar a ordem deles
@@ -150,6 +175,7 @@ def criar_missao(
     da `Idempotency-Key` -- sairia em `Z`. Com o instante ja em UTC, as
     respostas saem byte a byte iguais.
     """
+    _exigir_vaga_de_missao(session, user_id, novas=1)
     missao = Mission(
         user_id=user_id,
         mission_type=MissionType.AVULSA,
@@ -540,6 +566,9 @@ def dividir_missao(
         if parte.deadline <= agora:
             raise PrazoExpiradoError("o prazo proposto precisa estar no futuro")
         validar_limites_da_avulsa(parte.estimated_minutes, parte.deadline, agora)
+
+    # Antes de mexer na original: sem vaga, a divisao nao deixa nada pela metade.
+    _exigir_vaga_de_missao(session, user_id, novas=len(partes) - 1)
 
     primeira = partes[0]
     missao.instructions = primeira.instructions

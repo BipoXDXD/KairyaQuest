@@ -66,7 +66,7 @@ describe('client', () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(payload)))
       const { requestJson } = await loadClient()
 
-      await expect(requestJson<{ id: number }[]>('/missions')).resolves.toEqual(payload)
+      await expect(requestJson('/missions')).resolves.toEqual(payload)
     })
 
     it('pede JSON explicitamente no cabecalho Accept', async () => {
@@ -537,7 +537,7 @@ describe('client', () => {
       vi.stubGlobal('fetch', fetchMock)
       const { postJson } = await loadClient()
 
-      const resposta = await postJson<{ id: number }>('/missions/7/complete', {
+      const resposta = await postJson('/missions/7/complete', {
         operation_id: 'op-1',
       })
 
@@ -559,7 +559,7 @@ describe('client', () => {
       vi.stubGlobal('fetch', fetchMock)
       const { patchJson } = await loadClient()
 
-      const resposta = await patchJson<{ locale: string }>('/me', { locale: 'en' })
+      const resposta = await patchJson('/me', { locale: 'en' })
 
       expect(resposta).toEqual({ locale: 'en' })
       const pedidos = requestsTo(fetchMock, 'PATCH /api/me')
@@ -621,10 +621,7 @@ describe('client', () => {
       vi.stubGlobal('fetch', fetchMock)
       const { putJson } = await loadClient()
 
-      const resposta = await putJson<{ id: number; prerequisites: number[] }>(
-        '/subjects/1/prerequisites',
-        { prerequisite_ids: [2] },
-      )
+      const resposta = await putJson('/subjects/1/prerequisites', { prerequisite_ids: [2] })
 
       expect(resposta).toEqual({ id: 1, prerequisites: [2] })
       const pedidos = requestsTo(fetchMock, 'PUT /api/subjects/1/prerequisites')
@@ -1213,6 +1210,38 @@ describe('client', () => {
       expect(await collect(postStream('/x', {}))).toEqual([{ event: 'done', data: { id: 7 } }])
     })
 
+    it('ignora o quadro so de comentario (o batimento da fila) entre dois eventos', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValue(
+            streamResponse([
+              sseFrame('queued', { ahead: 1 }) + ': ping\n\n' + sseFrame('queued', { ahead: 0 }),
+              ': ping\n\n',
+              sseFrame('ready', {}),
+            ]),
+          ),
+      )
+      const { postStream } = await loadClient()
+
+      expect(await collect(postStream('/x', {}))).toEqual([
+        { event: 'queued', data: { ahead: 1 } },
+        { event: 'queued', data: { ahead: 0 } },
+        { event: 'ready', data: {} },
+      ])
+    })
+
+    it('ignora o batimento partido entre dois pedacos da rede', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(streamResponse([': pi', 'ng\n', '\n' + sseFrame('ready', {})])),
+      )
+      const { postStream } = await loadClient()
+
+      expect(await collect(postStream('/x', {}))).toEqual([{ event: 'ready', data: {} }])
+    })
+
     it('remonta um caractere de varios bytes partido entre pedacos', async () => {
       // `é` e dois bytes em UTF-8. Um `TextDecoder` sem `{ stream: true }`
       // trocaria as duas metades por U+FFFD.
@@ -1367,8 +1396,8 @@ describe('client', () => {
       // O backend nao as escreve, mas o formato SSE as permite: aqui, uma linha
       // de comentario e uma `id:` DENTRO de um quadro que tem `event` e `data`.
       // Estrito e exigir `event` e `data` em cada quadro; as outras linhas sao
-      // ignoradas. Um quadro so de comentario (`: keepalive\n\n`) reprova no
-      // `parseFrame`, pela decisao do plano do 1b-2 (quadro malformado reprova).
+      // ignoradas. Um quadro so de comentario tambem e ignorado (Fase 11): e o
+      // batimento da fila.
       vi.stubGlobal(
         'fetch',
         vi

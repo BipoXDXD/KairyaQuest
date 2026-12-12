@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { waitFor } from '@testing-library/react'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { requestsTo, routeFetch } from './test/fetchRoutes'
 import { stubViewport } from './test/viewport'
 
@@ -20,6 +20,12 @@ vi.mock('react-dom/client', async (importOriginal) => {
 
 describe('main', () => {
   let fetchMock: ReturnType<typeof routeFetch>
+
+  // A primeira carga do app inteiro leva segundos só para compilar. Aqui ela não gasta
+  // o prazo do primeiro teste.
+  beforeAll(async () => {
+    await import('./App')
+  })
 
   beforeEach(() => {
     // main.tsx monta a arvore no proprio import; sem o reset, o segundo teste
@@ -140,6 +146,29 @@ describe('main', () => {
       type: 'module',
       updateViaCache: 'none',
     })
+  })
+
+  it.each([
+    ['I18nProvider', './shared/i18n/I18nProvider'],
+    ['AudioProvider', './shared/audio/AudioProvider'],
+  ])('a falha do %s mostra a tela de falha geral', async (name, path) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.doMock(path, () => ({
+      [name]: () => {
+        throw new Error('provedor quebrado')
+      },
+    }))
+    try {
+      await act(async () => {
+        await import('./main')
+      })
+      expect(document.querySelector('#root [role="alert"]')).toHaveTextContent(
+        'The app hit an error and stopped.',
+      )
+    } finally {
+      vi.doUnmock(path)
+      consoleError.mockRestore()
+    }
   })
 
   it('confronta o idioma com o servidor no boot autenticado', async () => {

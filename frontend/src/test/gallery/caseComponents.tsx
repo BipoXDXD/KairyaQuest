@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { WeekPlanEntry, WeekPlanForm } from '../../features/campaigns'
 import { KairyaPresenceProvider } from '../../features/kairya'
 import { EvidenceForm, MissionList, type EvidenceDraft } from '../../features/missions'
 import { WeeklySummaryPanel } from '../../features/progression'
+import { QueueNotice, QuotaLine } from '../../shared/ai'
 import { setSessionContext } from '../../shared/api/sessionContext'
 import { AudioProvider } from '../../shared/audio/AudioProvider'
 import {
@@ -20,6 +21,7 @@ import { Badge, type BadgeTone } from '../../shared/ui/Badge'
 import { Button, type ButtonVariant } from '../../shared/ui/Button'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import { EmptyState, type EmptyArt } from '../../shared/ui/EmptyState'
+import { ErrorBoundary } from '../../shared/ui/ErrorBoundary'
 import { Field } from '../../shared/ui/Field'
 import { IconButton } from '../../shared/ui/IconButton'
 import { LanguageSwitcher } from '../../shared/ui/LanguageSwitcher'
@@ -380,4 +382,42 @@ export function WeekSummaryOfflineCase() {
     }
   }, [])
   return ready ? <WeekSummaryCase scope={GALLERY_SCOPE} isOffline /> : <Skeleton />
+}
+
+export function AiQueueCase({ ahead }: { ahead: number }) {
+  const returnFocusTo = useRef<HTMLElement>(null)
+  return <QueueNotice ahead={ahead} onCancel={() => undefined} returnFocusTo={returnFocusTo} />
+}
+
+export function AiQuotaCase({
+  used,
+  serviceExhausted = false,
+}: {
+  used: number
+  serviceExhausted?: boolean
+}) {
+  return (
+    <QuotaLine
+      quota={{
+        limit: 6,
+        used,
+        remaining: 6 - used,
+        resets_at: '2035-01-02T03:00:00Z',
+        service_exhausted: serviceExhausted,
+      }}
+    />
+  )
+}
+
+function Broken({ error }: { error: Error }): ReactNode {
+  throw error
+}
+
+export function ErrorBoundaryCase({ error }: { error: Error }) {
+  // Nível 2: a página da galeria já tem o título principal.
+  return (
+    <ErrorBoundary headingLevel={2}>
+      <Broken error={error} />
+    </ErrorBoundary>
+  )
 }
