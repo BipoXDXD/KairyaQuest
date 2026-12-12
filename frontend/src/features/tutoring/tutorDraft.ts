@@ -35,11 +35,16 @@ export class TutorDraftSession {
   private writeError: unknown
   private pendingDraftWrites = 0
   sending = false
+  /** Frase pronta pedida antes da carga; morre com a sessão, na troca de conta. */
+  pendingOffer: string | null = null
   readonly operations = new Map<string, PendingOperation>()
   edit(text: string): number {
     this.content = text
     this.editRevision += 1
     return this.editRevision
+  }
+  holdOffer(text: string): void {
+    this.pendingOffer = text
   }
   enqueue(work: () => Promise<void>, failed: (error: unknown) => void): void {
     this.pendingDraftWrites += 1

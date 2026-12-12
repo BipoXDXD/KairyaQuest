@@ -6,7 +6,6 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlsplit
 
 import httpx2
@@ -50,12 +49,12 @@ TENTATIVA = Tentativa(
 
 def capturar(
     provedor: ProvedorGroq, espiao: Espiao
-) -> tuple[list[str], dict[str, Any] | None]:
-    """A sequencia de tipos e o que `avaliar` devolveu."""
-    entrada = provedor.avaliar(
+) -> tuple[list[str], dict[str, object] | None]:
+    """A sequencia de tipos e a entrada que `avaliar` devolveu."""
+    saida = provedor.avaliar(
         montar_turno_da_avaliacao(TENTATIVA, Idioma.PT_BR), FERRAMENTA_DA_AVALIACAO
     )
-    return sequencia_de_tipos(espiao.linhas()), entrada
+    return sequencia_de_tipos(espiao.linhas()), saida.entrada
 
 
 def main() -> None:
@@ -84,7 +83,7 @@ def main() -> None:
     if entrada is None:
         json.dump(tipos, sys.stdout)
         raise SystemExit(
-            "\navaliar devolveu None (sem ferramenta ou parada diferente de "
+            "\navaliar nao devolveu entrada (sem ferramenta ou parada diferente de "
             "tool_calls); nada foi gravado"
         )
     try:

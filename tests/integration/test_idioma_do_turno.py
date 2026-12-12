@@ -151,7 +151,7 @@ def test_turno_usa_a_persona_do_idioma_gravado(
     _perguntar(fabrica, tutoria, conversa.id("idioma-en"))
 
     sistema = _sistema(falso.recebidas[-1].corpo)
-    assert persona_do_idioma(Idioma.EN) in sistema
+    assert sistema == persona_do_idioma(Idioma.EN)
     assert _cabecalho_1(Idioma.PT_BR) not in sistema
 
 
@@ -167,7 +167,7 @@ def test_turno_sem_idioma_escolhido_usa_pt(
     _perguntar(fabrica, tutoria, conversa.id("idioma-nulo"))
 
     recebida = falso.recebidas[-1]
-    assert persona_do_idioma(Idioma.PT_BR) in _sistema(recebida.corpo)
+    assert _sistema(recebida.corpo) == persona_do_idioma(Idioma.PT_BR)
     assert recebida.persona_do_sistema == persona_do_idioma(Idioma.PT_BR)
 
 

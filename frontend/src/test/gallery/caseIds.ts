@@ -92,6 +92,13 @@ export const GALLERY_CASE_IDS = [
   'reminders-load-failed',
   'reminders-offline',
   'reminders-enable-failed',
+  'week-summary-loaded',
+  'week-summary-loading',
+  'week-summary-error',
+  'week-summary-blank',
+  'week-summary-blank-new',
+  'week-summary-blank-previous',
+  'week-summary-offline',
 ] as const
 
 export type GalleryCaseId = (typeof GALLERY_CASE_IDS)[number]
@@ -107,6 +114,8 @@ export const ENGLISH_CASE_IDS: readonly GalleryCaseId[] = [
   'mission-board',
   'reminders-active',
   'reminders-ios-install',
+  'week-summary-loaded',
+  'week-summary-offline',
 ]
 
 export function isGalleryCaseId(value: string | null): value is GalleryCaseId {

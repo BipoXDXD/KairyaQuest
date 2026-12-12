@@ -23,7 +23,11 @@ from kairyaquest.core.errors import (
     AvaliacaoEmAndamentoError,
     MissaoNaoEncontradaError,
 )
-from kairyaquest.modules.ai_usage.domain import AIOutcome, AIRequestKind
+from kairyaquest.modules.ai_usage.domain import (
+    AIObservedUsage,
+    AIOutcome,
+    AIRequestKind,
+)
 from kairyaquest.modules.ai_usage.errors import (
     AIReservationNotFoundError,
     AIReservationStateError,
@@ -150,10 +154,11 @@ def avaliar_missao(
     saida: EvaluationOutput | None = None
     inesperada: Exception | None = None
     outcome = AIOutcome.UNKNOWN
+    observado: AIObservedUsage | None = None
     try:
         inicio = clock()
         try:
-            entrada = tutoria.provedor.avaliar(turno, FERRAMENTA_DA_AVALIACAO)
+            chamada = tutoria.provedor.avaliar(turno, FERRAMENTA_DA_AVALIACAO)
         except TempoEsgotadoError:
             falha = FalhaDaAvaliacao.TEMPO_ESGOTADO
         except ProvedorIndisponivelError:
@@ -171,6 +176,10 @@ def avaliar_missao(
             falha = FalhaDaAvaliacao.PROVEDOR_INDISPONIVEL
             inesperada = erro
         else:
+            # Antes de qualquer recusa: a resposta cortada, invalida ou
+            # atrasada tambem gastou a cota.
+            if chamada.consumo is not None:
+                observado = chamada.consumo.para_a_cota()
             # O limite TOTAL: o timeout do SDK e por leitura, e uma resposta
             # que pinga devagar passaria por ele. Nem uma saida valida conta
             # depois do limite.
@@ -180,7 +189,7 @@ def avaliar_missao(
                 try:
                     # `None` (o modelo nao chamou a ferramenta) tambem reprova
                     # aqui: `model_validate(None)` levanta `ValidationError`.
-                    saida = EvaluationOutput.model_validate(entrada)
+                    saida = EvaluationOutput.model_validate(chamada.entrada)
                 except ValidationError:
                     falha = FalhaDaAvaliacao.AVALIACAO_INVALIDA
 
@@ -216,7 +225,13 @@ def avaliar_missao(
             session.commit()
         outcome = AIOutcome.SUCCEEDED
     finally:
-        _finalizar_ia(fabrica, reservation_id=reserva_id, outcome=outcome, clock=clock)
+        _finalizar_ia(
+            fabrica,
+            reservation_id=reserva_id,
+            outcome=outcome,
+            observado=observado,
+            clock=clock,
+        )
     return _reconstruir(fabrica, mission_id)
 
 
@@ -225,6 +240,7 @@ def _finalizar_ia(
     *,
     reservation_id: UUID,
     outcome: AIOutcome,
+    observado: AIObservedUsage | None,
     clock: Clock,
 ) -> None:
     with fabrica() as session:
@@ -232,7 +248,7 @@ def _finalizar_ia(
             session,
             reservation_id=reservation_id,
             outcome=outcome,
-            observed_usage=None,
+            observed_usage=observado,
             clock=clock,
         )
         session.commit()

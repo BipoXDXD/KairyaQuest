@@ -68,7 +68,12 @@ from kairyaquest.modules.tutoring.domain import (
     TipoDeAcao,
 )
 from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
-from kairyaquest.modules.tutoring.provider import EventoDoProvedor, Ferramenta, Turno
+from kairyaquest.modules.tutoring.provider import (
+    EventoDoProvedor,
+    Ferramenta,
+    SaidaEstruturada,
+    Turno,
+)
 from kairyaquest.modules.tutoring.service import (
     ReagendamentoInvalido,
     ResultadoDaConfirmacao,
@@ -205,13 +210,15 @@ class AvaliacaoControlada:
             def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
                 raise AssertionError("esta prova usa apenas a avaliacao")
 
-            def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any]:
+            def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
                 controle.entrou_modelo.set()
                 assert controle.devolver_resposta.wait(SEGUNDOS_LIMITE), (
                     "resposta nao liberada"
                 )
                 controle.modelo_respondeu.set()
-                return {"verdict": "atende", "feedback": FEEDBACK}
+                return SaidaEstruturada(
+                    {"verdict": "atende", "feedback": FEEDBACK}, None
+                )
 
         class SessaoObservada(Session):
             def __enter__(self) -> Self:

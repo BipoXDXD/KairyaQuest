@@ -34,6 +34,7 @@ const PRIVACY_SECTIONS: readonly LegalSection[] = [
     titleKey: 'legal.privacy.section.services.title',
     paragraphs: [
       'legal.privacy.section.services.p1',
+      'legal.privacy.section.services.conversation',
       'legal.privacy.section.services.p2',
       'legal.privacy.section.services.p3',
       'legal.privacy.section.services.reminders',

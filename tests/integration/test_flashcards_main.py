@@ -39,6 +39,7 @@ from kairyaquest.modules.tutoring.provider import (
     Ferramenta,
     Fim,
     Parada,
+    SaidaEstruturada,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import Tutoria
@@ -119,9 +120,9 @@ class _FakeProvider:
         *,
         max_tokens: int,
         label: str,
-    ) -> dict[str, Any] | None:
+    ) -> SaidaEstruturada:
         self.structured_calls += 1
-        return self.outcome
+        return SaidaEstruturada(self.outcome, None)
 
     def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
         self.chat_calls += 1
@@ -130,8 +131,8 @@ class _FakeProvider:
 
     def avaliar(
         self, turno: Turno, ferramenta: Ferramenta
-    ) -> dict[str, Any] | None:  # pragma: no cover
-        return None
+    ) -> SaidaEstruturada:  # pragma: no cover
+        return SaidaEstruturada(None, None)
 
 
 class _MainHarness:

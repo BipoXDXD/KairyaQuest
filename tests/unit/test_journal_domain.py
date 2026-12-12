@@ -9,10 +9,10 @@ import pytest
 
 from kairyaquest.core.errors import CursorInvalidoError
 from kairyaquest.modules.progression.journal import (
-    _trecho,
     decode_journal_cursor,
     encode_journal_cursor,
     ler_diario_de_estudo,
+    trecho,
     validar_janela_diario,
 )
 
@@ -103,9 +103,9 @@ def test_validar_janela_recusa_valores_fora_do_contrato(days: int) -> None:
 
 
 def test_trecho_normaliza_espacos_e_trunca_textos_longos() -> None:
-    assert _trecho("  Estudar   SQL  ") == "Estudar SQL"
+    assert trecho("  Estudar   SQL  ") == "Estudar SQL"
     longo = "a " * 80
-    resumido = _trecho(longo, limite=20)
+    resumido = trecho(longo, limite=20)
     assert resumido.endswith("…")
     assert len(resumido) <= 20
 

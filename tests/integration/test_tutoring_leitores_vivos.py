@@ -24,6 +24,7 @@ from kairyaquest.modules.tutoring.provider import (
     EventoDoProvedor,
     Ferramenta,
     Fim,
+    SaidaEstruturada,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import (
@@ -51,7 +52,7 @@ class ProvedorQueConta:
         self.pedidos = 0
         self.corpos_iniciados = 0
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> None:
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
         raise NotImplementedError("a tutoria so conversa")
 
     def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:

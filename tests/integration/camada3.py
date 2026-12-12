@@ -14,6 +14,7 @@ import sys
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx2
@@ -29,6 +30,7 @@ from kairyaquest.modules.tutoring.groq_provider import (
     DESCRICAO_DA_FERRAMENTA,
     MODELO_GROQ,
     esquema_da_proposta,
+    resultado_de_study_context,
 )
 from kairyaquest.modules.tutoring.persona import persona_do_idioma
 
@@ -87,7 +89,8 @@ def comparavel(tipos: Sequence[str]) -> list[str]:
     return list(tipos)
 
 
-def _sistema_completo(agora: datetime) -> str:
+def _mensagens(agora: datetime) -> list[dict[str, Any]]:
+    """Persona, contexto e pedido, na mesma ordem do `ProvedorGroq`."""
     turno = montar_turno(
         persona=persona_do_idioma(Idioma.PT_BR),
         agora=agora,
@@ -95,7 +98,11 @@ def _sistema_completo(agora: datetime) -> str:
         progresso=_SEM_PROGRESSO,
         historico=[],
     )
-    return f"{turno.sistema}\n\n{turno.contexto}"
+    return [
+        {"role": "system", "content": turno.sistema},
+        *resultado_de_study_context(turno.contexto),
+        {"role": "user", "content": _PEDIDO},
+    ]
 
 
 def capturar(
@@ -107,10 +114,7 @@ def capturar(
 ) -> list[str]:
     corpo = {
         "model": MODELO_GROQ,
-        "messages": [
-            {"role": "system", "content": _sistema_completo(agora)},
-            {"role": "user", "content": _PEDIDO},
-        ],
+        "messages": _mensagens(agora),
         "max_completion_tokens": max_tokens,
         "reasoning_effort": "low",
         "stream": True,

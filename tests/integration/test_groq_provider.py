@@ -136,7 +136,23 @@ def test_a_requisicao_leva_o_que_a_spec_manda(falso: ServidorGroqFalso) -> None:
     assert corpo["parallel_tool_calls"] is False
     assert corpo["tool_choice"] == "auto"
     assert corpo["messages"] == [
-        {"role": "system", "content": "SISTEMA\n\nCONTEXTO"},
+        {"role": "system", "content": "SISTEMA"},
+        {
+            "role": "assistant",
+            "tool_calls": [
+                {
+                    "id": "study_context",
+                    "type": "function",
+                    "function": {"name": "study_context", "arguments": "{}"},
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "study_context",
+            "name": "study_context",
+            "content": "CONTEXTO",
+        },
         {"role": "user", "content": "oi"},
     ]
     criar, reagendar, propor, dividir, enviar, avaliar = corpo["tools"]

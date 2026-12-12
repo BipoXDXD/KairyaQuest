@@ -78,10 +78,11 @@ def politica_ia_do_e2e() -> AIPolicy:
     return AIPolicy(
         user_daily_requests=100,
         global_daily_requests=1000,
-        user_daily_tokens=200_000,
+        # A bateria inteira conversa com a mesma conta e reserva ate 7 mil por turno.
+        user_daily_tokens=400_000,
         global_daily_tokens=2_000_000,
         global_requests_per_minute=100,
-        global_tokens_per_minute=200_000,
+        global_tokens_per_minute=400_000,
         user_concurrency=10,
         global_concurrency=100,
         reserved_ttl_seconds=120,

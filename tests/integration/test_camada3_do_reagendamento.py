@@ -49,7 +49,7 @@ def test_o_contexto_mostra_a_missao_avulsa_pendente_pelo_id(
     pendentes = falso.recebidas[-1].dados_do_contexto["pending_missions"]
     assert [m["id"] for m in pendentes] == [camada3_do_reagendamento.ID_DA_MISSAO]
     assert (
-        f"#{camada3_do_reagendamento.ID_DA_MISSAO}" in (corpo["messages"][1]["content"])
+        f"#{camada3_do_reagendamento.ID_DA_MISSAO}" in (corpo["messages"][3]["content"])
     )
     assert [t["function"]["name"] for t in corpo["tools"]] == [
         TipoDeAcao.CRIAR_MISSAO.value,

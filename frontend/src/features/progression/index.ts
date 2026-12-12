@@ -22,6 +22,7 @@ export { ProgressPanel, type ProgressPanelHandle } from './ProgressPanel'
 export { StudyAnalyticsPanel, type StudyAnalyticsPanelHandle } from './StudyAnalyticsPanel'
 export { StudyJournalPanel, type StudyJournalPanelHandle } from './StudyJournalPanel'
 export { StudySummaryPanel, type StudySummaryPanelHandle } from './StudySummaryPanel'
+export { WeeklySummaryPanel, type WeeklySummaryPanelProps } from './WeeklySummaryPanel'
 export type {
   FetchStudyJournalParams,
   JournalEntry,

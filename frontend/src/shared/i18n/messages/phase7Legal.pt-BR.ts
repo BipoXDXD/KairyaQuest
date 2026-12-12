@@ -28,7 +28,7 @@ export const phase7LegalPtBR = {
   'legal.privacy.section.services.p2':
     'E-mails transacionais (Zoho Mail): utilizamos o serviço Zoho Mail exclusivamente para enviar mensagens necessárias à conta, como confirmação de e-mail, redefinição de senha e confirmação da exclusão da conta.',
   'legal.privacy.section.services.p3':
-    'Armazenamento offline (IndexedDB): baralhos baixados para estudo offline, rascunhos locais e revisões pendentes ficam armazenados no IndexedDB do seu navegador sob o escopo da sua sessão e são removidos quando você sai da conta neste navegador.',
+    'Armazenamento offline (IndexedDB): baralhos baixados para estudo offline, rascunhos locais, revisões pendentes e cópias de leitura do que você abriu, como o diário e o resumo da semana, ficam armazenados no IndexedDB do seu navegador sob o escopo da sua sessão e são removidos quando você sai da conta neste navegador.',
   'legal.privacy.section.rights.title': '4. Seus direitos (LGPD)',
   'legal.privacy.section.rights.p1':
     'Nos termos da Lei Geral de Proteção de Dados (Lei nº 13.709/2018), você tem direito de confirmar a existência de tratamento, acessar seus dados, corrigir informações incompletas ou desatualizadas, solicitar a exclusão da conta e dos dados associados e pedir a portabilidade do seu histórico de estudo. Você pode baixar seus dados e excluir a conta pelo aplicativo, como descrito abaixo, ou escrever para avisos@kairyaquest.io.',

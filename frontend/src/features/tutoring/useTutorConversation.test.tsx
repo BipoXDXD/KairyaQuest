@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActivityCoordinator } from '../../pwa/activityCoordinator'
 import { jsonBody, requestsTo, routeFetch, type Route } from '../../test/fetchRoutes'
 import { controlledStream, sseFrame, streamResponse } from '../../test/sse'
 import type { ActionRead, MessageRead } from './types'
@@ -1842,6 +1843,33 @@ describe('useTutorConversation: recuperação local por conta', () => {
     await waitFor(async () => expect(await listOperations(scopeA)).toEqual([]))
   })
 
+  it('o 429 ai_limit_exceeded encerra a operação, guarda o rascunho e repete com o mesmo id', async () => {
+    const fetchMock = routeFetch({
+      [HISTORY]: () => Response.json([]),
+      [SEND]: (init, call) =>
+        call === 1
+          ? preStreamError(429, 'ai_limit_exceeded')(init, call)
+          : streamResponse([
+              sseFrame('user_message', question(10, 'Como estudar?', ID_1)),
+              sseFrame('done', answer(11, 10, 'Resposta')),
+            ]),
+    })
+    const { listOperations } = await import('../../shared/storage/pendingOperations')
+    const hook = renderHook(() => useTutorConversation(scopeA))
+    await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
+    act(() => hook.result.current.setDraft('Como estudar?'))
+    act(() => hook.result.current.submit())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('failed'))
+    expect(hook.result.current.draft).toBe('Como estudar?')
+    // Nada foi gravado no servidor: reabrir não pode mostrar resultado desconhecido.
+    expect(await listOperations(scopeA)).toEqual([])
+
+    act(() => hook.result.current.retry())
+    await waitFor(() => expect(hook.result.current.send.status).toBe('idle'))
+    expect(sent(fetchMock, 2)).toEqual({ client_message_id: ID_1, content: 'Como estudar?' })
+    expect(sent(fetchMock, 2)).toEqual(sent(fetchMock, 1))
+  })
+
   it('failed_prepare_prevents_post e conserva o texto', async () => {
     const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
     const hook = renderHook(() => useTutorConversation(scopeA))
@@ -1919,6 +1947,208 @@ describe('useTutorConversation: recuperação local por conta', () => {
     await waitFor(() => expect(hook.result.current.canEdit).toBe(true))
     expect(hook.result.current.draft).toBe('Texto recuperado')
     expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+  })
+
+  describe('offerDraft', () => {
+    const PHRASE = 'Com base na minha semana, o que devo estudar agora?'
+
+    /** Segura a leitura do rascunho salvo até o teste decidir o que o banco devolve. */
+    async function holdDraftRead() {
+      const drafts = await import('../../shared/storage/draftRepository')
+      let resolve!: (saved: Awaited<ReturnType<typeof seedDraft>> | null) => void
+      let reject!: (error: Error) => void
+      vi.spyOn(drafts, 'readDraft').mockImplementationOnce(
+        () =>
+          new Promise((onResolve, onReject) => {
+            resolve = onResolve as typeof resolve
+            reject = onReject
+          }),
+      )
+      return {
+        resolve: (saved: Parameters<typeof resolve>[0]) => resolve(saved),
+        reject: (error: Error) => reject(error),
+      }
+    }
+
+    function mountScoped(send: Route = NO_SEND) {
+      const fetchMock = routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: send })
+      const hook = renderHook(({ scope }) => useTutorConversation(scope), {
+        initialProps: { scope: scopeA },
+      })
+      return { ...hook, fetchMock }
+    }
+
+    async function storedContent() {
+      const { readDraft } = await import('../../shared/storage/draftRepository')
+      const { tutorDraftCodec } = await import('./tutorDraft')
+      return (await readDraft(scopeA, 'tutor:composer', tutorDraftCodec))?.payload.content
+    }
+
+    it('espera o rascunho salvo e não o substitui', async () => {
+      const saved = await seedDraft('minha dúvida sobre limites')
+      const held = await holdDraftRead()
+      const { result } = mountScoped()
+
+      act(() => result.current.offerDraft(PHRASE))
+      expect(result.current.draft).toBe('')
+      await act(async () => held.resolve(saved))
+
+      await waitFor(() => expect(result.current.canEdit).toBe(true))
+      expect(result.current.draft).toBe('minha dúvida sobre limites')
+      await act(() => result.current.flushDraftWrites())
+      expect(await storedContent()).toBe('minha dúvida sobre limites')
+    })
+
+    it.each([
+      ['sem rascunho salvo', null],
+      ['com rascunho só de espaços', '  \n '],
+    ])('%s, a frase entra depois da carga e vira rascunho, sem enviar', async (_case, content) => {
+      const saved = content === null ? null : await seedDraft(content)
+      const held = await holdDraftRead()
+      const { result, fetchMock } = mountScoped()
+
+      act(() => result.current.offerDraft(PHRASE))
+      await act(async () => held.resolve(saved))
+
+      await waitFor(() => expect(result.current.draft).toBe(PHRASE))
+      await waitFor(() => expect(result.current.draftStatus.status).toBe('saved'))
+      expect(await storedContent()).toBe(PHRASE)
+      expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+    })
+
+    it('com a atividade congelada quando a carga termina, o pedido pendente não é gravado', async () => {
+      const coordinator = new ActivityCoordinator()
+      const held = await holdDraftRead()
+      routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+      const { result } = renderHook(() => useTutorConversation(scopeA, coordinator))
+      act(() => result.current.offerDraft(PHRASE))
+
+      const lease = coordinator.tryFreeze(coordinator.getSnapshot().revision)
+      expect(lease).not.toBeNull()
+      await act(async () => held.resolve(null))
+
+      await waitFor(() => expect(result.current.canEdit).toBe(true))
+      expect(result.current.draft).toBe('')
+      await act(() => result.current.flushDraftWrites())
+      expect(await storedContent()).toBeUndefined()
+    })
+
+    it('o pedido pendente entra como uma atividade, encerrada logo depois', async () => {
+      const coordinator = new ActivityCoordinator()
+      const tryStart = vi.spyOn(coordinator, 'tryStart')
+      const held = await holdDraftRead()
+      routeFetch({ [HISTORY]: () => Response.json([]), [SEND]: NO_SEND })
+      const { result } = renderHook(() => useTutorConversation(scopeA, coordinator))
+      act(() => result.current.offerDraft(PHRASE))
+      expect(tryStart).not.toHaveBeenCalled()
+
+      await act(async () => held.resolve(null))
+
+      await waitFor(() => expect(result.current.draft).toBe(PHRASE))
+      expect(tryStart).toHaveBeenCalledOnce()
+      expect(coordinator.getSnapshot().busy).toBe(false)
+    })
+
+    it('um pedido novo substitui o pendente', async () => {
+      const held = await holdDraftRead()
+      const { result } = mountScoped()
+
+      act(() => result.current.offerDraft('Frase antiga'))
+      act(() => result.current.offerDraft(PHRASE))
+      await act(async () => held.resolve(null))
+
+      await waitFor(() => expect(result.current.draft).toBe(PHRASE))
+    })
+
+    it('o pedido atendido não volta quando o campo é limpo e a conversa recarrega', async () => {
+      const held = await holdDraftRead()
+      const { result } = mountScoped()
+      act(() => result.current.offerDraft(PHRASE))
+      await act(async () => held.resolve(null))
+      await waitFor(() => expect(result.current.draft).toBe(PHRASE))
+
+      act(() => result.current.setDraft(''))
+      act(() => result.current.reloadHistory())
+      await waitFor(() => expect(result.current.history.status).toBe('loaded'))
+      expect(result.current.draft).toBe('')
+    })
+
+    it('com o rascunho carregado, entra na hora; o clique duplo não duplica', async () => {
+      const { result } = mountScoped()
+      await waitFor(() => expect(result.current.canEdit).toBe(true))
+
+      act(() => {
+        result.current.offerDraft(PHRASE)
+        result.current.offerDraft(PHRASE)
+      })
+      expect(result.current.draft).toBe(PHRASE)
+    })
+
+    it('não troca o que a pessoa já digitou', async () => {
+      const { result } = mountScoped()
+      await waitFor(() => expect(result.current.canEdit).toBe(true))
+      act(() => result.current.setDraft('Texto meu'))
+
+      act(() => result.current.offerDraft(PHRASE))
+      expect(result.current.draft).toBe('Texto meu')
+    })
+
+    it('durante o envio não escreve, nem depois que ele termina', async () => {
+      const stream = controlledStream()
+      const { result } = mountScoped(() => stream.response)
+      await waitFor(() => expect(result.current.canEdit).toBe(true))
+      await waitFor(() => expect(result.current.history.status).toBe('loaded'))
+      act(() => result.current.setDraft('Pergunta'))
+      act(() => result.current.submit())
+      stream.push(sseFrame('user_message', question(10, 'Pergunta', ID_1)))
+      await waitFor(() => expect(result.current.send.status).toBe('writing'))
+      expect(result.current.draft).toBe('')
+
+      act(() => result.current.offerDraft(PHRASE))
+      expect(result.current.draft).toBe('')
+      stream.push(sseFrame('done', answer(11, 10, 'Resposta')))
+      stream.close()
+      await waitFor(() => expect(result.current.send.status).toBe('idle'))
+      expect(result.current.draft).toBe('')
+    })
+
+    it('com falha ao ler o rascunho não escreve; lido depois, o rascunho salvo fica', async () => {
+      await seedDraft('Texto salvo')
+      const held = await holdDraftRead()
+      const { result } = mountScoped()
+
+      act(() => result.current.offerDraft(PHRASE))
+      await act(async () => held.reject(new Error('armazenamento indisponível')))
+      await waitFor(() => expect(result.current.draftStatus.status).toBe('error'))
+      act(() => result.current.offerDraft(PHRASE))
+      expect(result.current.draft).toBe('')
+      expect(await storedContent()).toBe('Texto salvo')
+
+      act(() => result.current.reloadHistory())
+      await waitFor(() => expect(result.current.canEdit).toBe(true))
+      expect(result.current.draft).toBe('Texto salvo')
+    })
+
+    it('a troca de conta descarta o pedido pendente e o callback antigo', async () => {
+      const held = await holdDraftRead()
+      const { result, rerender } = mountScoped()
+      const oldOffer = result.current.offerDraft
+      act(() => oldOffer('Frase de A'))
+
+      const scopeB = { ...scopeA, accountId: 'b', sessionId: 'sb', epoch: 2 }
+      await database.activateSession(scopeB)
+      const { setSessionContext } = await import('../../shared/api/sessionContext')
+      setSessionContext({ scope: scopeB, csrfToken: 'b-csrf' })
+      rerender({ scope: scopeB })
+      await waitFor(() => expect(result.current.canEdit).toBe(true))
+      expect(result.current.draft).toBe('')
+
+      await act(async () => {
+        held.resolve(null)
+        oldOffer('Frase tardia de A')
+      })
+      expect(result.current.draft).toBe('')
+    })
   })
 
   it('uma hidratação de A atrasada não altera B, nem por callback antigo', async () => {

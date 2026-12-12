@@ -5,7 +5,10 @@ import {
   getSessionContext,
   type SessionContext,
 } from '../../shared/api/sessionContext'
+import { runSyncActivity, UNMANAGED_ACTIVITY } from '../../shared/activity/useActivity'
+import { useRefreshOnReturn } from '../../shared/hooks/useRefreshOnReturn'
 import type { SessionScope } from '../../shared/types/account'
+import type { ActivityPort } from '../../shared/types/activity'
 import { readDraft, saveDraft } from '../../shared/storage/draftRepository'
 import { DRAFT_TTL_MS, invalidLocalData, record } from '../../shared/storage/codecs'
 import {
@@ -25,6 +28,7 @@ import {
 import {
   describePreStreamFailure,
   describeStreamErrorEvent,
+  LIMIT_RENEWED,
   UNKNOWN_RESULT,
   type MessageFailure,
 } from './messageFailure'
@@ -81,6 +85,9 @@ export interface UseTutorConversationResult {
   reloadHistory: () => void
   updateAction: (action: ActionRead) => void
 }
+
+/** De quanto em quanto tempo se confere se o limite diario ja voltou. */
+const LIMIT_CHECK_MS = 30_000
 
 type HistoryReadKind = 'reload' | 'silent'
 
@@ -220,6 +227,8 @@ export type TutorDraftStatus =
 
 export type PersistentTutorConversationResult = UseTutorConversationResult & {
   canEdit: boolean
+  /** Põe uma frase pronta no campo, só se ele estiver vazio. Não envia. */
+  offerDraft: (text: string) => void
   draftStatus: TutorDraftStatus
   flushDraftWrites: () => Promise<void>
   hasPendingDraftWrites: () => boolean
@@ -228,6 +237,7 @@ export type PersistentTutorConversationResult = UseTutorConversationResult & {
 /** P2 passa snapshot.scope e remonta a árvore privada por conta + época. */
 export function useTutorConversation(
   providedScope?: SessionScope,
+  activity: ActivityPort = UNMANAGED_ACTIVITY,
 ): PersistentTutorConversationResult {
   // Também captura o contexto do render na chamada legada, antes de qualquer await.
   const context = getSessionContext()
@@ -315,6 +325,19 @@ export function useTutorConversation(
     },
     [runtime, isLive],
   )
+  const offerDraft = useCallback(
+    (text: string) => {
+      // Sem o rascunho salvo lido, não se sabe se o campo está vazio. O pedido
+      // fica na sessão deste callback: o de uma conta antiga nunca chega à nova.
+      if (!runtime.ready) {
+        runtime.holdOffer(text)
+        return
+      }
+      if (runtime.sending || runtime.content.trim() !== '') return
+      setDraft(text)
+    },
+    [runtime, setDraft],
+  )
   const flushDraftWrites = useCallback(() => runtime.flushDraftWrites(), [runtime])
   const hasPendingDraftWrites = useCallback(() => runtime.hasPendingDraftWrites(), [runtime])
   // No máximo dois candidatos: a recarga atual e a leitura silenciosa atual.
@@ -393,6 +416,9 @@ export function useTutorConversation(
             partial: '',
           })
         }
+        // A carga acontece uma vez por sessão: o pedido não precisa ser apagado.
+        const offer = runtime.pendingOffer
+        if (offer !== null) runSyncActivity(activity, () => offerDraft(offer))
       })
       .catch((error: unknown) => {
         if (!ignore && isLive(signal)) setDraftStatus({ status: 'error', error })
@@ -400,7 +426,7 @@ export function useTutorConversation(
     return () => {
       ignore = true
     }
-  }, [runtime, attempt, isLive])
+  }, [runtime, attempt, isLive, offerDraft, activity])
 
   const reloadHistory = useCallback(() => {
     if (!isLive(lifetime.current!.signal)) return
@@ -703,6 +729,24 @@ export function useTutorConversation(
     }
   }, [runtime, history, draftStatus.status, isLive])
 
+  // Confere o relogio em vez de agendar o prazo: um temporizador de horas
+  // atrasa quando o aparelho dorme. Voltar para a aba confere na hora.
+  const availableAt = send.status === 'failed' ? send.failure.availableAt : undefined
+  const releaseLimit = useCallback(() => {
+    if (availableAt === undefined || Date.now() < availableAt) return
+    setSend((current) =>
+      current.status === 'failed' && current.failure.availableAt === availableAt
+        ? { ...current, failure: LIMIT_RENEWED }
+        : current,
+    )
+  }, [availableAt])
+  useRefreshOnReturn(releaseLimit)
+  useEffect(() => {
+    if (availableAt === undefined) return
+    const timer = setInterval(releaseLimit, LIMIT_CHECK_MS)
+    return () => clearInterval(timer)
+  }, [availableAt, releaseLimit])
+
   const retryTarget = retryTargetOf(send, history)
   const length = describeQuestionLength(draft)
   const busy = send.status === 'sending' || send.status === 'writing'
@@ -758,6 +802,7 @@ export function useTutorConversation(
 
   return {
     canEdit: runtime.ready,
+    offerDraft,
     draftStatus,
     flushDraftWrites,
     hasPendingDraftWrites,

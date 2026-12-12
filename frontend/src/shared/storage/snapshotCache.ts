@@ -3,7 +3,8 @@ import { record, requestResult, snapshotJson, timestamp } from './codecs'
 import { withLocalDatabase } from './draftRepository'
 import type { LocalDatabase } from './localDatabase'
 
-export type SnapshotKey = 'headquarters' | 'campaigns' | 'subjects' | 'journal'
+export type SnapshotKey =
+  'headquarters' | 'campaigns' | 'subjects' | 'journal' | 'week-current' | 'week-previous'
 
 export interface StoredSnapshot<T> {
   payload: T

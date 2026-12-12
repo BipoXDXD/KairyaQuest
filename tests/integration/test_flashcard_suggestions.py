@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.conftest import OBSERVADO, TOKENS_OBSERVADOS, ultima_liquidacao
 from kairyaquest.core.clock import get_clock
 from kairyaquest.core.config import ConfiguracaoDeAuth
 from kairyaquest.core.database import get_engine, get_session
@@ -63,8 +64,10 @@ from kairyaquest.modules.flashcards.suggestions import (
 from kairyaquest.modules.missions.models import Mission
 from kairyaquest.modules.progression.models import XpEntry
 from kairyaquest.modules.tutoring.provider import (
+    ConsumoDoProvedor,
     Ferramenta,
     ProvedorIndisponivelError,
+    SaidaEstruturada,
     TempoEsgotadoError,
     Turno,
 )
@@ -95,8 +98,13 @@ CLOSED_POLICY = AIPolicy(0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 
 class _SpyStructuredProvider:
-    def __init__(self, outcome: dict[str, Any] | BaseException | None) -> None:
+    def __init__(
+        self,
+        outcome: dict[str, Any] | BaseException | None,
+        consumo: ConsumoDoProvedor | None = None,
+    ) -> None:
         self.outcome = outcome
+        self.consumo = consumo
         self.calls: list[tuple[Turno, Ferramenta, int, str]] = []
 
     def generate_structured(
@@ -106,11 +114,11 @@ class _SpyStructuredProvider:
         *,
         max_tokens: int,
         label: str,
-    ) -> dict[str, Any] | None:
+    ) -> SaidaEstruturada:
         self.calls.append((turno, ferramenta, max_tokens, label))
         if isinstance(self.outcome, BaseException):
             raise self.outcome
-        return self.outcome
+        return SaidaEstruturada(self.outcome, self.consumo)
 
 
 def _build_app() -> FastAPI:
@@ -440,6 +448,53 @@ def test_falhas_e_unknown_conservam_estado_sem_redispatch(
         rec = s.get(AIReservationRecord, sug.reservation_id)
         assert rec is not None
         assert rec.state == expected_ai_state
+
+
+@pytest.mark.parametrize(
+    ("outcome", "consumo", "estado"),
+    [
+        pytest.param(
+            {"candidates": [{"question": "Q", "answer": "A", "subject": "S"}]},
+            ConsumoDoProvedor(3000, 2048, 150),
+            AIReservationState.SUCCEEDED,
+            id="candidatos",
+        ),
+        pytest.param(
+            None,
+            ConsumoDoProvedor(3000, 2048, 150),
+            AIReservationState.FAILED,
+            id="cortada",
+        ),
+        pytest.param(None, None, AIReservationState.FAILED, id="nao-informado"),
+    ],
+)
+def test_as_sugestoes_liquidam_pelo_consumo_informado(
+    harness: dict[str, Any],
+    outcome: dict[str, Any] | None,
+    consumo: ConsumoDoProvedor | None,
+    estado: AIReservationState,
+) -> None:
+    provider = _SpyStructuredProvider(outcome, consumo)
+    suggestions_app.dependency_overrides[get_flashcards_provider] = lambda: provider
+
+    harness["a"].post(
+        "/api/flashcards/suggestions",
+        json={
+            "operation_id": str(uuid4()),
+            "subject": "S",
+            "source_text": "Material",
+            "count": 1,
+        },
+    )
+
+    gravada = ultima_liquidacao(harness["fabrica"])
+    assert (gravada.estado, gravada.vagas) == (estado, 0)
+    if consumo is None:
+        assert gravada.observado == (None, None)
+        assert gravada.tokens_do_dia == gravada.estimativa
+    else:
+        assert gravada.observado == OBSERVADO
+        assert gravada.tokens_do_dia == TOKENS_OBSERVADOS
 
 
 def test_politica_fechada_e_quota_recusam_sem_chamar_provedor(

@@ -5,6 +5,8 @@ import { Panel } from './Panel'
 
 export interface ErrorBoundaryProps {
   resetKey?: string | number
+  /** 2 quando a área fica dentro de uma página que já tem o seu título principal. */
+  headingLevel?: 1 | 2
   children: ReactNode
 }
 
@@ -12,13 +14,20 @@ interface ErrorBoundaryState {
   hasError: boolean
 }
 
-function ErrorBoundaryFallback({ onReset }: { onReset: () => void }) {
+function ErrorBoundaryFallback({
+  headingLevel,
+  onReset,
+}: {
+  headingLevel: 1 | 2
+  onReset: () => void
+}) {
   const t = useT()
+  const Heading = headingLevel === 1 ? 'h1' : 'h2'
   return (
     <Panel elevation="surface" data-testid="app-error-boundary">
       <div role="alert" className="flex flex-col items-start gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl text-text-primary">{t('ui.errorBoundary.title')}</h1>
+          <Heading className="text-xl text-text-primary">{t('ui.errorBoundary.title')}</Heading>
           <p className="text-sm text-text-muted">{t('ui.errorBoundary.body')}</p>
         </div>
         <Button variant="secondary" data-testid="app-error-boundary-reset" onClick={onReset}>
@@ -52,7 +61,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   render(): ReactNode {
     if (this.state.hasError) {
-      return <ErrorBoundaryFallback onReset={this.reset} />
+      return (
+        <ErrorBoundaryFallback headingLevel={this.props.headingLevel ?? 1} onReset={this.reset} />
+      )
     }
     return this.props.children
   }

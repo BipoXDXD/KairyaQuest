@@ -413,6 +413,34 @@ def test_a_proposta_fora_do_esquema_e_proposta_invalida(
     assert vista.actions == []
 
 
+def test_chamar_study_context_e_ferramenta_desconhecida(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    falso: ServidorGroqFalso,
+    registro: Registro,
+) -> None:
+    """O contexto vai como resultado de `study_context`, que nao esta em `tools`.
+    Se o modelo a chamar, o turno termina com a falha ja conhecida."""
+    resposta_id, eventos = _turno(
+        fabrica,
+        tutoria,
+        falso,
+        registro,
+        ChamadaDeFerramenta({}, nome="study_context"),
+        "chama-o-contexto",
+    )
+
+    oferecidas = [f["function"]["name"] for f in falso.recebidas[0].corpo["tools"]]
+    assert "study_context" not in oferecidas
+    assert eventos[-1] == RespostaFalhou(CodigoDoStream.PROPOSTA_INVALIDA)
+    vista = _resposta(fabrica, resposta_id)
+    assert (vista.status, vista.content, vista.actions) == (
+        StatusDaMensagem.FALHOU,
+        "Vamos mover.",
+        [],
+    )
+
+
 @pytest.mark.parametrize("kind", ["concluida", "alheia", "inexistente", "diaria"])
 def test_a_pre_condicao_recusa_e_nenhuma_acao_nasce(
     fabrica: sessionmaker[Session],

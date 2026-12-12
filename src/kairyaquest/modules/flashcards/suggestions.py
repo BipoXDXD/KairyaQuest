@@ -16,6 +16,7 @@ from kairyaquest.core.errors import ProvedorNaoConfiguradoError
 from kairyaquest.core.idioma import Idioma
 from kairyaquest.core.prompts import carregar_prompts
 from kairyaquest.modules.ai_usage.domain import (
+    AIObservedUsage,
     AIOutcome,
     AIPolicy,
     AIRequestKind,
@@ -123,7 +124,7 @@ def _estimate_input_tokens(turno: Turno) -> int:
 
 
 def _parse_candidates(
-    raw_output: dict[str, Any] | None, *, expected_count: int
+    raw_output: dict[str, object] | None, *, expected_count: int
 ) -> tuple[list[CardInput] | None, str | None, Exception | None]:
     if raw_output is None:
         return None, "provedor nao retornou sugestoes validas", None
@@ -308,9 +309,10 @@ def suggest_flashcards(
     next_state = "failed"
     error_message: str | None = None
     cause: Exception | None = None
+    observado: AIObservedUsage | None = None
 
     try:
-        raw_output = provider.generate_structured(
+        chamada = provider.generate_structured(
             turno,
             SUGGEST_FLASHCARDS_TOOL,
             max_tokens=MAX_TOKENS_SUGGESTIONS,
@@ -336,8 +338,11 @@ def suggest_flashcards(
         error_message = "resultado desconhecido ao gerar sugestoes"
         cause = erro
     else:
+        # Antes da validacao: a resposta cortada ou invalida tambem gastou a cota.
+        if chamada.consumo is not None:
+            observado = chamada.consumo.para_a_cota()
         candidates, error_message, cause = _parse_candidates(
-            raw_output, expected_count=data.count
+            chamada.entrada, expected_count=data.count
         )
         if candidates is not None:
             outcome = AIOutcome.SUCCEEDED
@@ -348,7 +353,7 @@ def suggest_flashcards(
             session,
             reservation_id=reservation_id,
             outcome=outcome,
-            observed_usage=None,
+            observed_usage=observado,
             clock=clock,
         )
         payload_candidates = (

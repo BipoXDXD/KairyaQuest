@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, type ApiErrorKind } from '../api/client'
-import { apiErrorText, dailyLimitText, loadFailureFor, serverBusyText } from './failureText'
+import { translate } from './catalog'
+import {
+  aiLimitText,
+  apiErrorText,
+  dailyLimitText,
+  loadFailureFor,
+  serverBusyText,
+} from './failureText'
 import { en } from './messages/en'
 import { ptBR } from './messages/pt-BR'
 
@@ -62,6 +69,40 @@ describe('dailyLimitText', () => {
     expect(en['tutoring.messageFailure.dailyLimit.backAtMidnight']).toBe(
       'Kairya is back at midnight (Brasília time).',
     )
+  })
+})
+
+describe('aiLimitText', () => {
+  const limit = (retryAfterSeconds: number | null) =>
+    aiLimitText(new ApiError('x', 429, 'ai_limit_exceeded', { retryAfterSeconds }))
+
+  // Os textos por extenso, e nao pelas chaves: e o que a pessoa le.
+  it.each([
+    [
+      30,
+      'A Kairya atingiu o limite de uso por agora. Tente de novo em 30 s.',
+      'Kairya has reached her usage limit for now. Try again in 30 s.',
+    ],
+    [
+      60,
+      'A Kairya atingiu o limite de uso por agora. Tente de novo em 60 s.',
+      'Kairya has reached her usage limit for now. Try again in 60 s.',
+    ],
+    [
+      61,
+      'A Kairya atingiu o limite de uso por hoje. Tente de novo a partir da meia-noite, no horário de Brasília.',
+      'Kairya has reached her usage limit for today. Try again after midnight, Brasília time.',
+    ],
+    [
+      null,
+      'A Kairya atingiu o limite de uso. Tente de novo mais tarde.',
+      'Kairya has reached her usage limit. Try again later.',
+    ],
+  ])('com Retry-After %s', (retryAfterSeconds, pt, english) => {
+    const { message, recovery, vars } = limit(retryAfterSeconds)
+
+    expect(`${translate('pt-BR', message, vars)} ${translate('pt-BR', recovery, vars)}`).toBe(pt)
+    expect(`${translate('en', message, vars)} ${translate('en', recovery, vars)}`).toBe(english)
   })
 })
 

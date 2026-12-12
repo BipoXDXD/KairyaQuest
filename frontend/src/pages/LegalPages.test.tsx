@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_PATHS } from '../app/routes'
 import { renderWithI18n } from '../test/i18n'
@@ -107,6 +107,48 @@ describe('LegalPages', () => {
     const paragraph = [...(services?.querySelectorAll('p') ?? [])].at(-1)
     for (const fact of facts) expect(paragraph).toHaveTextContent(fact)
   })
+
+  it.each([
+    {
+      locale: 'pt-BR',
+      services: '3. Processadores externos e armazenamento local',
+      groq: /^Tutoria com IA \(Groq Free\)/,
+      paragraph:
+        'Quando você conversa com a Kairya, também enviamos à Groq seus números de estudo (como minutos de foco, missões, cartões revisados e retenção), os títulos das missões recentes e o texto das avaliações. A conversa não envia a resposta que você entregou, mas o texto da avaliação pode citar um trecho dela.',
+      evaluation: 'Quando você pede a avaliação de uma missão,',
+    },
+    {
+      locale: 'en',
+      services: '3. External processors and local storage',
+      groq: /^AI tutoring \(Groq Free\)/,
+      paragraph:
+        'When you chat with Kairya, we also send Groq your study numbers (such as focus minutes, missions, reviewed cards and retention), the titles of your recent missions and the text of your evaluations. The chat does not send the answer you submitted, but the evaluation text may quote part of it.',
+      evaluation: 'When you request a mission evaluation,',
+    },
+  ] as const)(
+    'logo depois da Groq, a política diz que a conversa leva os números de estudo, em $locale',
+    ({ locale, services, groq, paragraph, evaluation }) => {
+      renderWithI18n(<PrivacyPolicyPage />, { locale })
+
+      const section = screen.getByRole('region', { name: services })
+      expect(within(section).getByText(groq).nextElementSibling).toHaveTextContent(paragraph)
+      // Os dois avisos convivem, e cada um aparece uma vez só.
+      const page = screen.getByTestId('privacy-page').textContent
+      expect(page.split(paragraph)).toHaveLength(2)
+      expect(page.split(evaluation)).toHaveLength(2)
+    },
+  )
+
+  it.each([
+    ['pt-BR', /cópias de leitura do que você abriu, como o diário e o resumo da semana/],
+    ['en', /read-only copies of what you opened, such as the journal and the weekly summary/],
+  ] as const)(
+    'a política em %s inclui as cópias de leitura no que fica no IndexedDB',
+    (locale, text) => {
+      renderWithI18n(<PrivacyPolicyPage />, { locale })
+      expect(screen.getByText(text)).toHaveTextContent('IndexedDB')
+    },
+  )
 
   it('TermsOfUsePage renderiza em ingles e exibe Voltar ao aplicativo quando autenticado', () => {
     const onNavigate = vi.fn()

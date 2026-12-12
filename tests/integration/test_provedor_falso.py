@@ -17,6 +17,7 @@ from integration.provedor_falso import (
 )
 from kairyaquest.modules.tutoring.groq_provider import MODELO_GROQ, ProvedorGroq
 from kairyaquest.modules.tutoring.provider import (
+    ConsumoDoProvedor,
     Delta,
     Fim,
     MensagemDoTurno,
@@ -102,6 +103,22 @@ def test_o_roteiro_com_refusal_emite_delta_refusal_e_para_como_recusada(
     eventos = list(_provedor(falso).responder(TURNO))
 
     assert eventos == [Delta("parcial"), Fim(Parada.RECUSADA, substituto=None)]
+
+
+def test_o_roteiro_com_usage_informa_o_consumo_depois_da_parada(
+    falso: ServidorGroqFalso,
+) -> None:
+    falso.roteiro = Roteiro(
+        blocos=(Texto(("ok",)),),
+        usage={"prompt_tokens": 10, "completion_tokens": 5},
+    )
+
+    eventos = list(_provedor(falso).responder(TURNO))
+
+    assert eventos == [
+        Delta("ok"),
+        Fim(consumo=ConsumoDoProvedor(entrada=10, em_cache=0, saida=5)),
+    ]
 
 
 def test_o_falso_registra_caminho_corpo_e_cabecalhos(

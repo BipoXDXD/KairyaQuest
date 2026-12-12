@@ -236,6 +236,7 @@ export type PreStreamErrorCode =
   | 'mensagem_em_andamento'
   | 'operacao_reutilizada'
   | 'limite_diario_da_tutoria'
+  | 'ai_limit_exceeded'
 
 /**
  * Os `code` do evento `error` DENTRO do stream. Espelham o `CodigoDoStream` de

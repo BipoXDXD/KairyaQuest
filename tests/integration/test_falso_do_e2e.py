@@ -93,6 +93,11 @@ def test_refusal_escolhe_a_recusa(recusar: bool) -> None:
     assert roteiro == Roteiro(refusal=recusar)
 
 
+def test_usage_chega_ao_roteiro() -> None:
+    uso = {"prompt_tokens": 10, "completion_tokens": 5}
+    assert roteiro_do_json({"blocks": [], "usage": uso}) == Roteiro(usage=uso)
+
+
 def test_tool_name_escolhe_a_ferramenta_e_o_padrao_e_create_mission() -> None:
     roteiro = roteiro_do_json(
         {
@@ -161,6 +166,7 @@ def test_roteiro_do_json_seleciona_erro_sse(sobrecarregar: bool) -> None:
             "overload_after_first_text precisa ser booleano",
         ),
         ({"refusal": "sim"}, "refusal precisa ser booleano"),
+        ({"usage": 3}, "usage precisa ser um objeto"),
         ({"retry_after": 5}, "retry_after exige um http_status de erro"),
         (
             {"http_status": 302, "retry_after": 5},

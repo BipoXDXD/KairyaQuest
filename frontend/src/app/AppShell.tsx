@@ -431,7 +431,24 @@ export function AppShell({
 
             {route.kind === 'journal' && (
               <Suspense fallback={<StatusLine>{t('ui.loading')}</StatusLine>}>
-                <LazyJournal scope={scope} />
+                <LazyJournal
+                  scope={scope}
+                  isOffline={isOffline}
+                  onOpenHeadquarters={() => navigateArea('headquarters')}
+                  onOpenFlashcards={() => navigateArea('flashcards')}
+                  onOpenMission={(missionId) => {
+                    navigateArea('headquarters')
+                    // A missão do ciclo pode não estar no quadro: aí só navega.
+                    document
+                      .querySelector<HTMLElement>(
+                        `[data-mission-id="${missionId}"] [data-testid="mission-instructions"]`,
+                      )
+                      ?.focus()
+                  }}
+                  onPlanWithKairya={() =>
+                    tutorPanel.current?.open({ prefill: t('progression.week.plan.prompt') })
+                  }
+                />
                 <LazyRouteFocus
                   targetId={JOURNAL_HEADING_ID}
                   area="journal"

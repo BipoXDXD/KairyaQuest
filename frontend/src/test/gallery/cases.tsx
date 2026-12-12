@@ -19,6 +19,8 @@ import {
   StatusLineCase,
   WeekPlanEntryCase,
   WeekPlanFormCase,
+  WeekSummaryCase,
+  WeekSummaryOfflineCase,
 } from './caseComponents'
 import type { GalleryCaseId } from './caseIds'
 import { RemindersCase } from './remindersCase'
@@ -125,4 +127,13 @@ export const GALLERY_CASES: Record<GalleryCaseId, () => JSX.Element> = {
   'reminders-load-failed': () => <RemindersCase state="load-failed" />,
   'reminders-offline': () => <RemindersCase state="offline" />,
   'reminders-enable-failed': () => <RemindersCase state="enable-failed" />,
+  // A semana também vem do GET interceptado; a cópia do aparelho aparece
+  // quando o SETUP derruba a rota depois da primeira carga.
+  'week-summary-loaded': () => <WeekSummaryCase />,
+  'week-summary-loading': () => <WeekSummaryCase />,
+  'week-summary-error': () => <WeekSummaryCase />,
+  'week-summary-blank': () => <WeekSummaryCase />,
+  'week-summary-blank-new': () => <WeekSummaryCase />,
+  'week-summary-blank-previous': () => <WeekSummaryCase />,
+  'week-summary-offline': () => <WeekSummaryOfflineCase />,
 }

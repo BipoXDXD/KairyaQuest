@@ -3,6 +3,8 @@ import { createRef } from 'react'
 import type { Locale } from '../../shared/i18n/locale'
 import { translate } from '../../shared/i18n/catalog'
 import { en } from '../../shared/i18n/messages/en'
+import type { SessionScope } from '../../shared/types/account'
+import type { ActivityPort } from '../../shared/types/activity'
 import { renderWithI18n } from '../../test/i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jsonBody, requestsTo, routeFetch, type Route } from '../../test/fetchRoutes'
@@ -76,6 +78,9 @@ const DAILY_LIMIT = preStreamError(
   { code: 'limite_diario_da_tutoria' },
   { 'Retry-After': '3600' },
 )
+
+/** O limite de uso da IA no dia: a espera longa tambem vai ate a meia-noite. */
+const AI_DAILY_LIMIT = preStreamError(429, { code: 'ai_limit_exceeded' }, { 'Retry-After': '3600' })
 
 /** O endereco do quadro, que a pagina passa ao painel (a feature nao o conhece). */
 const BOARD_HREF = '#missions-heading'
@@ -328,6 +333,154 @@ describe('TutorPanel: estados da conversa', () => {
     expect(await screen.findByTestId('tutor-failure')).toHaveTextContent(
       "Kairya can't answer now. You've reached today's conversation limit. Kairya is back at midnight (Brasília time).",
     )
+  })
+
+  it.each<[string, Locale, Route, string, string]>([
+    [
+      'o limite de uso do dia',
+      'pt-BR',
+      AI_DAILY_LIMIT,
+      'A Kairya atingiu o limite de uso por hoje. Tente de novo a partir da meia-noite, no horário de Brasília.',
+      'O limite de uso do dia foi renovado. Você já pode enviar a sua pergunta.',
+    ],
+    [
+      'o limite de uso do dia',
+      'en',
+      AI_DAILY_LIMIT,
+      'Kairya has reached her usage limit for today. Try again after midnight, Brasília time.',
+      'The daily usage limit was renewed. You can now send your question.',
+    ],
+    [
+      'o teto diario de conversas',
+      'pt-BR',
+      DAILY_LIMIT,
+      'Você chegou ao limite de conversas de hoje. A Kairya volta à meia-noite.',
+      'O limite de uso do dia foi renovado. Você já pode enviar a sua pergunta.',
+    ],
+  ])(
+    'P7f %s (%s) bloqueia ate o prazo e volta sozinho com a aba aberta, sem perder o texto',
+    async (_caso, locale, refusal, blocked, released) => {
+      const { fetchMock } = mountPanel(
+        {
+          [SEND]: (init, call) =>
+            call === 1
+              ? refusal(init, call)
+              : streamResponse([
+                  sseFrame('user_message', question(1, 'Mais uma', 'c1')),
+                  sseFrame('done', answer(2, 1, 'Agora sim')),
+                ]),
+        },
+        'desktop',
+        vi.fn(),
+        locale,
+      )
+      const field = () => screen.getByTestId<HTMLTextAreaElement>('tutor-input')
+      await waitFor(() => expect(field()).toBeEnabled())
+      await waitFor(() =>
+        expect(screen.queryByTestId('tutor-history-loading')).not.toBeInTheDocument(),
+      )
+      fireEvent.change(field(), { target: { value: 'Mais uma' } })
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      try {
+        fireEvent.click(sendButton())
+        // Sem `waitFor`: com o relogio falso, so as promessas andam.
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        })
+        expect(screen.getByTestId('tutor-failure')).toHaveTextContent(blocked)
+        expect(field()).toHaveValue('Mais uma')
+        expect(field()).toBeDisabled()
+        expect(sendButton()).toBeDisabled()
+        expect(screen.queryByTestId('tutor-retry')).toBeNull()
+        // A regiao viva ja existe, vazia: uma que nasce com texto nao e anunciada.
+        const status = screen.getByTestId('tutor-limit-renewed')
+        expect(status).toHaveAttribute('role', 'status')
+        expect(status).toHaveTextContent(/^$/)
+
+        // Um minuto antes do prazo, nem o tempo nem voltar para a aba liberam.
+        act(() => void vi.advanceTimersByTime(3_540_000))
+        fireEvent.focus(window)
+        expect(sendButton()).toBeDisabled()
+
+        act(() => void vi.advanceTimersByTime(90_000))
+        // Boa noticia: aviso neutro, e nao o alerta vermelho da falha.
+        expect(screen.getByTestId('tutor-limit-renewed')).toBe(status)
+        expect(status).toHaveTextContent(released)
+        expect(status).toHaveAttribute('data-tone', 'neutral')
+        expect(status.closest('.sr-only')).toBeNull()
+        expect(screen.queryByTestId('tutor-failure')).toBeNull()
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(screen.getByTestId('tutor-retry')).toHaveTextContent(
+          locale === 'en' ? /^Send question$/ : /^Enviar pergunta$/,
+        )
+        expect(field()).toHaveValue('Mais uma')
+        expect(field()).toBeEnabled()
+        expect(sendButton()).toBeEnabled()
+        expect(vi.getTimerCount()).toBe(0)
+
+        // Com outro texto no campo, o botao do aviso mandaria a pergunta antiga:
+        // so o "Enviar" fica. Sem edicao, ou com o campo vazio, ele volta.
+        fireEvent.change(field(), { target: { value: 'Outra pergunta' } })
+        expect(screen.queryByTestId('tutor-retry')).toBeNull()
+        expect(status).toHaveTextContent(released)
+        fireEvent.change(field(), { target: { value: '' } })
+        expect(screen.getByTestId('tutor-retry')).toBeInTheDocument()
+        fireEvent.change(field(), { target: { value: 'Mais uma' } })
+        expect(screen.getByTestId('tutor-retry')).toBeInTheDocument()
+      } finally {
+        vi.useRealTimers()
+      }
+
+      fireEvent.click(screen.getByTestId('tutor-retry'))
+      expect(await screen.findByText('Agora sim')).toBeVisible()
+      const bodies = requestsTo(fetchMock, SEND).map(jsonBody)
+      expect(bodies).toHaveLength(2)
+      expect(bodies[1]).toEqual(bodies[0])
+    },
+  )
+
+  it('P7g ao voltar para a aba depois do prazo, o envio e liberado na hora', async () => {
+    mountPanel({ [SEND]: AI_DAILY_LIMIT })
+    await typeAndSend('Mais uma')
+    await screen.findByTestId('tutor-failure')
+    expect(sendButton()).toBeDisabled()
+
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+    fireEvent.focus(window)
+
+    expect(sendButton()).toBeEnabled()
+    expect(input()).toHaveValue('Mais uma')
+    vi.restoreAllMocks()
+  })
+
+  it('P7e o limite de uso da Kairya nao e resultado desconhecido e repete com o mesmo id', async () => {
+    const { fetchMock } = mountPanel({
+      [SEND]: (init, call) =>
+        call === 1
+          ? preStreamError(429, { code: 'ai_limit_exceeded' }, { 'Retry-After': '30' })(init, call)
+          : streamResponse([
+              sseFrame('user_message', question(1, 'Mais uma', 'c1')),
+              sseFrame('done', answer(2, 1, 'Agora sim')),
+            ]),
+    })
+
+    await typeAndSend('Mais uma')
+
+    const failure = await screen.findByTestId('tutor-failure')
+    expect(failure).toHaveTextContent(
+      'A Kairya atingiu o limite de uso por agora. Tente de novo em 30 s.',
+    )
+    expect(failure).not.toHaveTextContent('Não deu para saber')
+    expect(input()).toHaveValue('Mais uma')
+    expect(input()).toBeEnabled()
+
+    fireEvent.click(screen.getByTestId('tutor-retry'))
+    await waitFor(() => {
+      expect(messageWith('Agora sim')).toBeInTheDocument()
+    })
+    expect(sent(fetchMock, 2)).toEqual(sent(fetchMock, 1))
+    expect(screen.queryByTestId('tutor-failure')).not.toBeInTheDocument()
+    expect(input()).toHaveValue('')
   })
 
   it('P8 o status que falha oferece tentar de novo', async () => {
@@ -2539,6 +2692,175 @@ describe('TutorPanel: a expressao da Kairya durante o chat', () => {
       expect(screen.getByTestId('tutor-panel')).toBeInTheDocument()
     } finally {
       setSessionContext({ scope: null, csrfToken: null })
+    }
+  })
+})
+
+describe('TutorPanel: abrir com uma frase pronta', () => {
+  const PHRASE = 'Com base na minha semana, o que devo estudar agora?'
+
+  function mountWithRef(kind: 'desktop' | 'mobile', activity?: ActivityPort, scope?: SessionScope) {
+    const fetchMock = routeFetch({
+      [STATUS]: () => Response.json({ available: true }),
+      [HISTORY]: () => Response.json([]),
+    })
+    stubViewport(kind)
+    const ref = createRef<TutorPanelHandle>()
+    renderWithI18n(
+      <TutorPanel ref={ref} scope={scope} activity={activity} boardHref={BOARD_HREF} />,
+    )
+    const open = async (prefill?: string) => {
+      // `act` síncrono, como no clique: a tela é desenhada antes da microtarefa do foco.
+      act(() => {
+        ref.current!.open(prefill === undefined ? undefined : { prefill })
+      })
+      await act(async () => undefined)
+    }
+    return { fetchMock, open }
+  }
+
+  function expectCaretAtEnd() {
+    expect(input()).toHaveFocus()
+    expect([input().selectionStart, input().selectionEnd]).toEqual([
+      input().value.length,
+      input().value.length,
+    ])
+  }
+
+  it('no desktop, abre o painel recolhido com a frase, o foco e o cursor no fim, sem enviar', async () => {
+    const { fetchMock, open } = mountWithRef('desktop')
+    await ready()
+    fireEvent.click(screen.getByTestId('tutor-panel-toggle'))
+    const setSelection = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange')
+
+    await open(PHRASE)
+
+    expect(input()).toHaveValue(PHRASE)
+    expectCaretAtEnd()
+    expect(setSelection).toHaveBeenCalledExactlyOnceWith(PHRASE.length, PHRASE.length)
+    setSelection.mockRestore()
+    expect(requestsTo(fetchMock, SEND)).toHaveLength(0)
+  })
+
+  it('no celular, abre a folha com a frase e o foco no campo', async () => {
+    const { open } = mountWithRef('mobile')
+    fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+    await ready()
+    fireEvent.click(screen.getByTestId('tutor-sheet-close'))
+
+    await open(PHRASE)
+
+    expect(screen.getByTestId('tutor-sheet')).toBeVisible()
+    expect(input()).toHaveValue(PHRASE)
+    expectCaretAtEnd()
+  })
+
+  it('com rascunho, mantem o texto e nao mexe no cursor ao editar depois', async () => {
+    const { open } = mountWithRef('desktop')
+    await ready()
+    type('Texto meu')
+
+    await open(PHRASE)
+    expect(input()).toHaveValue('Texto meu')
+    expect(input()).toHaveFocus()
+
+    // Nem se a pessoa escrever a mesma frase depois: o cursor já é dela.
+    const setSelection = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange')
+    type('Texto meu!')
+    type(PHRASE)
+    expect(setSelection).not.toHaveBeenCalled()
+    setSelection.mockRestore()
+  })
+
+  it.each([
+    ['no desktop, depois de recolher', 'desktop', 'tutor-panel-toggle'],
+    ['no desktop, com o painel ainda aberto', 'desktop', null],
+    ['no celular, depois de fechar a folha', 'mobile', 'tutor-sheet-close'],
+  ] as const)(
+    'com a frase ja no campo, o segundo pedido leva o cursor ao fim: %s',
+    async (_case, kind, close) => {
+      const { open } = mountWithRef(kind)
+      if (kind === 'mobile') fireEvent.click(screen.getByTestId('tutor-sheet-open'))
+      await ready()
+      await open(PHRASE)
+      input().setSelectionRange(0, 0)
+      if (close !== null) fireEvent.click(screen.getByTestId(close))
+
+      await open(PHRASE)
+
+      expect(input()).toHaveValue(PHRASE)
+      expectCaretAtEnd()
+      // O pedido vale uma vez: apagar e escrever de novo não mexe no cursor.
+      const setSelection = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange')
+      type('')
+      type(PHRASE)
+      expect(setSelection).not.toHaveBeenCalled()
+      setSelection.mockRestore()
+    },
+  )
+
+  it('sem frase, so abre', async () => {
+    const { open } = mountWithRef('desktop')
+    await ready()
+    await open()
+    expect(input()).toHaveValue('')
+    expect(input()).toHaveFocus()
+  })
+
+  it('com a atividade congelada, abre sem escrever', async () => {
+    const frozen = Object.freeze({ revision: 1, busy: false, frozen: true })
+    const { open } = mountWithRef('desktop', {
+      getSnapshot: () => frozen,
+      subscribe: () => () => undefined,
+      tryStart: () => null,
+      tryFreeze: () => null,
+    })
+    await ready()
+    await open(PHRASE)
+    expect(input()).toHaveValue('')
+  })
+
+  it.each([
+    ['com o painel aberto, o cursor vai para o fim', false],
+    ['com o painel recolhido antes da carga, a frase espera no campo', true],
+  ])('a frase que so entra depois de ler o rascunho salvo: %s', async (_case, collapse) => {
+    const { setSessionContext } = await import('../../shared/api/sessionContext')
+    const drafts = await import('../../shared/storage/draftRepository')
+    const operations = await import('../../shared/storage/pendingOperations')
+    let release!: (saved: null) => void
+    vi.spyOn(drafts, 'readDraft').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    vi.spyOn(operations, 'listOperations').mockResolvedValue([])
+    const scope = {
+      accountId: 'acc-1',
+      sessionId: 'sess-1',
+      epoch: 1,
+      offlineUntil: '2035-01-01T00:00:00Z',
+    }
+    setSessionContext({ scope, csrfToken: 'test-csrf' })
+    try {
+      const { open } = mountWithRef('desktop', undefined, scope)
+      await ready()
+      await open(PHRASE)
+      expect(input()).toHaveValue('')
+      expect(input()).toHaveFocus()
+      const toggle = screen.getByTestId('tutor-panel-toggle')
+      if (collapse) fireEvent.click(toggle)
+
+      await act(async () => {
+        release(null)
+      })
+
+      if (collapse) fireEvent.click(toggle)
+      expect(input()).toHaveValue(PHRASE)
+      if (!collapse) expectCaretAtEnd()
+    } finally {
+      setSessionContext({ scope: null, csrfToken: null })
+      vi.restoreAllMocks()
     }
   })
 })

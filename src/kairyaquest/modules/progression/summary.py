@@ -71,6 +71,24 @@ def calcular_retencao(acertos: int, total: int) -> float | None:
     return acertos / total
 
 
+def contar_cartoes_a_revisar(session: Session, user_id: int, agora: datetime) -> int:
+    """Cartoes vencidos do aluno, fora os arquivados e os de baralho arquivado."""
+    return session.execute(
+        select(func.count(Flashcard.id))
+        .join(
+            FlashcardDeck,
+            (FlashcardDeck.user_id == Flashcard.user_id)
+            & (FlashcardDeck.id == Flashcard.deck_id),
+        )
+        .where(
+            Flashcard.user_id == user_id,
+            Flashcard.archived_at.is_(None),
+            FlashcardDeck.archived_at.is_(None),
+            Flashcard.due_at <= agora,
+        )
+    ).scalar_one()
+
+
 def ler_resumo_de_estudo(
     session: Session, user_id: int, *, clock: Clock
 ) -> ResumoDeEstudo:
@@ -107,21 +125,6 @@ def ler_resumo_de_estudo(
 
     streak = sequencia(carregar_historico(session, user_id), dia_de(agora))
 
-    flashcards_due = session.execute(
-        select(func.count(Flashcard.id))
-        .join(
-            FlashcardDeck,
-            (FlashcardDeck.user_id == Flashcard.user_id)
-            & (FlashcardDeck.id == Flashcard.deck_id),
-        )
-        .where(
-            Flashcard.user_id == user_id,
-            Flashcard.archived_at.is_(None),
-            FlashcardDeck.archived_at.is_(None),
-            Flashcard.due_at <= agora,
-        )
-    ).scalar_one()
-
     revisoes_row = session.execute(
         select(
             func.count(
@@ -155,7 +158,7 @@ def ler_resumo_de_estudo(
         missions_completed_7d=int(missoes_row.m7),
         missions_completed_30d=int(missoes_row.m30),
         streak=streak,
-        flashcards_due=int(flashcards_due),
+        flashcards_due=contar_cartoes_a_revisar(session, user_id, agora),
         flashcards_reviewed_7d=int(revisoes_row.r7),
         flashcards_retention_rate=calcular_retencao(
             int(revisoes_row.remembered_30), int(revisoes_row.r30)

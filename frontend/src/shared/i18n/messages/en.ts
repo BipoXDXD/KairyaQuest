@@ -1,4 +1,5 @@
 import type { Messages } from '../catalog'
+import { phase10EvolutionEn } from './phase10Evolution.en'
 import { phase3AnalyticsFlashcardsEn } from './phase3AnalyticsFlashcards.en'
 import { phase3PrefsShellEn } from './phase3PrefsShell.en'
 import { phase4CheckinEn } from './phase4Checkin.en'
@@ -1355,4 +1356,5 @@ export const en = {
   ...phase7AreasEn,
   ...phase8PrivacyEn,
   ...phase9RemindersEn,
+  ...phase10EvolutionEn,
 } as const satisfies Messages

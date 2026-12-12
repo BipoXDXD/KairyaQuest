@@ -5,7 +5,7 @@ import type { MessageKey, MessageVars } from './catalog'
  * O texto de uma falha, em duas chaves do catalogo: `message` diz o que falhou
  * e por que ("[o que falhou]. [causa]."), `recovery` diz o que fazer ("[o que
  * fazer]."). Quem exibe e o `FailureMessage`, que junta as duas. `vars`
- * preenche os `{nome}` da `message`, como um limite vindo de uma constante.
+ * preenche os `{nome}` das duas, como um limite vindo de uma constante.
  */
 export interface FailureText {
   message: MessageKey
@@ -80,6 +80,42 @@ export function dailyLimitText(error: ApiError): FailureText {
       error.retryAfterSeconds === null
         ? 'tutoring.messageFailure.dailyLimit.backTomorrow'
         : 'tutoring.messageFailure.dailyLimit.backAtMidnight',
+  }
+}
+
+/** Ate aqui a espera e do limite por minuto; acima, e de um limite diario. */
+const MAX_SHORT_WAIT_SECONDS = 60
+
+/** A espera e de um limite diario: repetir antes do prazo daria a mesma recusa. */
+export function isDailyWait(seconds: number | null): boolean {
+  return seconds !== null && seconds > MAX_SHORT_WAIT_SECONDS
+}
+
+/**
+ * O texto do limite de uso da IA (429 `ai_limit_exceeded`).
+ *
+ * O servidor so manda espera longa nos limites diarios, e ela sempre termina a
+ * meia-noite de Sao Paulo: ali o horario vale mais que a conta em segundos. Sem
+ * o cabecalho, nao se sabe quando volta.
+ */
+export function aiLimitText(error: ApiError): FailureText {
+  const seconds = error.retryAfterSeconds
+  if (seconds === null) {
+    return {
+      message: 'tutoring.messageFailure.aiLimit.unknown',
+      recovery: 'tutoring.messageFailure.aiLimit.unknown.recovery',
+    }
+  }
+  if (isDailyWait(seconds)) {
+    return {
+      message: 'tutoring.messageFailure.aiLimit.today',
+      recovery: 'tutoring.messageFailure.aiLimit.today.recovery',
+    }
+  }
+  return {
+    message: 'tutoring.messageFailure.aiLimit.now',
+    recovery: 'tutoring.messageFailure.aiLimit.now.recovery',
+    vars: { seconds },
   }
 }
 

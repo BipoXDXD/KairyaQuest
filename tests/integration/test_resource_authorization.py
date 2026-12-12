@@ -404,6 +404,7 @@ def test_stream_e_uuid_da_mensagem_preservam_dono_apos_troca_de_cookie(
         EventoDoProvedor,
         Ferramenta,
         Fim,
+        SaidaEstruturada,
         Turno,
     )
     from kairyaquest.modules.tutoring.service import Tutoria
@@ -465,9 +466,7 @@ def test_stream_e_uuid_da_mensagem_preservam_dono_apos_troca_de_cookie(
             yield Delta("Resposta privada do dono original")
             yield Fim()
 
-        def avaliar(
-            self, turno: Turno, ferramenta: Ferramenta
-        ) -> dict[str, Any] | None:
+        def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
             pytest.fail("stream não avalia missão")
 
     tutoring = Tutoria(

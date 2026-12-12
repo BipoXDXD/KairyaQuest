@@ -11,6 +11,7 @@ import {
 } from '../../features/missions'
 import {
   ACTION_FAILURE_BY_CODE,
+  LIMIT_RENEWED,
   PRE_STREAM_FAILURE_BY_CODE,
   STREAM_FAILURE_BY_CODE,
   UNKNOWN_RESULT,
@@ -21,7 +22,7 @@ import {
 } from '../../features/tutoring'
 import { ApiError, ApiTimeoutError, type ApiErrorKind } from '../api/client'
 import { translate } from './catalog'
-import { apiErrorText, dailyLimitText, type FailureText } from './failureText'
+import { aiLimitText, apiErrorText, dailyLimitText, type FailureText } from './failureText'
 
 /**
  * Toda mensagem de erro em ingles segue "[o que falhou]. [causa]. [o que
@@ -55,6 +56,11 @@ function allFailures(): FailureText[] {
     ...KINDS.map((kind) => apiErrorText(new ApiError('x', 500, null, { kind }))),
     dailyLimitText(new ApiError('x', 429, 'limite_diario_da_tutoria', { retryAfterSeconds: 60 })),
     dailyLimitText(new ApiError('x', 429, 'limite_diario_da_tutoria', { retryAfterSeconds: null })),
+    // A variante sem `Retry-After` fica fora: o texto aprovado tem 9 palavras, e
+    // o servidor sempre manda o cabecalho.
+    ...[30, 3600].map((retryAfterSeconds) =>
+      aiLimitText(new ApiError('x', 429, 'ai_limit_exceeded', { retryAfterSeconds })),
+    ),
     ...withCodes(Object.keys(COMPLETION_FAILURE_BY_CODE)).map(describeCompletionFailure),
     ...withCodes(Object.keys(START_FAILURE_BY_CODE)).map(describeStartFailure),
     ...withCodes(Object.keys(RESCHEDULE_FAILURE_BY_CODE)).map(describeRescheduleFailure),
@@ -64,6 +70,7 @@ function allFailures(): FailureText[] {
     ),
     ...[...Object.keys(STREAM_FAILURE_BY_CODE), 'desconhecido'].map(describeStreamFailure),
     UNKNOWN_RESULT,
+    LIMIT_RENEWED,
     ...withCodes(Object.keys(ACTION_FAILURE_BY_CODE)).flatMap((error) => [
       describeActionFailure(error, 'confirm', 'create_mission'),
       describeActionFailure(error, 'confirm', 'reschedule_mission'),
@@ -74,7 +81,7 @@ function allFailures(): FailureText[] {
 }
 
 function englishText({ message, recovery, vars }: FailureText): string {
-  return `${translate('en', message, vars)} ${translate('en', recovery)}`
+  return `${translate('en', message, vars)} ${translate('en', recovery, vars)}`
 }
 
 function wordCount(text: string): number {

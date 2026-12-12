@@ -21,7 +21,6 @@ import threading
 from collections.abc import Generator, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
@@ -36,6 +35,7 @@ from kairyaquest.modules.tutoring.provider import (
     Ferramenta,
     Fim,
     ProvedorIndisponivelError,
+    SaidaEstruturada,
     Turno,
 )
 from kairyaquest.modules.tutoring.service import (
@@ -77,7 +77,7 @@ class ProvedorRoteirizado:
         self.fechado = threading.Event()
         self.entregues_depois_de_liberado = 0
 
-    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> dict[str, Any] | None:
+    def avaliar(self, turno: Turno, ferramenta: Ferramenta) -> SaidaEstruturada:
         raise NotImplementedError("a tutoria so conversa")
 
     def responder(self, turno: Turno) -> Generator[EventoDoProvedor]:
