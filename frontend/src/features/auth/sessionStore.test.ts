@@ -1209,6 +1209,7 @@ const DEVICE_MARKS = [
   'kairyaquest.lastGreeting',
   'kairyaquest.lastStreak',
   'kairyaquest.lanternRevealSeen',
+  'kairyaquest.reminderDevice',
 ]
 function seedDeviceMarks(): void {
   for (const key of DEVICE_MARKS) localStorage.setItem(key, '1')

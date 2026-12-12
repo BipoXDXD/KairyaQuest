@@ -1,0 +1,15 @@
+{
+  "available": true,
+  "public_key": "BElid3...base64url, sem '='",
+  "reminder_hour": 19,
+  "blocked_by": null,
+  "show_offer": true,
+  "devices": [
+    {
+      "id": "7b0c8c0e-3c59-4d0e-9a55-0d8a4f5f2a11",
+      "platform": "ios",
+      "created_at": "2026-12-11T12:00:00Z",
+      "last_opened_at": "2026-12-11T12:00:00Z"
+    }
+  ]
+}

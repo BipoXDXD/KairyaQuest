@@ -21,6 +21,7 @@ import {
   type SessionStore,
 } from '../features/auth'
 import { DojoCosmeticsPanel } from '../features/progression'
+import { RemindersSection } from '../features/reminders'
 import type { MessageKey } from '../shared/i18n/catalog'
 import { useT } from '../shared/i18n/useT'
 import type { MeRead, SessionScope } from '../shared/types/account'
@@ -32,7 +33,7 @@ import { ACCOUNT_HEADING_ID, NOT_FOUND_HEADING_ID, SESSIONS_HEADING_ID } from '.
 
 const HERO_PILLAR_KEYS = ['auth.hero.pillar1', 'auth.hero.pillar2', 'auth.hero.pillar3'] as const
 
-type AccountTabId = 'profile' | 'coaching' | 'cosmetics' | 'sessions' | 'data'
+export type AccountTabId = 'profile' | 'coaching' | 'cosmetics' | 'sessions' | 'data'
 
 const ACCOUNT_TABS: readonly { id: AccountTabId; labelKey: MessageKey }[] = [
   { id: 'profile', labelKey: 'auth.sessions.tabs.profile' },
@@ -269,7 +270,20 @@ export interface SessionsPageProps {
   activity?: ActivityPort
   store?: SessionStore
   readOnly?: boolean
+  /** A aba aberta na montagem. */
+  initialTab?: AccountTabId
   onLoggedOut?: () => void
+}
+
+/** A pausa e a janela silenciosa do formulário mudam o aviso dos lembretes, logo acima. */
+function PreferencesPanel(props: Pick<SessionsPageProps, 'scope' | 'activity' | 'readOnly'>) {
+  const [saves, setSaves] = useState(0)
+  return (
+    <div className="flex flex-col gap-6">
+      <RemindersSection {...props} refreshSignal={saves} />
+      <CoachingPreferencesSection {...props} onSaved={() => setSaves((count) => count + 1)} />
+    </div>
+  )
 }
 
 export function SessionsPage({
@@ -279,11 +293,12 @@ export function SessionsPage({
   activity,
   store,
   readOnly = false,
+  initialTab = 'profile',
   onLoggedOut,
 }: SessionsPageProps) {
   const t = useT()
   const tabsBaseId = useId()
-  const [activeTab, setActiveTab] = useState<AccountTabId>('profile')
+  const [activeTab, setActiveTab] = useState<AccountTabId>(initialTab)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
 
   function tabId(id: AccountTabId): string {
@@ -315,7 +330,7 @@ export function SessionsPage({
           />
         )
       case 'coaching':
-        return <CoachingPreferencesSection scope={scope} activity={activity} readOnly={readOnly} />
+        return <PreferencesPanel scope={scope} activity={activity} readOnly={readOnly} />
       case 'cosmetics':
         return <DojoCosmeticsPanel scope={scope} activity={activity} readOnly={readOnly} />
       case 'sessions':

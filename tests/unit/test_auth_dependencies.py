@@ -220,16 +220,26 @@ def test_email_disponivel_segue_a_configuracao_de_envio(ligado: bool) -> None:
 
 
 @pytest.mark.parametrize(
-    "caminho", ["/api/auth/email-verification/confirm", "/api/account-deletion/confirm"]
+    ("caminho", "mensagem"),
+    [
+        (
+            "/api/auth/email-verification/confirm",
+            "entrada de autenticacao invalida",
+        ),
+        ("/api/account-deletion/confirm", "entrada de autenticacao invalida"),
+        ("/api/me/reminders/devices", "entrada invalida"),
+    ],
 )
-def test_422_de_rota_com_token_nao_devolve_a_entrada(caminho: str) -> None:
+def test_422_de_rota_com_segredo_nao_devolve_a_entrada(
+    caminho: str, mensagem: str
+) -> None:
     resposta = _recusa_de_validacao(caminho)
     assert resposta == {
         "detail": [
             {
                 "type": "value_error",
                 "loc": ["body"],
-                "msg": "entrada de autenticacao invalida",
+                "msg": mensagem,
             }
         ]
     }

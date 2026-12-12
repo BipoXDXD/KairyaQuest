@@ -272,4 +272,20 @@ describe('KairyaCheckInBanner', () => {
       expect(screen.queryByTestId('kairya-checkin-banner')).not.toBeInTheDocument()
     })
   })
+
+  it('monta a oferta dentro do banner, e só quando ele aparece', async () => {
+    const Offer = vi.fn(() => <p>oferta</p>)
+    let status: CheckInRead['status'] = 'clear'
+    const fetcher = routeFetch({
+      'GET /api/tutoring/check-in': () => Response.json({ ...BASE_ACTIVE, status }),
+    })
+    const view = renderWithI18n(<KairyaCheckInBanner refreshSignal={0} offer={<Offer />} />)
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
+    await act(async () => undefined)
+    expect(Offer).not.toHaveBeenCalled()
+
+    status = 'active'
+    view.rerender(<KairyaCheckInBanner refreshSignal={1} offer={<Offer />} />)
+    expect(await screen.findByTestId('kairya-checkin-banner')).toHaveTextContent('oferta')
+  })
 })

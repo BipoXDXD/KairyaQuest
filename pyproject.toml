@@ -7,10 +7,13 @@ dependencies = [
     "alembic==1.20.0",
     "anyio==4.15.1",
     "argon2-cffi==25.1.0",
+    "cryptography==50.0.2",
     "email-validator==2.4.0",
     "fastapi==0.142.2",
+    "http-ece==1.2.1",
     "httpx2==2.13.1",
     "psycopg[binary]==3.3.6",
+    "py-vapid==1.9.6",
     "pydantic==2.13.5",
     "pydantic-settings==2.15.0",
     "sqlalchemy==2.1.3",
@@ -57,6 +60,12 @@ mypy_path = "src"
 # Settings() -- mesmo eles vindo do ambiente. O plugin ensina o
 # mypy a entender os campos do pydantic.
 plugins = ["pydantic.mypy"]
+
+# As duas nao publicam tipos nem tem stubs. So `push_sender.py` e os testes dele
+# as usam, e o que sai delas e anotado ali.
+[[tool.mypy.overrides]]
+module = ["http_ece", "py_vapid", "py_vapid.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

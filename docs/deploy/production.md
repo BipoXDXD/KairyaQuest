@@ -89,6 +89,11 @@ KAIRYAQUEST_EMAIL_FROM=
 KAIRYAQUEST_EMAIL_PUBLIC_BASE_URL=
 KAIRYAQUEST_EMAIL_DAILY_LIMIT=0
 KAIRYAQUEST_EMAIL_MONTHLY_LIMIT=0
+
+# Lembretes por Web Push — opt-in. Ligue só depois de gerar a chave (seção 5)
+KAIRYAQUEST_PUSH_ENABLED=false
+KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY=
+KAIRYAQUEST_PUSH_CONTACT_URL=
 ```
 
 > [!IMPORTANT]
@@ -163,8 +168,11 @@ O proxy `web` injeta em todas as respostas (inclusive erros `4xx`/`5xx`):
 # 1. Subir apenas o banco e aguardar healthcheck
 docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait postgres
 
-# 2. Aplicar migrações Alembic em container efêmero com a mesma imagem da API
-docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic upgrade head
+# 2. Aplicar migrações Alembic em container efêmero com a mesma imagem da API.
+#    O lock_timeout faz a migração desistir em 5 s, em vez de parar o site, se outra
+#    transação segurar uma tabela. Nada fica pela metade: basta repetir o comando.
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps \
+  -e PGOPTIONS='-c lock_timeout=5s' api alembic upgrade head
 
 # 3. Subir API e Web/Nginx
 docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait api web
@@ -175,6 +183,40 @@ curl -fsS http://127.0.0.1:8080/ready
 curl -fsSI http://127.0.0.1:8080/ | grep -iE 'content-security-policy|permissions-policy'
 curl -fsSI http://127.0.0.1:8080/ready | grep -i 'x-request-id'
 ```
+
+### Lembretes por Web Push
+
+Os comandos usam o `.env.prod` deste guia. Se a sua produção lê outro arquivo de ambiente, troque o nome em todos eles.
+
+A API precisa de saída HTTPS para `fcm.googleapis.com`, `*.push.apple.com`, `updates.push.services.mozilla.com` e `*.notify.windows.com`. Nenhum outro destino é aceito.
+
+**1. Gerar a chave, uma única vez**, com a versão que tem a migração `0023` já no ar. O valor vai direto ao arquivo e não aparece na tela:
+
+```bash
+umask 077
+grep -q '^KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY=.' .env.prod && echo 'A chave já existe: não gere outra.' || {
+  sed -i '/^KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY=$/d' .env.prod
+  printf '\n' >> .env.prod
+  docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps -T api python -c '
+import base64
+from cryptography.hazmat.primitives.asymmetric import ec
+n = ec.generate_private_key(ec.SECP256R1()).private_numbers().private_value
+print("KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY=" + base64.urlsafe_b64encode(n.to_bytes(32, "big")).rstrip(b"=").decode())
+' >> .env.prod
+}
+grep -c '^KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY=.' .env.prod   # esperado: 1
+```
+
+Guarde uma cópia no gerenciador de senhas. **Perder ou trocar a chave desliga todos os aparelhos**, e cada aluno precisa ativar de novo.
+
+**2. Ligar.** Defina `KAIRYAQUEST_PUSH_CONTACT_URL` com a origem do site, sem barra final (`https://study.seudominio.com`), e `KAIRYAQUEST_PUSH_ENABLED=true`. Recrie a API e confira a saúde. Com a chave ou o contato inválidos, ela não sobe:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait api
+curl -fsS http://127.0.0.1:8080/ready
+```
+
+**3. Desligar tudo.** Volte `KAIRYAQUEST_PUSH_ENABLED=false` e recrie a API. Os aparelhos continuam registrados, e a seção Lembretes deixa de aparecer na Conta.
 
 ---
 
@@ -500,7 +542,7 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
    - Pare `api` e `web`.
    - Execute `alembic downgrade <revisao_anterior>` com a imagem atual, ou restaure o dump pré-deploy.
    - Restaurar um dump, mesmo o pré-deploy, segue a seção 7 inteira, com a imagem atual da API. Depois do passo 6, prepare a imagem anterior como no item 2, mas reabra pelo passo 7, nunca só com o `up`; o esquema fica na versão atual.
-   - A `0022` tem regra própria de downgrade, descrita abaixo.
+   - A `0022` e a `0023` têm regra própria de downgrade, descrita abaixo.
    - Suba os digests anteriores e valide `/ready`.
 
 ### Cancelar os e-mails de exclusão antes de voltar a imagem
@@ -543,4 +585,18 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
   -c "DELETE FROM email_intentions WHERE purpose = 'account_deletion'" \
   -c "DELETE FROM auth_tokens WHERE purpose = 'account_deletion'"
 docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic downgrade 0021
+```
+
+### Downgrade da `0023`
+
+Prefira voltar só a aplicação (item 2). A imagem anterior ignora `reminder_settings` e `push_subscriptions`, nenhum lembrete sai, e excluir uma conta continua apagando as linhas dela.
+
+A migração recusa o downgrade se alguma das duas tabelas tiver linhas. Apagá-las obriga todos os alunos a ativar os lembretes de novo e exige autorização própria. Com `api` e `web` parados:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 --single-transaction \
+  -c 'DELETE FROM push_subscriptions' \
+  -c 'DELETE FROM reminder_settings'
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic downgrade 0022
 ```

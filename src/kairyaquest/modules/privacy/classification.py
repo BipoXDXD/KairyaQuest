@@ -18,6 +18,7 @@ import kairyaquest.modules.flashcards.models
 import kairyaquest.modules.missions.models
 import kairyaquest.modules.privacy.models
 import kairyaquest.modules.progression.models
+import kairyaquest.modules.reminders.models
 import kairyaquest.modules.subjects.models
 import kairyaquest.modules.tutoring.models
 import kairyaquest.modules.users.auth_models
@@ -52,6 +53,7 @@ _INTERNO = "identificador interno sem referência no arquivo"
 _IDEMPOTENCIA = "controle interno de repetição de pedidos"
 _VERSAO = "controle interno de edição concorrente"
 _SEGREDO = "segurança: serve para autenticar a conta"
+_ENVIO = "segurança: permite enviar avisos ao aparelho"
 
 TABLES: Mapping[str, TableRule] = {
     "users": TableRule(
@@ -95,6 +97,28 @@ TABLES: Mapping[str, TableRule] = {
         Erase.OWNER,
         exported=("equipped_title_code", "equipped_emblem_code", "updated_at"),
         omitted={"user_id": _DONO},
+    ),
+    "reminder_settings": TableRule(
+        Erase.OWNER,
+        exported=("reminder_hour",),
+        omitted={
+            "user_id": _DONO,
+            "last_run_on": "controle interno: dia em que o lembrete já foi avaliado",
+            "offer_dismissed_at": "controle interno: convite para ativar já dispensado",
+            "updated_at": "data técnica: muda com o horário e com o convite",
+        },
+    ),
+    "push_subscriptions": TableRule(
+        Erase.OWNER,
+        exported=("platform", "created_at", "last_opened_at"),
+        omitted={
+            "id": _INTERNO,
+            "user_id": _DONO,
+            "session_id": "segurança: aponta para a sessão, que fica fora",
+            "endpoint": _ENVIO,
+            "p256dh": _ENVIO,
+            "auth_secret": _ENVIO,
+        },
     ),
     "subjects": TableRule(
         Erase.OWNER,

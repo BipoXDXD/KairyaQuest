@@ -68,6 +68,7 @@ def test_exporta_tudo_do_aluno_e_nada_do_outro(
         "exported_at",
         "account",
         "preferences",
+        "reminder_devices",
         "subjects",
         "weekly_plans",
         "missions",
@@ -85,6 +86,7 @@ def test_exporta_tudo_do_aluno_e_nada_do_outro(
     assert "bia@example.org" not in texto
     assert str(outra.account_id) not in texto
     # Uma linha alheia sem o e-mail no texto apareceria aqui, e nao acima.
+    assert len(dados["reminder_devices"]) == 1
     assert len(dados["missions"]) == 2
     assert len(dados["subjects"]) == 2
     assert len(dados["flashcard_decks"]) == 2
@@ -146,6 +148,8 @@ DESTINOS: dict[str, Callable[[Dados], Dados]] = {
     "user_oauth_identities": lambda d: d["account"]["identities"][0],
     "user_coaching_preferences": lambda d: d["preferences"]["coaching"],
     "user_cosmetic_loadouts": lambda d: d["preferences"]["cosmetics"],
+    "reminder_settings": lambda d: d["preferences"]["reminders"],
+    "push_subscriptions": lambda d: d["reminder_devices"][0],
     "subjects": lambda d: d["subjects"][1],
     "subject_prerequisites": lambda d: {
         "prerequisite_id": d["subjects"][1]["prerequisite_ids"][0]
@@ -207,9 +211,14 @@ def test_conta_vazia_exporta_listas_vazias(
     ) as vazia:
         _, _, dados = _exportar(fabrica, vazia)
     assert dados["account"]["identities"] == []
-    assert dados["preferences"] == {"coaching": None, "cosmetics": None}
+    assert dados["preferences"] == {
+        "coaching": None,
+        "cosmetics": None,
+        "reminders": None,
+    }
     assert dados["progress"] == {"xp_entries": [], "achievements": []}
     for chave in (
+        "reminder_devices",
         "subjects",
         "weekly_plans",
         "missions",
@@ -218,6 +227,20 @@ def test_conta_vazia_exporta_listas_vazias(
         "tutor_conversation",
     ):
         assert dados[chave] == [], chave
+
+
+def test_lembretes_levam_o_horario_e_os_aparelhos(
+    conta: ContaDeTeste, fabrica: Fabrica
+) -> None:
+    _, _, dados = _exportar(fabrica, conta)
+    assert dados["preferences"]["reminders"] == {"reminder_hour": 20}
+    assert dados["reminder_devices"] == [
+        {
+            "platform": "ios",
+            "created_at": "2026-12-11T12:00:00Z",
+            "last_opened_at": "2026-12-11T12:00:00Z",
+        }
+    ]
 
 
 def test_arquivados_entram(conta: ContaDeTeste, fabrica: Fabrica) -> None:
@@ -238,14 +261,17 @@ def test_segredos_nao_aparecem(
             if "user_id" not in tabela.c:
                 continue
             for coluna in tabela.c:
-                if coluna.name.endswith(("_hash", "fingerprint", "provider_subject")):
+                if coluna.name.endswith(
+                    ("_hash", "fingerprint", "provider_subject", "endpoint")
+                ):
                     valores = conexao.scalars(
                         select(coluna).where(tabela.c.user_id == conta.id)
                     ).all()
                     assert valores and all(valores), f"{tabela.name}.{coluna.name}"
                     segredos.update(valores)
-    # Senha, identidade externa, sessao (2), token e os sete `fingerprint`.
-    assert len(segredos) >= 12
+    # Senha, identidade externa, sessao (2), token, endereco do aparelho e
+    # os sete `fingerprint`.
+    assert len(segredos) >= 13
     _, texto, _ = _exportar(fabrica, conta)
     assert not {s for s in segredos if s in texto}
 

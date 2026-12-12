@@ -22,6 +22,7 @@ import {
 import { KairyaBubble } from '../features/kairya'
 import { TutorPanel, type TutorPanelHandle } from '../features/tutoring'
 import { Campaigns } from '../pages/Campaigns'
+import type { AccountTabId } from '../pages/AccountPages'
 import type { FlashcardsSection } from '../pages/Flashcards'
 import { Headquarters, type HeadquartersHandle } from '../pages/Headquarters'
 import {
@@ -154,6 +155,7 @@ export function AppShell({
     undefined,
   )
   const [planResourceKey, setPlanResourceKey] = useState<string | undefined>(undefined)
+  const [accountTab, setAccountTab] = useState<AccountTabId>('profile')
   const [dueFlashcardsCount, setDueFlashcardsCount] = useState(0)
   const [pendingSyncCount, setPendingSyncCount] = useState(0)
   const [syncingOffline, setSyncingOffline] = useState(false)
@@ -242,13 +244,14 @@ export function AppShell({
   }, [workerRegistration, activity, scope])
 
   const navigateArea = useCallback(
-    (next: Area, options?: { clearDraftRouting?: boolean }) => {
+    (next: Area, options?: { clearDraftRouting?: boolean; accountTab?: AccountTabId }) => {
       stopVoice()
       flushSync(() => {
         if (options?.clearDraftRouting !== false) {
           setFlashcardsSection(undefined)
           setPlanResourceKey(undefined)
         }
+        setAccountTab(options?.accountTab ?? 'profile')
         navigate(APP_PATHS[next])
       })
       const heading = document.getElementById(HEADING_OF[next])
@@ -390,6 +393,7 @@ export function AppShell({
               scope={scope}
               activity={activity}
               onOpenFlashcards={() => navigateArea('flashcards')}
+              onConfigureReminders={() => navigateArea('sessions', { accountTab: 'coaching' })}
               onTalkToKairya={() => tutorPanel.current?.open()}
             />
             {route.kind === 'headquarters' && (
@@ -480,6 +484,7 @@ export function AppShell({
                     activity={activity}
                     store={store}
                     readOnly={activitySnapshot.frozen}
+                    initialTab={accountTab}
                     onLoggedOut={onLoggedOut}
                   />
                   <LazyRouteFocus

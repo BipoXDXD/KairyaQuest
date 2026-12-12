@@ -17,6 +17,7 @@ from kairyaquest.core.request_context import bind_request_context, sanitize_requ
 from kairyaquest.modules.privacy.cleanup import (
     purge_deletion_records,
     purge_rate_buckets,
+    purge_stale_subscriptions,
 )
 
 _log = logging.getLogger(__name__)
@@ -63,9 +64,10 @@ class CleanupWorker:
             with bind_request_context(
                 request_id=sanitize_request_id(None), entry_point="privacy_cleanup"
             ):
-                # Separadas: a falha de uma nao impede a outra.
+                # Separadas: a falha de uma nao impede as outras.
                 self._clean("deletion_records", purge_deletion_records)
                 self._clean("rate_buckets", purge_rate_buckets)
+                self._clean("push_subscriptions", purge_stale_subscriptions)
             self._stop.wait(self._interval_seconds)
 
     def _clean(self, kind: str, purge: Callable[..., int]) -> None:

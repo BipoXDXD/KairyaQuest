@@ -5,17 +5,21 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
-from sqlalchemy import Engine, delete, event, select, text
+from sqlalchemy import Engine, delete, event, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from integration.conta_completa import ContaDeTeste, conta_gravada, novo_aparelho
 from integration.palco_da_exclusao import antes_de
 from kairyaquest.modules.privacy.cleanup import (
     purge_deletion_records,
     purge_rate_buckets,
+    purge_stale_subscriptions,
 )
 from kairyaquest.modules.privacy.deletion_service import DELETION_RECORD_RETENTION
 from kairyaquest.modules.privacy.models import AccountDeletion
-from kairyaquest.modules.users.auth_models import AuthRateBucket
+from kairyaquest.modules.reminders.domain import DEVICE_LIFETIME
+from kairyaquest.modules.reminders.models import PushSubscription
+from kairyaquest.modules.users.auth_models import AuthRateBucket, AuthSession
 
 Fabrica = sessionmaker[Session]
 
@@ -191,3 +195,70 @@ def test_linha_presa_por_uma_exclusao_fica_para_a_proxima_rodada(
         exclusao.rollback()
     assert _limpar(fabrica) == (0, 1)
     assert _sobras(banco_migrado) == ({VIGENTE}, {"vigente"})
+
+
+@pytest.fixture
+def conta(banco_migrado: Engine, fabrica: Fabrica) -> Iterator[ContaDeTeste]:
+    """Com um aparelho aberto em `AGORA` e a sessao dele."""
+    with conta_gravada(banco_migrado, email="ana@example.org", agora=AGORA) as criada:
+        yield criada
+
+
+def _gravar_aparelho(
+    fabrica: Fabrica, conta: ContaDeTeste, rotulo: str, aberto_em: datetime
+) -> UUID:
+    with fabrica() as s:
+        aparelho = novo_aparelho(s, conta.id, rotulo, agora=aberto_em)
+        s.add(aparelho)
+        s.commit()
+        return aparelho.id
+
+
+def _aparelhos(fabrica: Fabrica, conta: ContaDeTeste) -> set[UUID]:
+    with fabrica() as s:
+        return set(
+            s.scalars(
+                select(PushSubscription.id).where(PushSubscription.user_id == conta.id)
+            )
+        )
+
+
+def test_apaga_o_aparelho_com_30_dias_sem_abrir(
+    fabrica: Fabrica, conta: ContaDeTeste
+) -> None:
+    assert timedelta(days=30) == DEVICE_LIFETIME
+    recentes = _aparelhos(fabrica, conta)
+    prazo = AGORA - timedelta(days=30)
+    _gravar_aparelho(fabrica, conta, "no-prazo", prazo)
+    recentes.add(_gravar_aparelho(fabrica, conta, "quase", prazo + INSTANTE))
+    recentes.add(
+        _gravar_aparelho(fabrica, conta, "29-dias", AGORA - timedelta(days=29))
+    )
+
+    assert purge_stale_subscriptions(fabrica, clock=lambda: AGORA) == 1
+
+    assert _aparelhos(fabrica, conta) == recentes
+    assert purge_stale_subscriptions(fabrica, clock=lambda: AGORA) == 0
+
+
+def test_aparelho_de_sessao_revogada_fica_ate_vencer(
+    fabrica: Fabrica, conta: ContaDeTeste
+) -> None:
+    """Quem saiu da conta volta a receber ao entrar de novo no aparelho."""
+    with fabrica() as s:
+        s.execute(
+            update(AuthSession)
+            .where(AuthSession.user_id == conta.id)
+            .values(revoked_at=AGORA)
+        )
+        s.commit()
+    antes = _aparelhos(fabrica, conta)
+    assert len(antes) == 1
+    assert purge_stale_subscriptions(fabrica, clock=lambda: AGORA) == 0
+    assert _aparelhos(fabrica, conta) == antes
+
+    def um_mes_depois() -> datetime:
+        return AGORA + DEVICE_LIFETIME
+
+    assert purge_stale_subscriptions(fabrica, clock=um_mes_depois) == 1
+    assert _aparelhos(fabrica, conta) == set()

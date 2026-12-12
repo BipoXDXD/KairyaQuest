@@ -43,6 +43,12 @@ Identidade mantida: **Dojo-biblioteca ao anoitecer** (`Alegreya` display + `Aleg
     - **Emblemas 3D PBR do Dojo & Loop da Lanterna de Foco:** 6 emblemas 3D PBR (`art/emblems/*.webp`) com `CosmeticEmblem` e áudio (`cosmetic_equip` + `cosmeticEquipped`), além da lanterna 3D animada (`art/focus/lantern-loop.webm`) via `FocusLanternMedia` com fallback automático para `lantern-still.webp` quando `prefers-reduced-motion: reduce` estiver ativo.
     - **7 `AreaHero` e estados vazios ilustrados + polimento de ritmo:** todas as 7 áreas autenticadas (`hq`, `campaigns`, `flashcards`, `subjects`, `journal`, `drafts`, `account`) exibem `AreaHero` próprio; `Subjects`, `StudyJournalPanel` e `DraftsHub` usam `ART.empty.{subjects,journal,drafts}` com `alt` descritivo e moldura `rounded-ui border border-border-subtle`; `Subjects` aciona `playSfx('subject_unlock')` e falas `subjectUnlocked`/`subjectMastered`; `StudyJournalPanel` aciona `journalMilestone` sem repetição na montagem; e `Flashcards` organiza biblioteca/importação em `lg:grid-cols-12`, abas em `grid-cols-2 sm:flex` e revisão/editor com largura de leitura confortável e alvos `>= 44px`.
     - **Páginas legais públicas (`/privacy`, `/terms`):** rotas canônicas em inglês com aliases `/privacidade` e `/termos`, links `LegalFooterLinks` no login e na conta, acessíveis anônima e autenticamente sem disparo de `PATCH /api/me` (`401`) nem perda de sessão, detalhando LGPD, Google OAuth, Groq Free (`openai/gpt-oss-20b`), Zoho Mail e IndexedDB.
+13. **Fase 9 — Lembretes por Web Push (`RemindersSection`, `ReminderOffer`):**
+    - **Referências do Mobbin:** `Uxcel` (horário único e simples), `Vocabulary` (exemplo do aviso e faixa de horário) e `Udemy` (lista do que está ativo). O horário por dia da semana do `Coursera` foi descartado.
+    - **Seção em Conta → Preferências**, acima do formulário de cobrança, sem `Panel` dentro de `Panel`: estado do aparelho, horário e lista de aparelhos. "Ativar neste aparelho" é botão secundário, porque o primário da tela é o "Salvar" do formulário.
+    - **A permissão do navegador só é pedida no toque em Ativar.** No iPhone fora da Tela de Início, a seção mostra os três passos da instalação em vez do botão.
+    - **Cada mudança é anunciada em `role="status"`**, inclusive quando a pausa ou o horário silencioso impedem o envio. Depois de ativar, o foco vai para a linha "Ativo".
+    - **Oferta no `KairyaCheckInBanner`:** aparece uma única vez e nunca abre o pedido de permissão.
 
 ## 2. Regras Invioláveis de `designLint.test.ts` & WCAG 2.2 AA
 

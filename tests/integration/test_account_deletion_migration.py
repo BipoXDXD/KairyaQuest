@@ -5,10 +5,8 @@ passa com o banco limpo: com intencao, token ou registro de exclusao ele recusa
 antes de qualquer DDL, e o teste confere que versao, linha e tabela ficaram.
 """
 
-import threading
-import time
 from collections.abc import Iterator
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -18,7 +16,13 @@ from sqlalchemy import Connection, Engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from integration.conta_completa import conta_gravada
-from integration.palco_da_exclusao import Palco, comeca_com, confirmar, emitir_link
+from integration.palco_da_exclusao import (
+    Palco,
+    comeca_com,
+    confirmar,
+    emitir_link,
+    esperar_bloqueio_por,
+)
 
 from .conftest import alembic_config
 
@@ -205,7 +209,7 @@ def test_downgrade_espera_um_registro_nao_commitado_antes_de_contar(
             _inserir_exclusao(gravando)
             dono = gravando.scalar(text("SELECT pg_backend_pid()"))
             descida = executor.submit(command.downgrade, alembic_config(), ANTERIOR)
-            _esperar_bloqueio_por(banco_migrado, dono, descida)
+            esperar_bloqueio_por(banco_migrado, dono, descida)
             gravando.commit()
         with pytest.raises(RuntimeError, match=r"1 .*account_deletions.*0021"):
             descida.result(15)
@@ -229,30 +233,12 @@ def test_downgrade_espera_uma_exclusao_real_sem_travar_o_que_ela_precisa(
                 parar_em=comeca_com("DELETE FROM flashcard_suggestions"),
             )
             descida = executor.submit(command.downgrade, alembic_config(), ANTERIOR)
-            _esperar_bloqueio_por(banco_migrado, exclusao.pid, descida)
+            esperar_bloqueio_por(banco_migrado, exclusao.pid, descida)
             exclusao.seguir.set()
             assert exclusao.resultado() == ana.account_id
             with pytest.raises(RuntimeError, match=r"1 .*account_deletions.*0021"):
                 descida.result(15)
         _registro_ficou(banco_migrado)
-
-
-def _esperar_bloqueio_por(engine: Engine, dono: int, descida: Future[None]) -> None:
-    """Alguem espera uma trava de `dono`, segundo o PostgreSQL."""
-    fim = time.monotonic() + 15
-    with engine.connect() as observador:
-        while not observador.scalar(
-            text(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE datname = current_database() "
-                "AND :dono = ANY(pg_blocking_pids(pid))"
-            ),
-            {"dono": dono},
-        ):
-            assert not descida.done(), "o downgrade nao esperou"
-            assert time.monotonic() < fim, "o downgrade nao chegou a trava"
-            observador.rollback()
-            threading.Event().wait(0.01)
 
 
 def _registro_ficou(engine: Engine) -> None:

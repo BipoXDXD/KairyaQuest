@@ -310,4 +310,36 @@ describe('CoachingPreferencesSection', () => {
     expect(screen.getByTestId('coaching-prefs-save')).toBeDisabled()
     roView.unmount()
   })
+
+  it('avisa quem a montou só depois de salvar', async () => {
+    const preferences = {
+      intensity: 'balanced',
+      reminders_paused: false,
+      quiet_start_hour: null,
+      quiet_end_hour: null,
+      is_quiet_now: false,
+      updated_at: null,
+    } satisfies CoachingPreferencesRead
+    let refuse = true
+    routeFetch({
+      'GET /api/me/preferences': () => Response.json(preferences),
+      'PATCH /api/me/preferences': () =>
+        refuse ? new Response('fail', { status: 500 }) : Response.json(preferences),
+    })
+    const onSaved = vi.fn()
+    renderWithI18n(<CoachingPreferencesSection scope={scopeA} onSaved={onSaved} />)
+    const form = await screen.findByTestId('coaching-prefs-form')
+
+    await act(async () => {
+      fireEvent.submit(form)
+    })
+    expect(screen.getByTestId('coaching-prefs-save-error')).toBeVisible()
+    expect(onSaved).not.toHaveBeenCalled()
+
+    refuse = false
+    await act(async () => {
+      fireEvent.submit(form)
+    })
+    expect(onSaved).toHaveBeenCalledOnce()
+  })
 })

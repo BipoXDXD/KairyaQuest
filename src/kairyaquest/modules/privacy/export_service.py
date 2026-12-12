@@ -52,7 +52,9 @@ def export_account(session: Session, *, user_id: int, clock: Clock) -> ExportFil
         "preferences": {
             "coaching": leitor.uma("user_coaching_preferences"),
             "cosmetics": leitor.uma("user_cosmetic_loadouts"),
+            "reminders": leitor.uma("reminder_settings"),
         },
+        "reminder_devices": leitor.linhas("push_subscriptions"),
         "subjects": _subjects(leitor),
         "weekly_plans": leitor.linhas("weekly_plans"),
         "missions": _missions(leitor),

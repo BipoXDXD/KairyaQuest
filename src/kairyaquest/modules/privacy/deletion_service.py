@@ -37,7 +37,8 @@ DELETION_RECORD_RETENTION = timedelta(days=245)
 
 # As linhas que algum fluxo do app trava antes de pedir `users`, na ordem em que
 # ele as trava. `idempotency_keys` esta aqui porque a criacao de missao apaga as
-# chaves vencidas e so depois insere a nova, cuja FK espera `users`.
+# chaves vencidas e so depois insere a nova, cuja FK espera `users`. As duas dos
+# lembretes ficam no fim: toda gravacao de aparelho trava antes `reminder_settings`.
 LOCK_ORDER: tuple[str, ...] = (
     "tutor_actions",
     "weekly_plans",
@@ -46,6 +47,8 @@ LOCK_ORDER: tuple[str, ...] = (
     "flashcard_decks",
     "flashcards",
     "idempotency_keys",
+    "reminder_settings",
+    "push_subscriptions",
 )
 
 # Voltas para travar `users` sem que surja linha nova em `LOCK_ORDER`.
@@ -76,6 +79,8 @@ ERASE_ORDER: tuple[str, ...] = (
     "user_checkin_dismissals",
     "user_coaching_preferences",
     "user_cosmetic_loadouts",
+    "push_subscriptions",
+    "reminder_settings",
     "email_intentions",
     "auth_tokens",
     "auth_sessions",
@@ -190,8 +195,11 @@ def _lock_account(session: Session, user_id: int) -> None:
         savepoint.rollback()
     else:
         _lock_until_user(session, user_id)
-    # Ninguem espera `users` segurando uma sessao que ja existia. A ordem por `id`
-    # e so cautela contra quem atualiza varias sessoes de uma vez.
+    # Ninguem espera `users` segurando uma sessao que ja existia. Um aparelho novo
+    # poderia: as FKs dele pedem `users` e a sessao. Por isso quem grava em
+    # `push_subscriptions` trava antes a linha de `reminder_settings` do aluno, que
+    # a esta altura ja e da exclusao. A ordem por `id` e so cautela contra quem
+    # atualiza varias sessoes de uma vez.
     _lock_rows(session, "auth_sessions", user_id)
 
 

@@ -71,6 +71,7 @@ KairyaQuest/
 │       ├── progression/       # XP, níveis e conquistas
 │       ├── evaluation/        # avaliação das evidências pela tutora
 │       ├── privacy/           # exportação dos dados e exclusão da conta
+│       ├── reminders/         # lembrete diário por Web Push
 │       └── users/             # idioma do usuário e /api/me
 ├── alembic/                   # migrações; versões 0001 a 0012
 ├── tests/                     # testes Python unitários e de integração
@@ -231,19 +232,19 @@ consumido por `missions`).
 
 ## 3. Responsabilidades por camada
 
-### Backend — `missions`, `tutoring`, `progression`, `evaluation`, `users` e `privacy` existem; o resto é contrato
+### Backend — `missions`, `tutoring`, `progression`, `evaluation`, `users`, `privacy` e `reminders` existem; o resto é contrato
 
 Conforme o README §3. A coluna **Estado** diz se a camada já tem um arquivo
 real, e em qual módulo.
 
 | Camada | Responsabilidade | O que **não** faz | Estado |
 |---|---|---|---|
-| `router.py` | Coordena HTTP: recebe a requisição validada, chama o serviço, torna a transação permanente e devolve o contrato de saída. | Não contém regra de negócio nem acesso direto ao banco. Não trata erro: os erros de domínio sobem e `main.py` os traduz. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`, `privacy`) |
-| `schemas.py` | Contratos de entrada e saída (Pydantic): a fronteira entre o mundo externo e o interno. | Não é o modelo de persistência. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`) |
-| `service.py` | Executa o caso de uso: orquestra domínio e persistência, decide o que é sucesso e o que é falha. | Não conhece `Request`, `Response` nem código HTTP. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`) |
-| `domain.py` | Concentra as regras, independentes de framework: transições de estado válidas, cálculo de XP, duração real (`missions`); enums e transição da ação (`tutoring`); a curva de nível e o catálogo de conquistas (`progression`, D). | Não importa SQLAlchemy, FastAPI nem nada de I/O. | existe (`missions`, `tutoring`, `progression`) |
+| `router.py` | Coordena HTTP: recebe a requisição validada, chama o serviço, torna a transação permanente e devolve o contrato de saída. | Não contém regra de negócio nem acesso direto ao banco. Não trata erro: os erros de domínio sobem e `main.py` os traduz. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`, `privacy`, `reminders`) |
+| `schemas.py` | Contratos de entrada e saída (Pydantic): a fronteira entre o mundo externo e o interno. | Não é o modelo de persistência. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`, `reminders`) |
+| `service.py` | Executa o caso de uso: orquestra domínio e persistência, decide o que é sucesso e o que é falha. | Não conhece `Request`, `Response` nem código HTTP. | existe (`missions`, `tutoring`, `progression`, `evaluation`, `users`, `reminders`) |
+| `domain.py` | Concentra as regras, independentes de framework: transições de estado válidas, cálculo de XP, duração real (`missions`); enums e transição da ação (`tutoring`); a curva de nível e o catálogo de conquistas (`progression`, D). | Não importa SQLAlchemy, FastAPI nem nada de I/O. | existe (`missions`, `tutoring`, `progression`, `reminders`) |
 | `repository.py` | Trata o banco: consultas e gravações, quando a camada se justificar. | Não decide regra; só busca e persiste. | contrato |
-| `models.py` | Mapeamento SQLAlchemy das tabelas. | Não é o contrato da API. | existe (`missions`, `tutoring`, `progression`) |
+| `models.py` | Mapeamento SQLAlchemy das tabelas. | Não é o contrato da API. | existe (`missions`, `tutoring`, `progression`, `reminders`) |
 | `provider.py` / `tool_definitions.py` / `groq_provider.py` / `leitura.py` / `persona.py` / `context.py` / `sse.py` / `dependencies.py` | Peças específicas da tutoria: o `Protocol` do provedor, as definições de ferramentas, o adaptador `ProvedorGroq` via `httpx2` (modelo e endpoint fixos), a leitura de stream com teto de parede (`ler_com_prazo` e gauge `LeitoresVivos`), o prompt de sistema, a montagem do turno (`Turno.sistema` e `Turno.contexto` combinados na mensagem `system`; o contexto vai como cabeçalho fixo e linha JSON; as ações antigas vão como "Ação registrada pelo sistema" + JSON: todo texto livre fica dentro de strings, como na avaliação), o formato SSE e a dependência que resolve "sem chave". | O adaptador é a **única** peça que conhece a API HTTP da Groq (`httpx2` e protocolo Chat Completions SSE); nenhuma outra camada da tutoria sabe qual provedor externo está atrás de `Provedor`. | existe (`tutoring`) |
 | `core/` | Configuração, conexão e infraestrutura comum a todos os módulos. | Não é depósito de funções soltas. | existe |
 
@@ -340,7 +341,8 @@ pessoais de cada exclusão:
   `POST /api/me/deletion-request`, que pede o link por e-mail sem apagar nada, e
   `POST /api/account-deletion/confirm`, pública, que exclui a conta do link;
 - `cleanup.py` e `cleanup_worker.py` apagam, ao iniciar o processo e a cada 24
-  horas, os registros de exclusão vencidos e os `auth_rate_buckets` expirados;
+  horas, os registros de exclusão vencidos, os `auth_rate_buckets` expirados e os
+  aparelhos de lembrete que não podem mais receber;
 - `reapply.py` (`python -m kairyaquest.modules.privacy.reapply`) apaga de novo as
   contas excluídas que um backup restaurado trouxe de volta
   (`docs/deploy/production.md`, seção 7).
@@ -354,8 +356,35 @@ sumiu com a conta, o erro de domínio delas responde `404` sem passar pela troca
 (`tests/integration/test_ai_consumers.py`).
 
 Arestas: `privacy` importa os modelos de `users`, `missions`, `progression`,
-`subjects`, `flashcards`, `tutoring` e `ai_usage`, além das dependências de
+`subjects`, `flashcards`, `tutoring`, `ai_usage` e `reminders`, além das dependências de
 autenticação de `users`. Só `main.py` o importa, e por isso não forma par nos dois sentidos.
+
+**O módulo `reminders` (Fase 9).** Avisa uma vez por dia, por Web Push, o aluno
+que ligou um aparelho e tem algo pendente no check-in. Tabelas: `reminder_settings`
+(horário e o último dia processado) e `push_subscriptions` (os aparelhos):
+
+- `domain.py` tem as regras puras: janela de 3 horas, texto do aviso (só
+  contagens, porque aparece na tela bloqueada) e validade;
+- `service.py` liga, renova e desliga aparelhos e reserva o próximo aluno da
+  rodada. Quem grava trava primeiro a linha de `reminder_settings`, depois o
+  endereço (trava consultiva) e só então `push_subscriptions`. A trava dura até o
+  fim da transação: nenhuma chamada de rede acontece antes do commit;
+- `push_sender.py` cifra e envia. Só aceita endereços dos serviços de push
+  conhecidos, não segue redirecionamento e não lê o corpo da resposta;
+- `router.py` expõe `GET` e `PATCH /api/me/reminders` e, em `/devices`, ativar,
+  renovar, desligar e testar um aparelho. `endpoint` e chaves entram e nunca
+  voltam, nem no `422`;
+- `worker.py` roda numa thread do processo, a cada minuto, só com
+  `KAIRYAQUEST_PUSH_ENABLED=true`; ligado sem chave válida, a API não sobe. O dia
+  do aluno é encerrado no banco **antes** do envio: dois processos nunca avisam em
+  dobro, e uma queda no meio custa só o aviso daquele dia. São até três tentativas
+  para falha passageira, e antes de cada uma o worker relê sessão, pausa, horário
+  silencioso e pendências, em transação curta que fecha antes da rede. A rodada é
+  em série: cada aparelho do aluno tem a primeira tentativa antes de qualquer
+  repetição, e passados 30 segundos nenhuma nova começa para aquele aluno.
+
+Arestas: `reminders` importa `missions` (o dia), `tutoring` (o check-in) e `users`.
+Importam-no `main.py` e `privacy`, que exporta, apaga e limpa as tabelas dele.
 
 **`evaluation/errors.py`, e por que `core/` não tem módulos.**
 `AvaliacaoFalhouError(falha)` é o erro da falha **já gravada** (E13). Nasceu em

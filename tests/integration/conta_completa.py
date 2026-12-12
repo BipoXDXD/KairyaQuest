@@ -54,6 +54,8 @@ from kairyaquest.modules.progression.models import (
     UserCosmeticLoadout,
     XpEntry,
 )
+from kairyaquest.modules.reminders.domain import Platform
+from kairyaquest.modules.reminders.models import PushSubscription, ReminderSettings
 from kairyaquest.modules.subjects.models import (
     Subject,
     SubjectLink,
@@ -143,6 +145,7 @@ def criar_conta_completa(
     """Grava ao menos uma linha por tabela do aluno; quem chama commita."""
     conta = criar_conta_vazia(session, email=email, agora=agora)
     _gravar_acesso(session, conta, agora, segredo)
+    _gravar_lembretes(session, conta, agora)
     missao, plano = _gravar_missoes(session, conta, agora)
     baralho = _gravar_flashcards(session, conta, missao, agora)
     _gravar_materias(session, conta, missao, baralho, agora)
@@ -221,6 +224,44 @@ def _gravar_acesso(
         ]
     )
     session.flush()
+
+
+def _gravar_lembretes(session: Session, conta: ContaDeTeste, agora: datetime) -> None:
+    session.add(
+        ReminderSettings(
+            user_id=conta.id,
+            reminder_hour=20,
+            last_run_on=agora.date(),
+            offer_dismissed_at=agora,
+            updated_at=agora,
+        )
+    )
+    session.flush()
+    session.add(
+        novo_aparelho(session, conta.id, _digest(conta.email, "aparelho"), agora=agora)
+    )
+    session.flush()
+
+
+def novo_aparelho(
+    session: Session, user_id: int, rotulo: str, *, agora: datetime
+) -> PushSubscription:
+    """Um aparelho ainda fora da sessao, ligado ao login mais antigo da conta."""
+    return PushSubscription(
+        user_id=user_id,
+        session_id=session.scalars(
+            select(AuthSession.id)
+            .where(AuthSession.user_id == user_id)
+            .order_by(AuthSession.created_at)
+            .limit(1)
+        ).one(),
+        endpoint=f"https://push.example.org/{rotulo}",
+        p256dh=b"\x04" * 65,
+        auth_secret=b"a" * 16,
+        platform=Platform.IOS,
+        created_at=agora,
+        last_opened_at=agora,
+    )
 
 
 def _gravar_missoes(

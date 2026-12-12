@@ -59,7 +59,7 @@ const CLEAR_CHECKIN = {
 /**
  * A pagina busca quatro recursos na montagem: ciclo, missoes, progresso e resumo de estudo.
  */
-function stubPage() {
+function stubPage(changes: Record<string, Route> = {}) {
   stubViewport('desktop')
   return routeFetch({
     'GET /api/cycle': () =>
@@ -76,6 +76,7 @@ function stubPage() {
     'GET /api/progress/summary': () => Response.json(EMPTY_SUMMARY),
     'GET /api/progress/cosmetics': () => Response.json(EMPTY_COSMETICS),
     'GET /api/tutoring/check-in': () => Response.json(CLEAR_CHECKIN),
+    ...changes,
   })
 }
 
@@ -1010,6 +1011,46 @@ describe('Headquarters: saudação do dia', () => {
     cardHeading.tabIndex = -1
     fireEvent.click(within(banner).getByTestId('kairya-checkin-open-mission'))
     expect(cardHeading).toHaveFocus()
+  })
+
+  it('a oferta de lembrete entra no banner e leva às preferências', async () => {
+    const scope = {
+      accountId: '11111111-1111-4111-8111-111111111111',
+      sessionId: '22222222-2222-4222-8222-222222222222',
+      epoch: 1,
+      offlineUntil: '2035-01-01T00:00:00Z',
+    }
+    setSessionContext({ scope, csrfToken: 'csrf' })
+    let checkIn = 'clear'
+    const reminders = {
+      available: true,
+      public_key: 'BA',
+      reminder_hour: 19,
+      blocked_by: null,
+      show_offer: true,
+      devices: [],
+    }
+    const fetcher = stubPage({
+      'GET /api/tutoring/check-in': () =>
+        Response.json({ ...CLEAR_CHECKIN, status: checkIn, pending_daily: true }),
+      'GET /api/me/reminders': () => Response.json(reminders),
+      'PATCH /api/me/reminders': () => Response.json({ ...reminders, show_offer: false }),
+    })
+    const onConfigureReminders = vi.fn()
+    const ref = createRef<HeadquartersHandle>()
+    renderWithI18n(
+      <Headquarters ref={ref} scope={scope} onConfigureReminders={onConfigureReminders} />,
+    )
+    await waitFor(() => expect(requestsTo(fetcher, 'GET /api/tutoring/check-in')).toHaveLength(1))
+    await act(async () => undefined)
+    expect(requestsTo(fetcher, 'GET /api/me/reminders')).toHaveLength(0)
+
+    checkIn = 'active'
+    act(() => ref.current?.refresh())
+    const banner = await screen.findByTestId('kairya-checkin-banner')
+    fireEvent.click(await within(banner).findByRole('button', { name: 'Configurar' }))
+    expect(onConfigureReminders).toHaveBeenCalledOnce()
+    setSessionContext({ scope: null, csrfToken: null })
   })
 
   it.each([0, 1.5])(

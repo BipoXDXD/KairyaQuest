@@ -27,6 +27,7 @@ def client(legacy_account: None, session: Session) -> Iterator[TestClient]:
     "path",
     [
         "/api/me",
+        "/api/me/reminders",
         "/api/auth/csrf",
         "/api/auth/sessions",
         "/api/missions",

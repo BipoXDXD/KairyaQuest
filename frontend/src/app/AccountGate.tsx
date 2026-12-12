@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { dispatchPendingRevocations, sessionStore, type SessionStore } from '../features/auth'
+import { ReminderDeviceSync } from '../features/reminders'
 import {
   DeleteAccountPage,
   ForgotPasswordPage,
@@ -71,7 +72,7 @@ function isOfflineOrNetworkFailure(error: unknown): boolean {
  * - Bootstrap único seguro em React StrictMode.
  * - Conserva `safeReturnPath` em memória (nunca na URL).
  * - Revalida em `pageshow.persisted` (BFCache) desmontando estado privado antes.
- * - Monta `ServerLocaleSync` somente quando autenticado online, e chaveia
+ * - Monta `ServerLocaleSync` e `ReminderDeviceSync` somente quando autenticado online, e chaveia
  *   `<AppShell>` por `accountId + epoch` para isolar contas.
  */
 export function AccountGate({
@@ -242,7 +243,12 @@ export function AccountGate({
   if (authenticated && session.scope !== null) {
     return (
       <>
-        {session.status === 'authenticated' && <ServerLocaleSync />}
+        {session.status === 'authenticated' && (
+          <>
+            <ServerLocaleSync />
+            <ReminderDeviceSync scope={session.scope} />
+          </>
+        )}
         <Suspense fallback={checkingFallback}>
           <LazyAppShell
             key={`${session.scope.accountId}:${String(session.scope.epoch)}`}

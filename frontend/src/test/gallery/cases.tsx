@@ -21,6 +21,7 @@ import {
   WeekPlanFormCase,
 } from './caseComponents'
 import type { GalleryCaseId } from './caseIds'
+import { RemindersCase } from './remindersCase'
 
 const EVIDENCIA = {
   text: 'Resumo do capítulo 3, com os exercícios feitos.',
@@ -112,4 +113,16 @@ export const GALLERY_CASES: Record<GalleryCaseId, () => JSX.Element> = {
   'mission-load-more': () => <MissionListCase />,
   'mission-loading-more': () => <MissionListCase />,
   'mission-load-more-failed': () => <MissionListCase />,
+  'reminders-loading': () => <RemindersCase state="loading" />,
+  'reminders-off': () => <RemindersCase state="off" />,
+  'reminders-active': () => <RemindersCase state="active" />,
+  'reminders-paused': () => <RemindersCase state="paused" />,
+  'reminders-quiet-hours': () => <RemindersCase state="quiet-hours" />,
+  'reminders-ios-install': () => <RemindersCase state="ios-install" />,
+  'reminders-denied': () => <RemindersCase state="denied" />,
+  'reminders-denied-ios': () => <RemindersCase state="denied-ios" />,
+  'reminders-unsupported': () => <RemindersCase state="unsupported" />,
+  'reminders-load-failed': () => <RemindersCase state="load-failed" />,
+  'reminders-offline': () => <RemindersCase state="offline" />,
+  'reminders-enable-failed': () => <RemindersCase state="enable-failed" />,
 }

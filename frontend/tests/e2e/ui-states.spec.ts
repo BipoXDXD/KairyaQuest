@@ -304,6 +304,39 @@ const SETUP: Partial<Record<GalleryCaseId, (page: Page, locale: Locale) => Promi
     await page.getByTestId('evidence-text').focus()
     await expect(page.getByTestId('evidence-link-error')).toBeVisible()
   },
+  // Os casos de lembretes simulam o navegador e a API sozinhos. A seção abre em
+  // "carregando", e o axe precisa esperar o estado final de cada um.
+  'reminders-loading': async (page) => {
+    await expect(page.getByTestId('reminders-loading')).toBeAttached()
+  },
+  'reminders-off': (page) => lembretesProntos(page, 'reminders-enable'),
+  'reminders-active': (page) => lembretesProntos(page, 'reminders-active'),
+  'reminders-paused': (page) => lembretesProntos(page, 'reminders-blocked', 'em pausa'),
+  'reminders-quiet-hours': (page) =>
+    lembretesProntos(page, 'reminders-blocked', 'janela silenciosa'),
+  'reminders-ios-install': (page) => lembretesProntos(page, 'reminders-ios-steps'),
+  'reminders-denied': (page) => lembretesProntos(page, 'reminders-denied'),
+  'reminders-denied-ios': (page) => lembretesProntos(page, 'reminders-denied', 'Ajustes'),
+  'reminders-unsupported': (page) => lembretesProntos(page, 'reminders-unsupported'),
+  'reminders-load-failed': (page) =>
+    lembretesProntos(page, 'reminders-load-error', 'Não foi possível carregar'),
+  'reminders-offline': (page) => lembretesProntos(page, 'reminders-load-error', 'Sem conexão'),
+  'reminders-enable-failed': async (page) => {
+    // O servidor do caso recusa a ativação com 500: o aviso aparece e o botão volta a servir.
+    await page.getByTestId('reminders-enable').click()
+    const status = page.getByTestId('reminders-status')
+    await expect(status).toHaveAttribute('data-tone', 'danger')
+    await expect(status).toContainText('Não foi possível ativar agora.')
+    await expect(page.getByTestId('reminders-enable')).toBeEnabled()
+    await expect(page.getByTestId('reminders-enable')).not.toHaveAttribute('aria-busy', 'true')
+  },
+}
+
+async function lembretesProntos(page: Page, testId: string, texto = ''): Promise<void> {
+  const alvo = page.getByTestId(testId)
+  await expect(alvo).toBeVisible()
+  await expect(alvo).toContainText(texto)
+  await expect(page.getByTestId('reminders-loading')).toHaveCount(0)
 }
 
 const QUADRO = [PENDENTE, EM_ANDAMENTO, AVALIADA, AVALIACAO_FALHOU]

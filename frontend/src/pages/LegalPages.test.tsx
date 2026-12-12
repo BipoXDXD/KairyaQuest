@@ -69,6 +69,45 @@ describe('LegalPages', () => {
     },
   )
 
+  it.each([
+    [
+      'pt-BR',
+      [
+        /lembrete.*opcional/i,
+        /Google, Apple, Mozilla ou Microsoft/,
+        /criptografado/,
+        /mostra só o tipo de pendência e quantidades/,
+        /endereço e as chaves de criptografia/,
+        /a plataforma e as datas de ativação e do último uso/,
+        /até você desligar.*30 dias sem abrir/,
+        /O horário escolhido fica na sua conta/,
+        /Conta, Preferências da Kairya, Lembretes/,
+      ],
+    ],
+    [
+      'en',
+      [
+        /reminders.*optional/i,
+        /Google, Apple, Mozilla or Microsoft/,
+        /encrypted/,
+        /shows only the type of pending item and counts/,
+        /address and encryption keys/,
+        /the platform, and the dates it was turned on and last used/,
+        /until you turn it off.*30 days without opening/,
+        /The time you choose stays in your account/,
+        /Account, Kairya preferences, Reminders/,
+      ],
+    ],
+  ] as const)('a política em %s descreve os lembretes junto aos serviços', (locale, facts) => {
+    const { container } = renderWithI18n(
+      <PrivacyPolicyPage authenticated={false} onNavigate={vi.fn()} />,
+      { locale },
+    )
+    const services = container.querySelector('[aria-labelledby="legal-section-privacy-services"]')
+    const paragraph = [...(services?.querySelectorAll('p') ?? [])].at(-1)
+    for (const fact of facts) expect(paragraph).toHaveTextContent(fact)
+  })
+
   it('TermsOfUsePage renderiza em ingles e exibe Voltar ao aplicativo quando autenticado', () => {
     const onNavigate = vi.fn()
     renderWithI18n(<TermsOfUsePage authenticated onNavigate={onNavigate} />, { locale: 'en' })

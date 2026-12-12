@@ -34,6 +34,7 @@ def _limpezas_falsas(
     *,
     registros: Rodada = _sem_nada,
     limites: Rodada = _sem_nada,
+    aparelhos: Rodada = _sem_nada,
 ) -> None:
     """Troca cada limpeza por uma funcao do numero da rodada, a partir de 1."""
 
@@ -43,6 +44,7 @@ def _limpezas_falsas(
 
     monkeypatch.setattr(worker_module, "purge_deletion_records", falsa(registros))
     monkeypatch.setattr(worker_module, "purge_rate_buckets", falsa(limites))
+    monkeypatch.setattr(worker_module, "purge_stale_subscriptions", falsa(aparelhos))
 
 
 def test_roda_na_subida_e_o_encerramento_nao_espera_um_dia(
@@ -67,7 +69,7 @@ def test_roda_na_subida_e_o_encerramento_nao_espera_um_dia(
     assert rodadas == [1]
 
 
-def test_falha_de_uma_limpeza_nao_impede_a_outra_nem_a_proxima_rodada(
+def test_falha_de_uma_limpeza_nao_impede_as_outras_nem_a_proxima_rodada(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """E o log leva so quantidades, o tipo do erro e o SQLSTATE."""
@@ -92,11 +94,18 @@ def test_falha_de_uma_limpeza_nao_impede_a_outra_nem_a_proxima_rodada(
             causa = Exception("CANARIO")
             vars(causa)["sqlstate"] = "57014"
             raise OperationalError("DELETE ... CANARIO", None, causa)
-        if numero == 3:
-            terceira.set()
         return 40
 
-    _limpezas_falsas(monkeypatch, registros=registros, limites=limites)
+    def aparelhos(numero: int) -> int:
+        if numero == 2:
+            raise RuntimeError("https://push.example/CANARIO")
+        if numero == 3:
+            terceira.set()
+        return 5
+
+    _limpezas_falsas(
+        monkeypatch, registros=registros, limites=limites, aparelhos=aparelhos
+    )
     worker = CleanupWorker(Session, interval_seconds=0.001)
     escritor = Escritor()
     logger = logging.getLogger(worker_module.__name__)
@@ -108,23 +117,27 @@ def test_falha_de_uma_limpeza_nao_impede_a_outra_nem_a_proxima_rodada(
     finally:
         logger.removeHandler(escritor)
 
-    eventos = [json.loads(linha) for linha in linhas[:6]]
+    eventos = [json.loads(linha) for linha in linhas[:9]]
     falhou, concluiu = "privacy_cleanup_failed", "privacy_cleanup_completed"
     assert [(e["kind"], e["event"]) for e in eventos] == [
         ("deletion_records", falhou),
         ("rate_buckets", concluiu),
+        ("push_subscriptions", concluiu),
         ("deletion_records", concluiu),
         ("rate_buckets", falhou),
+        ("push_subscriptions", falhou),
         ("deletion_records", concluiu),
         ("rate_buckets", concluiu),
+        ("push_subscriptions", concluiu),
     ]
     assert (eventos[0]["level"], eventos[0]["error_type"]) == (
         "WARNING",
         "RuntimeError",
     )
-    assert eventos[3]["sqlstate"] == "57014"
+    assert eventos[4]["sqlstate"] == "57014"
     assert "40 linha(s)" in eventos[1]["message"]
-    assert "3 linha(s)" in eventos[2]["message"]
+    assert "5 linha(s)" in eventos[2]["message"]
+    assert "3 linha(s)" in eventos[3]["message"]
     assert {e["entry_point"] for e in eventos} == {"privacy_cleanup"}
     tudo = "".join(linhas) + caplog.text
     assert "CANARIO" not in tudo
