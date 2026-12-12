@@ -73,7 +73,7 @@ TETO_DA_EVOLUCAO = 2_400
 # sem o ultimo par, "explique melhor" nao diz o que. A pergunta nunca sai.
 MENSAGENS_PRESERVADAS = 4
 # Os tamanhos a que a instrucao da pendente cai, um por vez, quando falta espaco.
-# A avulsa nao tem limite de texto, e uma enorme levaria embora todas as outras.
+# O texto da avulsa vai ate 500 caracteres: dezenas cheias ainda passam do teto.
 _LIMITES_DA_INSTRUCAO = (500, 200)
 # O que `pending_missions_omitted` acrescenta ao JSON, com folga.
 _ESPACO_DA_CONTAGEM = 50

@@ -137,7 +137,12 @@ def avaliar_missao(
 
     try:
         with fabrica() as session:
-            mark_ai_dispatched(session, reservation_id=reserva_id, clock=clock)
+            mark_ai_dispatched(
+                session,
+                reservation_id=reserva_id,
+                clock=clock,
+                response_window=tutoria.limite + FOLGA_DO_ORFAO,
+            )
             session.commit()
     except AIReservationStateError, AIReservationNotFoundError:
         with fabrica() as session:

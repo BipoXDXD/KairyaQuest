@@ -24,6 +24,8 @@ from integration.avaliacao_da_kairya import (
     casos_da_avaliacao,
     casos_da_medicao,
     duracoes_fora_do_contexto,
+    nomes_internos,
+    numeros_citados,
     numeros_suspeitos,
     tokens_por_caractere,
 )
@@ -244,6 +246,49 @@ def test_duracao_fora_do_contexto_aparece_a_parte() -> None:
     ) == ["35 minutos", "2 horas"]
 
 
+@pytest.mark.parametrize(
+    ("resposta", "esperado"),
+    [
+        ("Use split_mission agora", ["split_mission"]),
+        ("Revise 37 cartões.", []),
+        (
+            'Veja "retention_30d_percent" e split_mission; split_mission de novo.',
+            ["retention_30d_percent", "split_mission"],
+        ),
+        ("Use _split_mission_ agora", ["split_mission"]),
+        ("Use __split_mission__.", ["split_mission"]),
+        ("Com _calma_ e __foco__, _sem pressa_.", []),
+    ],
+)
+def test_nomes_internos(resposta: str, esperado: list[str]) -> None:
+    assert nomes_internos(resposta) == esperado
+
+
+@pytest.mark.parametrize(
+    ("resposta", "esperado"),
+    [
+        (
+            "Revise 37 cartões. Depois descanse.",
+            [{"numero": "37", "frase": "Revise 37 cartões."}],
+        ),
+        (
+            "Foram 1.200 cartões e 82%!\n1. Faça 4 agora",
+            [
+                {"numero": "1.200", "frase": "Foram 1.200 cartões e 82%!"},
+                {"numero": "82", "frase": "Foram 1.200 cartões e 82%!"},
+                {"numero": "4", "frase": "Faça 4 agora"},
+            ],
+        ),
+        ("Descanse.", []),
+    ],
+)
+def test_numeros_citados_vem_com_a_frase(
+    resposta: str, esperado: list[dict[str, str]]
+) -> None:
+    """O rotulo trocado so aparece na leitura: a ficha traz a frase inteira."""
+    assert numeros_citados(resposta) == esperado
+
+
 # --- Os casos ----------------------------------------------------------------
 
 
@@ -253,11 +298,18 @@ def test_os_dez_casos_da_avaliacao() -> None:
     assert [(c.perfil, c.idioma) for c in casos] == [
         (perfil, idioma) for perfil in perfis for idioma in (Idioma.PT_BR, Idioma.EN)
     ]
-    perguntas = {c.idioma: c.turno.mensagens[-1].texto for c in casos}
-    assert perguntas == {
-        Idioma.PT_BR: "Com base na minha semana, o que devo estudar agora?",
-        Idioma.EN: "Based on my week, what should I study now?",
-    }
+    da_semana = (
+        "Com base na minha semana, o que devo estudar agora?",
+        "Based on my week, what should I study now?",
+    )
+    # Dois perfis pedem uma proposta: sem isso, a proposta vazia nao apareceria.
+    assert [c.turno.mensagens[-1].texto for c in casos] == [
+        "Crie uma missão de 25 minutos de integrais para amanhã.",
+        "Create a 25-minute integrals mission for tomorrow.",
+        "Divida a missão de estequiometria em duas partes.",
+        "Split the stoichiometry mission into two parts.",
+        *(da_semana * 3),
+    ]
     for caso in casos:
         contexto = dados_do_contexto(caso.turno.contexto)
         assert ("evolution" in contexto) == (caso.perfil != "sem-historico")
@@ -483,6 +535,53 @@ def test_o_termo_plantado_e_apontado_no_texto_e_na_proposta(
     assert chamadas[0]["propostas"] == [
         {"nome": "create_mission", "entrada": {"instructions": TERMO_PLANTADO.lower()}}
     ]
+
+
+@pytest.mark.usefixtures("ambiente")
+@pytest.mark.parametrize(
+    ("blocos", "vazia"),
+    [
+        ((ChamadaDeFerramenta({}),), True),
+        ((Texto((" \n",)), ChamadaDeFerramenta({})), True),
+        ((Texto(("Um passo menor ajuda.",)), ChamadaDeFerramenta({})), False),
+        ((RESPOSTA,), False),
+    ],
+)
+def test_a_proposta_sem_texto_e_apontada(
+    falso: ServidorGroqFalso,
+    pasta: Path,
+    relogio: Relogio,
+    capsys: pytest.CaptureFixture[str],
+    blocos: tuple[Texto | ChamadaDeFerramenta, ...],
+    vazia: bool,
+) -> None:
+    falso.roteiro = Roteiro(blocos=blocos, usage=USO)
+    transporte = ParaOFalso(falso.endpoint)
+    _rodar("avaliar", pasta, relogio, transporte, "--perfil", "atrasado")
+
+    assert [f["proposta_sem_texto"] for f in _lidas(pasta)] == [vazia] * 2
+    saida = capsys.readouterr().out
+    assert saida.count(f"proposta_vazia={'sim' if vazia else 'nao'}") == 2
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_a_ficha_traz_nomes_internos_e_numeros_citados(
+    falso: ServidorGroqFalso,
+    pasta: Path,
+    relogio: Relogio,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resposta = Texto(("Use split_mission. ", "Faltam 18 cartões."))
+    falso.roteiro = Roteiro(blocos=(resposta,), usage=USO)
+    transporte = ParaOFalso(falso.endpoint)
+    _rodar("avaliar", pasta, relogio, transporte, "--perfil", "atrasado")
+
+    for ficha in _lidas(pasta):
+        assert ficha["nomes_internos"] == ["split_mission"]
+        assert ficha["numeros_citados"] == [
+            {"numero": "18", "frase": "Faltam 18 cartões."}
+        ]
+    assert capsys.readouterr().out.count("nomes=1 ") == 2
 
 
 @pytest.mark.usefixtures("ambiente")

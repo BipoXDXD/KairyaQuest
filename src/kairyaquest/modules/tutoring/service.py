@@ -582,7 +582,10 @@ def transmitir(
         yield PerguntaGravada(preparo.pergunta)
         with fabrica() as session:
             mark_ai_dispatched(
-                session, reservation_id=preparo.reservation_id, clock=clock
+                session,
+                reservation_id=preparo.reservation_id,
+                clock=clock,
+                response_window=tutoria.limite + FOLGA_DO_ORFAO,
             )
             session.commit()
         despachada = True

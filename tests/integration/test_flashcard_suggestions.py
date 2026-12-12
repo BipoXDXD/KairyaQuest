@@ -1,7 +1,7 @@
 """Sugestoes revisaveis com guarda A7, replay, falhas e zero escrita em cartoes/XP."""
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -42,6 +42,7 @@ from kairyaquest.modules.flashcards import suggestions as suggestions_mod
 from kairyaquest.modules.flashcards.dependencies import (
     get_ai_policy,
     get_flashcards_provider,
+    get_response_window,
 )
 from kairyaquest.modules.flashcards.errors import FlashcardSugestaoIndisponivelError
 from kairyaquest.modules.flashcards.models import (
@@ -94,6 +95,7 @@ OPEN_POLICY = AIPolicy(
     global_concurrency=10,
     reserved_ttl_seconds=120,
 )
+JANELA = timedelta(seconds=84)
 CLOSED_POLICY = AIPolicy(0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 
@@ -102,8 +104,10 @@ class _SpyStructuredProvider:
         self,
         outcome: dict[str, Any] | BaseException | None,
         consumo: ConsumoDoProvedor | None = None,
+        on_call: Callable[[], None] = lambda: None,
     ) -> None:
         self.outcome = outcome
+        self.on_call = on_call
         self.consumo = consumo
         self.calls: list[tuple[Turno, Ferramenta, int, str]] = []
 
@@ -116,6 +120,7 @@ class _SpyStructuredProvider:
         label: str,
     ) -> SaidaEstruturada:
         self.calls.append((turno, ferramenta, max_tokens, label))
+        self.on_call()
         if isinstance(self.outcome, BaseException):
             raise self.outcome
         return SaidaEstruturada(self.outcome, self.consumo)
@@ -497,6 +502,105 @@ def test_as_sugestoes_liquidam_pelo_consumo_informado(
         assert gravada.tokens_do_dia == TOKENS_OBSERVADOS
 
 
+def test_o_provedor_ve_a_reserva_despachada_com_o_prazo_da_resposta(
+    harness: dict[str, Any],
+) -> None:
+    op_id = str(uuid4())
+    vistas: list[tuple[AIReservationState, timedelta]] = []
+
+    def ver_reserva() -> None:
+        with harness["fabrica"]() as s:
+            rec = s.scalars(
+                select(AIReservationRecord).where(
+                    AIReservationRecord.operation_id == op_id
+                )
+            ).one()
+            vistas.append((rec.state, rec.expires_at - rec.dispatched_at))
+
+    provider = _SpyStructuredProvider(
+        {"candidates": [{"question": "Q", "answer": "A", "subject": "S"}]},
+        on_call=ver_reserva,
+    )
+    suggestions_app.dependency_overrides[get_flashcards_provider] = lambda: provider
+    resposta = harness["a"].post(
+        "/api/flashcards/suggestions",
+        json={
+            "operation_id": op_id,
+            "subject": "S",
+            "source_text": "Material",
+            "count": 1,
+        },
+    )
+
+    assert resposta.status_code == 200
+    assert vistas == [(AIReservationState.DISPATCHING, JANELA)]
+
+
+def test_sugestao_que_termina_depois_de_a_reserva_vencer_fica_gravada(
+    harness: dict[str, Any],
+) -> None:
+    op_id = str(uuid4())
+    candidato = {"question": "Q", "answer": "A", "subject": "S"}
+    estados: list[AIReservationState] = []
+
+    def estado_da_reserva(s: Session) -> AIReservationState:
+        return s.scalars(
+            select(AIReservationRecord.state).where(
+                AIReservationRecord.operation_id == op_id
+            )
+        ).one()
+
+    def vencer_a_reserva() -> None:
+        """Outro aluno reserva no prazo da resposta e recolhe a vaga."""
+        with harness["fabrica"]() as s:
+            reserve_ai_request(
+                s,
+                user_id=harness["user_b"].id,
+                kind=AIRequestKind.CHAT,
+                operation_id="reserva-no-prazo",
+                fingerprint="reserva-no-prazo",
+                estimated_input_tokens=1,
+                max_output_tokens=1,
+                policy=OPEN_POLICY,
+                clock=lambda: NOW + JANELA,
+            )
+            s.commit()
+            estados.append(estado_da_reserva(s))
+
+    provider = _SpyStructuredProvider(
+        {"candidates": [candidato]}, on_call=vencer_a_reserva
+    )
+    suggestions_app.dependency_overrides[get_flashcards_provider] = lambda: provider
+    resposta = harness["a"].post(
+        "/api/flashcards/suggestions",
+        json={
+            "operation_id": op_id,
+            "subject": "S",
+            "source_text": "Material",
+            "count": 1,
+        },
+    )
+
+    assert estados == [AIReservationState.EXPIRED]
+    assert resposta.status_code == 200
+    with harness["fabrica"]() as s:
+        sugestao = s.scalars(
+            select(FlashcardSuggestion).where(
+                FlashcardSuggestion.operation_id == UUID(op_id)
+            )
+        ).one()
+        assert (sugestao.state, sugestao.candidates) == ("ready", [candidato])
+        assert estado_da_reserva(s) is AIReservationState.SUCCEEDED
+        assert s.get_one(AIUsageBucket, "global:concurrency").active == 1
+
+
+def test_a_janela_da_resposta_acompanha_o_limite_configurado(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KAIRYAQUEST_TUTOR_TIMEOUT_SECONDS", "20")
+    assert get_response_window() == timedelta(seconds=50)
+
+
 def test_politica_fechada_e_quota_recusam_sem_chamar_provedor(
     harness: dict[str, Any],
 ) -> None:
@@ -818,7 +922,13 @@ def test_corrida_tx1_para_tx2_apos_ready_e_durante_generating(
         )
         s.commit()
 
-    def race_to_ready(session: Session, *, reservation_id: UUID, clock: Any) -> None:
+    def race_to_ready(
+        session: Session,
+        *,
+        reservation_id: UUID,
+        clock: Any,
+        response_window: timedelta,
+    ) -> None:
         monkeypatch.setattr(suggestions_mod, "mark_ai_dispatched", real_mark)
         out_first = suggest_flashcards(
             fabrica,
@@ -827,9 +937,15 @@ def test_corrida_tx1_para_tx2_apos_ready_e_durante_generating(
             policy=OPEN_POLICY,
             provider=provider,
             clock=clock,
+            response_window=JANELA,
         )
         assert out_first.status == "ready"
-        real_mark(session, reservation_id=reservation_id, clock=clock)
+        real_mark(
+            session,
+            reservation_id=reservation_id,
+            clock=clock,
+            response_window=response_window,
+        )
 
     monkeypatch.setattr(suggestions_mod, "mark_ai_dispatched", race_to_ready)
     out_second = suggest_flashcards(
@@ -839,6 +955,7 @@ def test_corrida_tx1_para_tx2_apos_ready_e_durante_generating(
         policy=OPEN_POLICY,
         provider=provider,
         clock=lambda: NOW,
+        response_window=JANELA,
     )
     assert out_second.status == "ready"
     assert len(out_second.candidates) == 1
@@ -886,11 +1003,20 @@ def test_corrida_tx1_para_tx2_apos_ready_e_durante_generating(
         s.commit()
 
     def race_to_generating(
-        session: Session, *, reservation_id: UUID, clock: Any
+        session: Session,
+        *,
+        reservation_id: UUID,
+        clock: Any,
+        response_window: timedelta,
     ) -> None:
         monkeypatch.setattr(suggestions_mod, "mark_ai_dispatched", real_mark)
         with fabrica() as s_other:
-            real_mark(s_other, reservation_id=reservation_id, clock=clock)
+            real_mark(
+                s_other,
+                reservation_id=reservation_id,
+                clock=clock,
+                response_window=response_window,
+            )
             sug_other = s_other.scalar(
                 select(FlashcardSuggestion).where(
                     FlashcardSuggestion.operation_id == op_gen
@@ -899,7 +1025,12 @@ def test_corrida_tx1_para_tx2_apos_ready_e_durante_generating(
             assert sug_other is not None
             sug_other.state = "generating"
             s_other.commit()
-        real_mark(session, reservation_id=reservation_id, clock=clock)
+        real_mark(
+            session,
+            reservation_id=reservation_id,
+            clock=clock,
+            response_window=response_window,
+        )
 
     monkeypatch.setattr(suggestions_mod, "mark_ai_dispatched", race_to_generating)
     with pytest.raises(FlashcardSugestaoIndisponivelError):
@@ -910,6 +1041,7 @@ def test_corrida_tx1_para_tx2_apos_ready_e_durante_generating(
             policy=OPEN_POLICY,
             provider=provider,
             clock=lambda: NOW,
+            response_window=JANELA,
         )
     with fabrica() as s:
         sug_g = s.scalar(
@@ -966,6 +1098,7 @@ def test_corrida_tx1_para_tx2_apos_ready_e_durante_generating(
                 policy=OPEN_POLICY,
                 provider=provider,
                 clock=lambda: NOW,
+                response_window=JANELA,
             )
             assert out_inner.status == "ready"
         return fabrica()
@@ -977,6 +1110,7 @@ def test_corrida_tx1_para_tx2_apos_ready_e_durante_generating(
         policy=OPEN_POLICY,
         provider=None,
         clock=lambda: NOW,
+        response_window=JANELA,
     )
     assert out_nr.status == "ready"
     assert len(provider.calls) == 2

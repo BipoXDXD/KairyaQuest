@@ -22,6 +22,7 @@ from kairyaquest.modules.missions.schemas import (
     MAIOR_INTEIRO_DA_COLUNA,
     MINUTOS_MINIMOS,
     TAMANHO_MAXIMO_DO_IDENTIFICADOR,
+    TAMANHO_MAXIMO_DO_TEXTO_DA_MISSAO,
     EvaluationSummaryRead,
     MissionRead,
     PrazoComFuso,
@@ -110,8 +111,12 @@ class SplitMissionPart(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    instructions: TextoPersistivel = Field(min_length=1)
-    completion_criterion: TextoPersistivel = Field(min_length=1)
+    instructions: TextoPersistivel = Field(
+        min_length=1, max_length=TAMANHO_MAXIMO_DO_TEXTO_DA_MISSAO
+    )
+    completion_criterion: TextoPersistivel = Field(
+        min_length=1, max_length=TAMANHO_MAXIMO_DO_TEXTO_DA_MISSAO
+    )
     difficulty: StrictInt = Field(ge=DIFICULDADE_MINIMA, le=DIFICULDADE_MAXIMA)
     estimated_minutes: StrictInt = Field(ge=MINUTOS_MINIMOS, le=MAIOR_INTEIRO_DA_COLUNA)
     deadline: Annotated[PrazoComFuso, BeforeValidator(_prazo_em_texto)]

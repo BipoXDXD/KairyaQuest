@@ -171,7 +171,7 @@ docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait postgres
 
 # 2. Aplicar migrações Alembic em container efêmero com a mesma imagem da API.
 #    O lock_timeout faz a migração desistir em 5 s, em vez de parar o site, se outra
-#    transação segurar uma tabela. Nada fica pela metade: basta repetir o comando.
+#    transação segurar uma tabela. Basta repetir o comando. A 0024 tem regra própria, abaixo.
 docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps \
   -e PGOPTIONS='-c lock_timeout=5s' api alembic upgrade head
 
@@ -184,6 +184,22 @@ curl -fsS http://127.0.0.1:8080/ready
 curl -fsSI http://127.0.0.1:8080/ | grep -iE 'content-security-policy|permissions-policy'
 curl -fsSI http://127.0.0.1:8080/ready | grep -i 'x-request-id'
 ```
+
+### Migração `0024`
+
+Confira antes, só com leitura:
+
+```sql
+SELECT count(*) FROM missions
+WHERE char_length(instructions) > 500 OR char_length(completion_criterion) > 500;
+SELECT state, count(*) FROM ai_reservations
+WHERE state IN ('dispatching', 'unknown') GROUP BY state;
+```
+
+- **A primeira tem de dar `0`.** Com um texto acima de 500 caracteres, a `0024` para antes de alterar qualquer coisa e diz quantas missões precisam ser encurtadas. O mesmo vale ao restaurar um dump antigo (seção 7).
+- **Se ela parar no meio por outro motivo,** os limites já podem estar valendo com a revisão na `0023`. Repita o mesmo comando.
+- **Migre com `api` e `web` parados e suba a imagem nova em seguida.** Com a API antiga no ar, um texto acima de 500 dá erro de servidor, e não `422`, e o detalhe do erro pode levar o texto do aluno ao log.
+- **A segunda conta as vagas de IA presas.** Repita depois da primeira pergunta em produção: as vencidas viram `expired`.
 
 ### Lembretes por Web Push
 
@@ -537,13 +553,14 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
 1. **Antes de qualquer deploy com migração:** tire um `pg_dump -Fc` e registre os digests atuais (`KAIRYAQUEST_API_IMAGE` e `KAIRYAQUEST_WEB_IMAGE`).
 2. **Rollback apenas de aplicação (migração compatível):**
    - Se a imagem anterior não conhece a exclusão de conta (anterior à migração `0022`), cancele antes os e-mails de exclusão ainda não enviados, como descrito abaixo.
+   - Se a imagem anterior não conhece o estado `expired` (anterior à migração `0024`), execute antes "Voltar da `0024`", no fim desta seção. Sem isso, a API quebra ao ler uma reserva vencida.
    - Restaure os digests anteriores em `.env.prod`.
    - Execute `docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait api web`.
 3. **Rollback com reversão de schema (somente se necessário e validado):**
    - Pare `api` e `web`.
    - Execute `alembic downgrade <revisao_anterior>` com a imagem atual, ou restaure o dump pré-deploy.
    - Restaurar um dump, mesmo o pré-deploy, segue a seção 7 inteira, com a imagem atual da API. Depois do passo 6, prepare a imagem anterior como no item 2, mas reabra pelo passo 7, nunca só com o `up`; o esquema fica na versão atual.
-   - A `0022` e a `0023` têm regra própria de downgrade, descrita abaixo.
+   - A `0022`, a `0023` e a `0024` têm regra própria, descrita abaixo.
    - Suba os digests anteriores e valide `/ready`.
 
 ### Cancelar os e-mails de exclusão antes de voltar a imagem
@@ -600,4 +617,21 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
   -c 'DELETE FROM push_subscriptions' \
   -c 'DELETE FROM reminder_settings'
 docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic downgrade 0022
+```
+
+### Voltar da `0024`
+
+A imagem anterior não lê o estado `expired`. Para voltar **só a aplicação**, pare a API e troque o rótulo antes de subir a imagem antiga:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml stop api web
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 \
+  -c "UPDATE ai_reservations SET state = 'failed' WHERE state = 'expired'"
+```
+
+Para voltar **também o esquema**, mantenha `api` e `web` parados. O downgrade faz essa troca sozinho, sem perder os tokens contados:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic downgrade 0023
 ```

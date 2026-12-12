@@ -310,6 +310,34 @@ def test_campo_invalido_na_criacao_devolve_422(
     assert ["body", campo] in locais
 
 
+@pytest.mark.parametrize("campo", ["instructions", "completion_criterion"])
+@pytest.mark.parametrize("caractere", ["a", "😀"], ids=["ascii", "emoji"])
+def test_texto_da_missao_aceita_500_pontos_de_codigo(
+    client: TestClient, campo: str, caractere: str
+) -> None:
+    """500 emojis sao 1.000 unidades UTF-16 e 2.000 bytes: o teto conta pontos."""
+    texto = caractere * 500
+
+    assert _criar(client, **{campo: texto})[campo] == texto
+
+
+@pytest.mark.parametrize("campo", ["instructions", "completion_criterion"])
+@pytest.mark.parametrize("caractere", ["a", "😀"], ids=["ascii", "emoji"])
+def test_texto_da_missao_com_501_devolve_422_e_nao_grava(
+    client: TestClient, session: Session, campo: str, caractere: str
+) -> None:
+    contar = select(func.count()).select_from(Mission)
+    antes = session.scalar(contar)
+
+    resposta = client.post("/api/missions", json=_corpo(**{campo: caractere * 501}))
+
+    assert resposta.status_code == 422
+    assert [(e["loc"], e["type"]) for e in resposta.json()["detail"]] == [
+        (["body", campo], "string_too_long")
+    ]
+    assert session.scalar(contar) == antes
+
+
 def test_prazo_sem_fuso_devolve_422(client: TestClient) -> None:
     """`deadline` naive e RECUSADO, nao normalizado em silencio.
 

@@ -5,7 +5,10 @@ from typing import Any
 from pydantic import BaseModel
 
 from kairyaquest.modules.missions.cycle_schemas import PlanCreate
-from kairyaquest.modules.missions.schemas import MissionCreate
+from kairyaquest.modules.missions.schemas import (
+    TAMANHO_MAXIMO_DO_TEXTO_DA_MISSAO,
+    MissionCreate,
+)
 from kairyaquest.modules.tutoring.schemas import (
     RequestEvaluationProposal,
     RescheduleProposal,
@@ -13,11 +16,17 @@ from kairyaquest.modules.tutoring.schemas import (
     SubmitActivityProposal,
 )
 
+# O `maxLength` do esquema nao obriga o modelo, e um texto maior perde a proposta.
+LIMITE_DOS_TEXTOS = (
+    "Cada instructions e cada completion_criterion tem no máximo "
+    f"{TAMANHO_MAXIMO_DO_TEXTO_DA_MISSAO} caracteres."
+)
+
 DESCRICAO_DA_FERRAMENTA = (
     "Propõe uma missão de estudo. NÃO cria nada: a pessoa vê a proposta num "
     "cartão e decide se confirma ou recusa. Use no máximo uma vez por "
     "resposta. O prazo (deadline) é um instante ISO 8601 com fuso horário, "
-    "no futuro."
+    f"no futuro. {LIMITE_DOS_TEXTOS}"
 )
 
 DESCRICAO_DO_REAGENDAMENTO = (
@@ -34,14 +43,14 @@ DESCRICAO_DO_PLANO = (
     "atual ou da próxima. NÃO cria nem altera nada: a pessoa vê o cartão "
     "consolidado e decide confirmar ou recusar. Em semana existente, apenas dias "
     "futuros ainda pendentes (editable: true) e bônus pendente são atualizados; "
-    "itens preservados permanecem intactos."
+    f"itens preservados permanecem intactos. {LIMITE_DOS_TEXTOS}"
 )
 
 DESCRICAO_DA_DIVISAO = (
     "Propõe dividir UMA missão avulsa ainda não concluída de pending_missions "
     "(pelo id dela) em 2 a 5 partes menores (parts). NÃO altera nada: a pessoa vê "
     "o cartão e decide confirmar ou recusar. A Parte 1 atualiza a missão original "
-    "e as Partes 2..N viram novas missões avulsas."
+    f"e as Partes 2..N viram novas missões avulsas. {LIMITE_DOS_TEXTOS}"
 )
 
 DESCRICAO_DO_ENVIO = (

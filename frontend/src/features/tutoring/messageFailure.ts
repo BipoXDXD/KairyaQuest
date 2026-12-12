@@ -87,6 +87,13 @@ export const PRE_STREAM_FAILURE_BY_CODE: Readonly<
     recovery: 'tutoring.messageFailure.providerNotConfigured.recovery',
     action: 'unavailable',
   },
+  // A politica de uso recusou antes de gravar. O texto fala da TENTATIVA: num
+  // reenvio, a pergunta original pode ja estar no servidor.
+  ai_unavailable: {
+    message: 'tutoring.messageFailure.aiUnavailable.message',
+    recovery: 'tutoring.messageFailure.aiUnavailable.recovery',
+    action: 'retry',
+  },
   mensagem_em_andamento: {
     message: 'tutoring.messageFailure.inProgress.message',
     recovery: 'tutoring.messageFailure.inProgress.recovery',

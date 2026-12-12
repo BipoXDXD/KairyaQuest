@@ -1,6 +1,7 @@
 """Transporte HTTP e handlers de erro de flashcards."""
 
 import logging
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Path, Query, Request, Response, status
@@ -20,6 +21,7 @@ from kairyaquest.modules.ai_usage.errors import (
 from kairyaquest.modules.flashcards.dependencies import (
     get_ai_policy,
     get_flashcards_provider,
+    get_response_window,
 )
 from kairyaquest.modules.flashcards.errors import (
     FlashcardConteudoAlteradoError,
@@ -376,6 +378,7 @@ def sugerir_cartoes(
     policy: Annotated[AIPolicy, Depends(get_ai_policy)],
     provider: Annotated[ProvedorEstruturado | None, Depends(get_flashcards_provider)],
     clock: Annotated[Clock, Depends(get_clock)],
+    response_window: Annotated[timedelta, Depends(get_response_window)],
 ) -> SuggestionRead:
     fabrica = sessionmaker(bind=engine, expire_on_commit=False)
     return suggest_flashcards(
@@ -385,4 +388,5 @@ def sugerir_cartoes(
         policy=policy,
         provider=provider,
         clock=clock,
+        response_window=response_window,
     )

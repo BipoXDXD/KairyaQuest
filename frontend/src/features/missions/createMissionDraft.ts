@@ -16,6 +16,7 @@ import {
   MAX_DEADLINE_DAYS,
   MAX_DIFFICULTY,
   MAX_ESTIMATE_MINUTES,
+  MAX_MISSION_TEXT_LENGTH,
   MIN_ESTIMATE_MINUTES,
   type MissionCreateInput,
 } from '../../shared/types/mission'
@@ -42,6 +43,7 @@ export type CreateMissionField =
 export type CreateMissionFieldError =
   | 'required'
   | 'invalidChars'
+  | 'tooLong'
   | 'minutesRange'
   | 'missingDeadline'
   | 'nonexistentTime'
@@ -108,11 +110,20 @@ export const createMissionDraftCodec: DraftCodec<CreateMissionDraft> = {
   encode: decodeDraft,
 }
 
+/** Quantos caracteres o texto aparado passa do limite; zero ou menos, se cabe. */
+export function missionTextExcess(value: string): number {
+  // Pontos de codigo, e nao `length`: a API conta um emoji como um caractere.
+  return Array.from(value.trim()).length - MAX_MISSION_TEXT_LENGTH
+}
+
 function textIssue(value: string): CreateMissionFieldError | undefined {
   if (value.includes('\u0000')) {
     return 'invalidChars'
   }
-  return value.trim() === '' ? 'required' : undefined
+  if (value.trim() === '') {
+    return 'required'
+  }
+  return missionTextExcess(value) > 0 ? 'tooLong' : undefined
 }
 
 function minutesIssue(value: string): CreateMissionFieldError | undefined {

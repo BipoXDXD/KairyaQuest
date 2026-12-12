@@ -1211,9 +1211,10 @@ export const ptBR = {
   'missions.create.title': 'Criar missão manual',
   'missions.create.subtitle': 'Defina tarefa, critério, tempo e prazo em horário de Brasília.',
   'missions.create.field.instructions': 'O que você vai estudar',
-  'missions.create.field.instructionsHelp': 'Descreva a tarefa com clareza.',
+  'missions.create.field.instructionsHelp':
+    'Descreva a tarefa com clareza, em até {max} caracteres.',
   'missions.create.field.criterion': 'Critério de conclusão',
-  'missions.create.field.criterionHelp': 'Como você saberá que concluiu.',
+  'missions.create.field.criterionHelp': 'Como você saberá que concluiu, em até {max} caracteres.',
   'missions.create.field.difficulty': 'Dificuldade',
   'missions.create.field.difficultyOption': '{n} de {max}',
   'missions.create.field.estimatedMinutes': 'Duração estimada (minutos)',
@@ -1224,6 +1225,9 @@ export const ptBR = {
   'missions.create.field.deadlineHelp': 'No futuro, em até {days} dias.',
   'missions.create.error.required': 'Preencha este campo.',
   'missions.create.error.invalidChars': 'Remova caracteres inválidos deste campo.',
+  'missions.create.error.tooLong': 'Use até {max} caracteres.',
+  'missions.create.error.tooLong.one': 'Passou 1 caractere do limite de {max}.',
+  'missions.create.error.tooLong.other': 'Passaram {count} caracteres do limite de {max}.',
   'missions.create.error.minutesRange': 'Informe um inteiro entre {min} e {max} minutos.',
   'missions.create.error.missingDeadline': 'Informe a data e a hora do prazo.',
   'missions.create.error.nonexistentTime':

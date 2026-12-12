@@ -1388,8 +1388,8 @@ def _turno_mais_cheio(idioma: Idioma, instrucoes: int) -> Turno:
 def test_a_reserva_do_turno_mais_cheio_cabe_no_minuto_da_groq(
     idioma: Idioma, instrucoes: int
 ) -> None:
-    """Acima do limite por minuto a pergunta seria recusada para sempre. A
-    instrucao da avulsa nao tem teto, dai o caso de 20.000 caracteres."""
+    """Acima do limite por minuto a pergunta seria recusada para sempre. O
+    caso de 20.000 caracteres prova que o corte nao depende do teto da avulsa."""
     turno = _turno_mais_cheio(idioma, instrucoes)
 
     saida: int = Settings.model_fields["tutor_max_tokens"].default

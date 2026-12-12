@@ -141,6 +141,26 @@ describe('createMissionDraft', () => {
     expect(() => toMissionCreateInput({ ...valid, deadlineCivil: '' })).toThrow()
   })
 
+  describe.each(['instructions', 'completionCriterion'] as const)(
+    'limite de texto em %s',
+    (field) => {
+      const issueOf = (text: string) =>
+        validateCreateMissionDraft({ ...emptyCreateMissionDraft(), [field]: text }, 0)[field]
+
+      it.each([
+        ['500 caracteres', 'a'.repeat(500), undefined],
+        ['501 caracteres', 'a'.repeat(501), 'tooLong'],
+        // 500 emojis sao 1.000 unidades em JavaScript e 500 caracteres na API.
+        ['500 emojis', '😀'.repeat(500), undefined],
+        ['501 emojis', '😀'.repeat(501), 'tooLong'],
+        ['500 letras com espacos em volta', `  ${'a'.repeat(500)}\n `, undefined],
+        ['nulo num texto longo', `${'a'.repeat(501)}\u0000`, 'invalidChars'],
+      ])('%s', (_caso, text, expected) => {
+        expect(issueOf(text)).toBe(expected)
+      })
+    },
+  )
+
   it('detecta rascunho vazio e rejeita payloads corrompidos no codec', () => {
     const base = emptyCreateMissionDraft()
     expect(isCreateMissionDraftEmpty(base)).toBe(true)

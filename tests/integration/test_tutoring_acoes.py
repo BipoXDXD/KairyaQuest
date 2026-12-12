@@ -224,8 +224,16 @@ def test_proposta_fora_do_limite_grava_falhou_e_nao_cria_missao(
         {"instructions": ""},
         {"difficulty": 6},
         {"deadline": "2026-09-20T12:00:00"},
+        {"instructions": "a" * 501},
+        {"completion_criterion": "a" * 501},
     ],
-    ids=["instrucoes vazias", "dificuldade 6", "prazo sem fuso"],
+    ids=[
+        "instrucoes vazias",
+        "dificuldade 6",
+        "prazo sem fuso",
+        "instrucoes com 501",
+        "criterio com 501",
+    ],
 )
 def test_proposta_historica_fora_do_esquema_grava_falhou_e_nao_cria_missao(
     session: Session, ajuste: dict[str, Any]
@@ -290,6 +298,18 @@ def test_recusar_proposta(session: Session) -> None:
     recusada = rejeitar_acao(session, ESTUDANTE, acao.id, clock=lambda: AGORA)
     assert recusada.state is EstadoDaAcao.RECUSADA
     assert recusada.decided_at == AGORA
+    _confere_que_a_recusa_nao_criou_missao(session, acao.id, antes)
+
+
+@pytest.mark.parametrize("campo", ["instructions", "completion_criterion"])
+def test_recusar_proposta_gravada_antes_do_teto_de_500(
+    session: Session, campo: str
+) -> None:
+    payload = _payload(AGORA + timedelta(days=1)) | {campo: "a" * 501}
+    acao = _proposta(session, payload=payload)
+    antes = _missoes(session)
+    recusada = rejeitar_acao(session, ESTUDANTE, acao.id, clock=lambda: AGORA)
+    assert recusada.state is EstadoDaAcao.RECUSADA
     _confere_que_a_recusa_nao_criou_missao(session, acao.id, antes)
 
 
@@ -656,10 +676,19 @@ def api(legacy_account: None, banco_migrado: Engine) -> Iterator[TestClient]:
         app.dependency_overrides.pop(chave, None)
 
 
-@pytest.fixture
-def proposta_historica(banco_migrado: Engine) -> Iterator[int]:
+@pytest.fixture(
+    params=[
+        {"difficulty": 6},
+        {"instructions": "a" * 501},
+        {"completion_criterion": "a" * 501},
+    ],
+    ids=["dificuldade 6", "instrucoes com 501", "criterio com 501"],
+)
+def proposta_historica(
+    request: pytest.FixtureRequest, banco_migrado: Engine
+) -> Iterator[int]:
     """Uma proposta de missao commitada com payload fora do esquema atual."""
-    payload = _payload(AGORA + timedelta(days=1)) | {"difficulty": 6}
+    payload = _payload(AGORA + timedelta(days=1)) | request.param
     with Session(bind=banco_migrado, expire_on_commit=False) as sessao:
         acao = _proposta(sessao, cid="api-historica", payload=payload)
         sessao.commit()

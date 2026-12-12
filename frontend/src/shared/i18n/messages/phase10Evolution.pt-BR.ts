@@ -6,6 +6,9 @@ export const phase10EvolutionPtBR = {
     'Tente de novo a partir da meia-noite, no horário de Brasília.',
   'tutoring.messageFailure.aiLimit.unknown': 'A Kairya atingiu o limite de uso.',
   'tutoring.messageFailure.aiLimit.unknown.recovery': 'Tente de novo mais tarde.',
+  'tutoring.messageFailure.aiUnavailable.message':
+    'A Kairya está indisponível agora. Esta tentativa não foi enviada.',
+  'tutoring.messageFailure.aiUnavailable.recovery': 'Tente de novo em alguns minutos.',
   'tutoring.messageFailure.limitRenewed.message': 'O limite de uso do dia foi renovado.',
   'tutoring.messageFailure.limitRenewed.recovery': 'Você já pode enviar a sua pergunta.',
   'tutoring.messageFailure.limitRenewed.send': 'Enviar pergunta',

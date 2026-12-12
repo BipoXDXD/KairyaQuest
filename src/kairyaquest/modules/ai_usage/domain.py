@@ -25,6 +25,7 @@ class AIReservationState(StrEnum):
     FAILED = "failed"
     UNKNOWN = "unknown"
     RELEASED = "released"
+    EXPIRED = "expired"
 
 
 @dataclass(frozen=True)

@@ -63,6 +63,13 @@ export const MIN_ESTIMATE_MINUTES = 1
 export const MAX_ESTIMATE_MINUTES = 1440
 export const MAX_DEADLINE_DAYS = 365
 
+/**
+ * O teto da instrucao e do criterio, em pontos de codigo, como a API conta:
+ * espelha o `max_length` de `MissionCreate`, em
+ * src/kairyaquest/modules/missions/schemas.py.
+ */
+export const MAX_MISSION_TEXT_LENGTH = 500
+
 /** Como a conclusao foi verificada: so declarada, ou entregue com evidencia. */
 export type Verification = 'autodeclarada' | 'com_evidencia'
 

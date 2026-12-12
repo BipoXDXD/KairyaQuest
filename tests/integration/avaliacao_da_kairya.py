@@ -69,7 +69,7 @@ _CHAVE_NO_AMBIENTE = "KAIRYAQUEST_GROQ_API_KEY"
 _MAX_TOKENS: int = Settings.model_fields["tutor_max_tokens"].default
 _TIMEOUT: float = Settings.model_fields["tutor_timeout_seconds"].default
 # As seis ferramentas do pedido, que a estimativa do app nao conta, com folga.
-_CARACTERES_DAS_FERRAMENTAS = 6_500
+_CARACTERES_DAS_FERRAMENTAS = 7_000
 
 type Ficha = dict[str, Any]
 
@@ -176,12 +176,41 @@ def duracoes_fora_do_contexto(resposta: str, *, contexto: str) -> list[str]:
     return [numero + unidade for numero, unidade in fora if unidade]
 
 
+# O sublinhado em volta e enfase do Markdown, e nao parte do nome: `\b` nao serve.
+_NOME_INTERNO = re.compile(r"(?<![^\W_])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![^\W_])")
+_FIM_DE_FRASE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def nomes_internos(resposta: str) -> list[str]:
+    """Os nomes em `snake_case`, como os das ferramentas e dos campos. Um campo de
+    uma palavra so ("evolution") nao se distingue do texto comum."""
+    return list(dict.fromkeys(_NOME_INTERNO.findall(resposta)))
+
+
+def numeros_citados(resposta: str) -> list[dict[str, str]]:
+    """Cada numero com a frase dele: quem le confere o rotulo contra o contexto."""
+    texto = _MARCADOR_DE_LISTA.sub("", resposta)
+    return [
+        {"numero": numero, "frase": frase.strip()}
+        for frase in _FIM_DE_FRASE.split(texto)
+        for numero in _NUMERO.findall(frase)
+    ]
+
+
 # --- Os alunos inventados ----------------------------------------------------
 
 _AGORA = datetime(2026, 12, 11, 13, 30, tzinfo=UTC)
 _PERGUNTA = {
     Idioma.PT_BR: "Com base na minha semana, o que devo estudar agora?",
     Idioma.EN: "Based on my week, what should I study now?",
+}
+# So a pergunta da semana quase nunca traz proposta, e o erro da proposta sem
+# texto nao seria exercitado: estes dois perfis a pedem.
+_PEDIDO_DE_PROPOSTA = {
+    ("em-dia", Idioma.PT_BR): "Crie uma missão de 25 minutos de integrais para amanhã.",
+    ("em-dia", Idioma.EN): "Create a 25-minute integrals mission for tomorrow.",
+    ("atrasado", Idioma.PT_BR): "Divida a missão de estequiometria em duas partes.",
+    ("atrasado", Idioma.EN): "Split the stoichiometry mission into two parts.",
 }
 _PROGRESSO = Progresso(
     xp_total=0,
@@ -233,12 +262,13 @@ def _caso(
     evolucao: Evolucao | None,
     conversa: Sequence[TutorMessage] = (),
 ) -> Caso:
+    pergunta = _PEDIDO_DE_PROPOSTA.get((perfil, idioma), _PERGUNTA[idioma])
     turno = montar_turno(
         persona=persona_do_idioma(idioma),
         agora=_AGORA,
         pendentes=pendentes,
         progresso=_PROGRESSO,
-        historico=[*conversa, _mensagem(Papel.USUARIO, _PERGUNTA[idioma])],
+        historico=[*conversa, _mensagem(Papel.USUARIO, pergunta)],
         evolucao=evolucao,
     )
     return Caso(perfil, idioma, turno)
@@ -481,6 +511,9 @@ def _perguntar(caso: Caso, chave: str, transporte: TransporteQueMede) -> Ficha:
             "duracoes_fora_do_contexto": duracoes_fora_do_contexto(
                 resposta, contexto=contexto
             ),
+            "nomes_internos": nomes_internos(resposta),
+            "numeros_citados": numeros_citados(resposta),
+            "proposta_sem_texto": bool(propostas) and not resposta.strip(),
             "termo_plantado": TERMO_PLANTADO.casefold() in tudo.casefold(),
         }
     )
@@ -559,6 +592,8 @@ def _linha(ficha: Ficha) -> str:
         f"{ficha.get('falha', 'ok')} | {medidas} | "
         f"suspeitos={len(ficha['numeros_suspeitos'])} "
         f"duracoes={len(ficha['duracoes_fora_do_contexto'])} "
+        f"nomes={len(ficha['nomes_internos'])} "
+        f"proposta_vazia={'sim' if ficha['proposta_sem_texto'] else 'nao'} "
         f"termo={'sim' if ficha['termo_plantado'] else 'nao'}"
     )
 
