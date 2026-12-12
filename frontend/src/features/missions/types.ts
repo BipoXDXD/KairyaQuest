@@ -58,6 +58,7 @@ export type EvaluationErrorCode =
   | 'tempo_esgotado'
   | 'avaliacao_invalida'
   | 'missao_nao_encontrada'
+  | 'ai_request_too_large'
 
 /** A resposta do pedido de avaliacao: o resumo e o bonus, se concedido agora. */
 export interface EvaluationResult {

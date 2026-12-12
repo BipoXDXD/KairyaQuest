@@ -216,7 +216,7 @@ def test_com_o_teto_cheio_o_proximo_stream_e_recusado_sem_abrir_o_provedor() -> 
 
     # O erro e o que um provedor indisponivel ja produz: o servico o traduz em
     # `falhou` / `provedor_indisponivel`, sem codigo novo.
-    with pytest.raises(ProvedorIndisponivelError):
+    with pytest.raises(ProvedorIndisponivelError) as falha:
         list(
             ler_com_prazo(
                 stream.gerar(),
@@ -226,6 +226,8 @@ def test_com_o_teto_cheio_o_proximo_stream_e_recusado_sem_abrir_o_provedor() -> 
             )
         )
 
+    # Nada foi enviado: o aluno nao pode pagar por isto.
+    assert falha.value.culpa_do_provedor is True
     assert not stream.iniciou.is_set()  # o corpo (a chamada paga) nunca rodou
     assert _leitores_da_tutoria() == []  # nem thread nasceu
     assert leitores.vivos == TETO_DE_LEITORES_VIVOS  # a recusa nao mexe no gauge

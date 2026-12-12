@@ -2,6 +2,8 @@ import { useCallback, useState } from 'react'
 import { useMissionMutationLifetime } from './missionDrafts'
 import { MUTATION_TIMEOUT_MS, postJson } from '../../shared/api/client'
 import { deadlineForDraft } from './rescheduleDraft'
+import { decodeResponse } from '../../shared/api/decode'
+import { mission as missionDecoder } from '../../shared/api/missionDecoders'
 import type { Mission } from '../../shared/types/mission'
 import { describeRescheduleFailure, type RescheduleFailure } from './rescheduleFailure'
 import type { RescheduleDraft } from './types'
@@ -120,11 +122,14 @@ export function useRescheduleMission(
             missionId,
             'reschedule',
             { new_deadline: newDeadline, reason: draft.reason },
-            (body, scope) =>
-              postJson(`/missions/${String(missionId)}/reschedule`, body, {
-                timeoutMs: MUTATION_TIMEOUT_MS,
-                scope,
-              }),
+            async (body, scope) =>
+              decodeResponse(
+                missionDecoder,
+                await postJson(`/missions/${String(missionId)}/reschedule`, body, {
+                  timeoutMs: MUTATION_TIMEOUT_MS,
+                  scope,
+                }),
+              ),
             (mission) => {
               setState({ status: 'rescheduled', mission })
               if (lifetime.mounted && registry.isCurrent()) setLastRescheduled(mission)
@@ -149,7 +154,7 @@ export function useRescheduleMission(
       setState({ status: 'submitting' })
       registry.started()
 
-      postJson<Mission>(
+      postJson(
         `/missions/${String(missionId)}/reschedule`,
         {
           operation_id: operationId,
@@ -158,6 +163,7 @@ export function useRescheduleMission(
         },
         { timeoutMs: MUTATION_TIMEOUT_MS, scope: registry.scope },
       )
+        .then((response) => decodeResponse(missionDecoder, response))
         .then((mission) => {
           if (!lifetime.mounted || !registry.isCurrent()) return
           registry.releaseActionKey(missionId, 'reschedule')

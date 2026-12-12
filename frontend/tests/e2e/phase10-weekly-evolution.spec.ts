@@ -524,7 +524,7 @@ for (const { nome, viewport, folha, horaDoLimite } of [
       const apiDaConta = await createApiWithClockContext(playwright, conta)
       try {
         // O consumo informado pelo falso conta nas cotas: quatro turnos de 100 mil
-        // gastam os 400 mil por dia do aluno (`politica_ia_do_e2e`). Gastam
+        // gastam os 400 mil por dia do aluno (`ia_e2e`, em `e2e_app.py`). Gastam
         // tambem o minuto de todos, e por isso o minuto muda a cada execucao:
         // repetir o arquivo sem recriar o banco nao encontra o minuto cheio.
         const minuto = String(Number.parseInt(EXECUCAO.slice(0, 2), 16) % 60).padStart(2, '0')

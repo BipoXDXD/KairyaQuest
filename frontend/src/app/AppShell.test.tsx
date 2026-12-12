@@ -1247,3 +1247,47 @@ describe('AppShell', () => {
     })
   })
 })
+
+describe('AppShell: Enviar opinião', () => {
+  it.each([
+    ['headquarters', 'Quartel-General'],
+    ['campaigns', 'Campanhas'],
+    ['subjects', 'Matérias'],
+    ['flashcards', 'Flashcards'],
+    ['journal', 'Diário'],
+    ['drafts', 'Rascunhos'],
+    ['sessions', 'Conta e sessões'],
+  ] as const)('em %s, abre e envia a tela aberta', async (area, label) => {
+    window.history.replaceState(null, '', APP_PATHS[area])
+    const fetchMock = stubPrivateApis({
+      'POST /api/me/feedback': () =>
+        Response.json({ id: 'f1', created_at: '2026-12-12T12:00:00Z' }, { status: 201 }),
+    })
+    renderWithI18n(<AppShell scope={scopeA} account={accountA} />)
+    const opener = screen.getByRole('button', { name: 'Enviar opinião' })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = screen.getByRole('dialog', { name: 'Enviar opinião' })
+    expect(
+      within(dialog).getByText(new RegExp(`Vão junto: a tela ${label} e o número da sua conta`)),
+    ).toBeInTheDocument()
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Boa' } })
+    fireEvent.click(within(dialog).getByTestId('feedback-send'))
+    await waitFor(() =>
+      expect(within(dialog).getByTestId('feedback-status')).toHaveTextContent('Opinião enviada.'),
+    )
+    const [init] = requestsTo(fetchMock, 'POST /api/me/feedback')
+    expect(JSON.parse(String(init!.body))).toMatchObject({ body: 'Boa', screen: area })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }))
+    expect(screen.queryByRole('dialog', { name: 'Enviar opinião' })).toBeNull()
+    expect(opener).toHaveFocus()
+  })
+
+  it('numa página que não existe não há tela a informar, e o botão não aparece', async () => {
+    window.history.replaceState(null, '', '/nao-existe')
+    stubPrivateApis()
+    renderWithI18n(<AppShell scope={scopeA} account={accountA} />)
+    await waitFor(() => expect(screen.getByRole('navigation')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Enviar opinião' })).toBeNull()
+  })
+})

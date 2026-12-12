@@ -1,7 +1,7 @@
 """Configuracao da aplicacao, lida do ambiente."""
 
 from ipaddress import ip_address
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, Self, cast
 
 from pydantic import (
     BeforeValidator,
@@ -69,7 +69,7 @@ InteiroPositivo = Annotated[int, BeforeValidator(_recusar_booleano), Field(ge=1)
 class ConfiguracaoDeIA(ConfiguracaoDeLog):
     """Politica da guarda compartilhada de IA; globais/tokens em 0 mantem fechado."""
 
-    ai_user_daily_requests: InteiroNaoNegativo = 60
+    ai_user_daily_requests: InteiroNaoNegativo = 6
     ai_global_daily_requests: InteiroNaoNegativo = 0
     ai_user_daily_tokens: InteiroNaoNegativo = 0
     ai_global_daily_tokens: InteiroNaoNegativo = 0
@@ -78,6 +78,9 @@ class ConfiguracaoDeIA(ConfiguracaoDeLog):
     ai_user_concurrency: InteiroNaoNegativo = 1
     ai_global_concurrency: InteiroNaoNegativo = 0
     ai_reserved_ttl_seconds: InteiroNaoNegativo = 120
+    # A fila de espera pela vez: quanto cada um espera e quantos cabem nela.
+    ai_queue_wait_seconds: InteiroPositivo = 60
+    ai_queue_max_waiting: InteiroPositivo = 3
 
 
 class ConfiguracaoDePush(ConfiguracaoDeLog):
@@ -109,6 +112,9 @@ class ConfiguracaoDeEmail(ConfiguracaoDeLog):
     email_smtp_security: Literal["ssl", "starttls"] = "ssl"
     email_daily_limit: InteiroNaoNegativo = 0
     email_monthly_limit: InteiroNaoNegativo = 0
+    # O que os avisos deixam livre para cadastro e senha em cada janela.
+    email_reserved_daily: InteiroNaoNegativo = 0
+    email_reserved_monthly: InteiroNaoNegativo = 0
     email_max_attempts: Annotated[
         int, BeforeValidator(_recusar_booleano), Field(ge=1, le=3)
     ] = 3
@@ -152,6 +158,19 @@ class ConfiguracaoDeEmail(ConfiguracaoDeLog):
             raise ValueError("origem pública deve ser HTTPS sem credenciais ou caminho")
         return value
 
+    @model_validator(mode="after")
+    def _reserva_cabe_no_limite(self) -> Self:
+        for janela, limite, reserva in (
+            ("daily", self.email_daily_limit, self.email_reserved_daily),
+            ("monthly", self.email_monthly_limit, self.email_reserved_monthly),
+        ):
+            # Limite zero ja impede todo envio: nao ha o que reservar.
+            if 0 < limite <= reserva:
+                raise ValueError(
+                    f"email_reserved_{janela} deve ser menor que email_{janela}_limit"
+                )
+        return self
+
 
 class ConfiguracaoDeAuth(ConfiguracaoDeEmail):
     """Política de contas; ausências mantêm a autenticação indisponível."""
@@ -160,6 +179,7 @@ class ConfiguracaoDeAuth(ConfiguracaoDeEmail):
     auth_csrf_secret: SecretStr | None = None
     auth_abuse_secret: SecretStr | None = None
     auth_trusted_proxy_ips: tuple[str, ...] = ()
+    auth_require_trusted_proxy: bool = False
     auth_google_enabled: bool = False
     auth_google_client_id: str | None = None
     auth_google_client_secret: SecretStr | None = None
@@ -215,8 +235,45 @@ class ConfiguracaoDeAuth(ConfiguracaoDeEmail):
             raise ValueError("segredos de finalidades distintas devem ser diferentes")
         return self
 
+    @model_validator(mode="after")
+    def _proxy_confiavel_quando_exigido(self) -> Self:
+        """Sem o proxy na lista, todos os alunos dividiriam o limite de um IP so.
 
-class Settings(ConfiguracaoDeAuth, ConfiguracaoDeIA, ConfiguracaoDePush):
+        So loopback nao serve: em producao o proxy e outro conteiner.
+        """
+        if self.auth_require_trusted_proxy and all(
+            ip_address(ip).is_loopback for ip in self.auth_trusted_proxy_ips
+        ):
+            raise ValueError(
+                "auth_trusted_proxy_ips deve trazer o endereco do proxy "
+                "quando auth_require_trusted_proxy esta ligado"
+            )
+        return self
+
+
+class ConfiguracaoDeOperacao(ConfiguracaoDeAuth):
+    """Alertas, retencao e contato do responsavel; desligados por padrao."""
+
+    contact_email: EmailStr | None = None
+    alerts_enabled: bool = False
+    retention_enabled: bool = False
+
+    @field_validator("contact_email", mode="before")
+    @classmethod
+    def _contato_sem_controle(cls, value: object) -> object:
+        # Antes do `EmailStr`, que apara a quebra de linha das pontas em silencio.
+        if isinstance(value, str) and any(ch in value for ch in "\r\n\x00"):
+            raise ValueError("contato invalido")
+        return value
+
+    @model_validator(mode="after")
+    def _alertas_tem_destino(self) -> Self:
+        if self.alerts_enabled and self.contact_email is None:
+            raise ValueError("alerts_enabled exige contact_email")
+        return self
+
+
+class Settings(ConfiguracaoDeOperacao, ConfiguracaoDeIA, ConfiguracaoDePush):
     """Configuracao da aplicacao.
 
     A URL do banco e obrigatoria quando a aplicacao resolve a engine.
@@ -296,3 +353,5 @@ class Settings(ConfiguracaoDeAuth, ConfiguracaoDeIA, ConfiguracaoDePush):
     db_statement_timeout_ms: int = Field(default=15_000, ge=1)
     db_idle_in_transaction_timeout_ms: int = Field(default=60_000, ge=1)
     database_pool_timeout_seconds: InteiroPositivo = 10
+    # Espera para ABRIR a conexao. `ge=1` porque zero desliga o prazo na libpq.
+    db_connect_timeout_seconds: int = Field(default=3, ge=1)

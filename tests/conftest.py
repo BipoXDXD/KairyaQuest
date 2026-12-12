@@ -60,7 +60,7 @@ def _consumidor_email_inerte_no_harness_geral() -> Iterator[None]:
             "EMAIL_LEASE_SECONDS": "60",
         }.items():
             guarda.setenv(f"KAIRYAQUEST_{name}", value)
-        guarda.setattr(main, "start_email_worker", lambda: None)
+        guarda.setattr(main, "start_email_worker", lambda **_: None)
         yield
 
 
@@ -96,4 +96,17 @@ def _nenhum_teste_alcanca_um_servico_de_push_real() -> Iterator[None]:
         guarda.setenv("KAIRYAQUEST_PUSH_CONTACT_URL", "https://example.org")
         guarda.setattr(push_sender, "default_transport", proibido)
         guarda.setattr(main, "start_reminder_worker", lambda: None)
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _alertas_e_retencao_inertes_no_harness_geral() -> Iterator[None]:
+    """A retencao apaga contas e os alertas gravam contagens, com a engine e o
+    relogio reais. Os testes deles chamam as pecas direto.
+    """
+    with pytest.MonkeyPatch.context() as guarda:
+        guarda.setenv("KAIRYAQUEST_ALERTS_ENABLED", "false")
+        guarda.setenv("KAIRYAQUEST_RETENTION_ENABLED", "false")
+        guarda.setattr(main, "start_operations_worker", lambda: None)
+        guarda.setattr(main, "attach_alert_counter", lambda: lambda: None)
         yield

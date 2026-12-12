@@ -618,6 +618,7 @@ describe('Headquarters: a celebracao da Kairya', () => {
             feedback: 'Faltou o ultimo exercicio.',
             error_code: null,
             model: 'm',
+            finished_at: '2026-09-23T12:00:00Z',
           },
           reward: null,
         }),
@@ -1053,7 +1054,8 @@ describe('Headquarters: saudação do dia', () => {
     setSessionContext({ scope: null, csrfToken: null })
   })
 
-  it.each([0, 1.5])(
+  // O leitor do check-in recusa 1.5 antes de a faixa existir: ver `responses.test.ts`.
+  it.each([0, -1])(
     'ignora missionId fora da faixa inteira positiva (%s) sem focar cartao',
     async (badMissionId) => {
       const missao: Mission = {

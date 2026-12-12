@@ -44,7 +44,10 @@ def test_chamadas_simultaneas_criam_uma_unica_engine(
     segunda_criacao_comecou = threading.Event()
 
     def criar_e_esperar_a_proxima(
-        url: str, poolclass: object = None, limites: object = None
+        url: str,
+        poolclass: object = None,
+        limites: object = None,
+        connect_timeout: int | None = None,
     ) -> object:
         # Sem a trava, a primeira criacao segura aqui ate a segunda thread
         # tambem ver `_engine is None` -- e a corrida fica deterministica.
@@ -75,6 +78,21 @@ def test_chamadas_simultaneas_criam_uma_unica_engine(
     # Depois da partida, a chamada comum devolve a mesma, sem criar outra.
     assert database.get_engine() is criadas[0]
     assert len(criadas) == 1
+
+
+@pytest.mark.usefixtures("ambiente_configurado")
+def test_o_prazo_de_conexao_vem_do_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KAIRYAQUEST_DB_CONNECT_TIMEOUT_SECONDS", "7")
+    prazos: list[object] = []
+
+    def criar(url: str, **argumentos: object) -> object:
+        prazos.append(argumentos.get("connect_timeout"))
+        return object()
+
+    monkeypatch.setattr(database, "create_engine_from_url", criar)
+    database.get_engine()
+
+    assert prazos == [7]
 
 
 def test_configuracao_ausente_levanta_de_novo_sem_prender_a_trava(

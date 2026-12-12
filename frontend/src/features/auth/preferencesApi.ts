@@ -76,7 +76,7 @@ export function decodeCoachingPreferences(value: unknown): CoachingPreferencesRe
 export async function fetchCoachingPreferences(
   signal?: AbortSignal,
 ): Promise<CoachingPreferencesRead> {
-  return decodeCoachingPreferences(await requestJson<unknown>('/me/preferences', signal))
+  return decodeCoachingPreferences(await requestJson('/me/preferences', signal))
 }
 
 export async function updateCoachingPreferences(
@@ -84,7 +84,7 @@ export async function updateCoachingPreferences(
   scope?: SessionScope,
 ): Promise<CoachingPreferencesRead> {
   return decodeCoachingPreferences(
-    await patchJson<unknown>('/me/preferences', payload, {
+    await patchJson('/me/preferences', payload, {
       timeoutMs: MUTATION_TIMEOUT_MS,
       scope,
     }),

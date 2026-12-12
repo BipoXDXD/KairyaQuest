@@ -81,6 +81,8 @@ ERASE_ORDER: tuple[str, ...] = (
     "user_cosmetic_loadouts",
     "push_subscriptions",
     "reminder_settings",
+    "notification_emails",
+    "user_feedback",
     "email_intentions",
     "auth_tokens",
     "auth_sessions",

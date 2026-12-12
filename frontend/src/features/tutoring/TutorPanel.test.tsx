@@ -453,7 +453,7 @@ describe('TutorPanel: estados da conversa', () => {
     vi.restoreAllMocks()
   })
 
-  it('P7e o limite de uso da Kairya nao e resultado desconhecido e repete com o mesmo id', async () => {
+  it('P7e o limite curto sem vez na fila nao e resultado desconhecido e repete com o mesmo id', async () => {
     const { fetchMock } = mountPanel({
       [SEND]: (init, call) =>
         call === 1
@@ -462,13 +462,14 @@ describe('TutorPanel: estados da conversa', () => {
               sseFrame('user_message', question(1, 'Mais uma', 'c1')),
               sseFrame('done', answer(2, 1, 'Agora sim')),
             ]),
+      'POST /api/ai/queue': () => streamResponse([sseFrame('timeout', {})]),
     })
 
     await typeAndSend('Mais uma')
 
     const failure = await screen.findByTestId('tutor-failure')
     expect(failure).toHaveTextContent(
-      'A Kairya atingiu o limite de uso por agora. Tente de novo em 30 s.',
+      'A Kairya está muito ocupada agora. Sua pergunta ficou guardada.',
     )
     expect(failure).not.toHaveTextContent('Não deu para saber')
     expect(input()).toHaveValue('Mais uma')
@@ -1099,6 +1100,7 @@ describe('TutorPanel: o envio', () => {
         retry,
         reloadHistory: vi.fn(),
         updateAction: vi.fn(),
+        cancelWaiting: vi.fn(),
       }
       renderWithI18n(
         <TutorConversation

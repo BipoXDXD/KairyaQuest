@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { ActionDecisions } from './actionDecisions'
 import { renderWithI18n } from '../../test/i18n'
 import { ProposalCard } from './ProposalCard'
 import type { ActionRead } from './types'
@@ -29,6 +30,7 @@ const proposta: ActionRead = {
 }
 
 const chaves: ActionKeys = {
+  decisions: new ActionDecisions(),
   operationIdFor: () => 'chave-fixa',
   release: () => undefined,
 }

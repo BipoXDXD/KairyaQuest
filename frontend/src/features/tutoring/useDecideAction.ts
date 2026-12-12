@@ -1,14 +1,13 @@
-import { useCallback, useRef, useState } from 'react'
-import { MUTATION_TIMEOUT_MS, postJson } from '../../shared/api/client'
-import { describeActionFailure, recordedErrorCode, type ActionFailure } from './actionFailure'
-import type { ActionRead, ConfirmRead, RejectRead } from './types'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { EVALUATION_TIMEOUT_MS, MUTATION_TIMEOUT_MS, postJson } from '../../shared/api/client'
+import { getSessionContext } from '../../shared/api/sessionContext'
+import type { DecisionState } from './actionDecisions'
+import { describeActionFailure, recordedErrorCode } from './actionFailure'
+import { readConfirm, readReject } from './responses'
+import type { ActionRead, ConfirmRead } from './types'
 import type { ActionKeys } from './useActionKeys'
 
-export type DecisionState =
-  | { status: 'idle' }
-  | { status: 'confirming' }
-  | { status: 'rejecting' }
-  | { status: 'failed'; failure: ActionFailure; attempted: 'confirm' | 'reject' }
+export type { DecisionState } from './actionDecisions'
 
 /**
  * Confirma ou recusa UMA proposta.
@@ -32,6 +31,13 @@ export type DecisionState =
  * `kind`: significa "o quadro mudou" (F22). O nome ficou para nao mexer em
  * testes que nao mudam de comportamento.
  *
+ * Só `request_reward_evaluation` usa a Kairya na confirmação: ela espera a vez na
+ * fila (`waiting`), com a mesma chave em cada repetição, e tem o prazo da
+ * avaliação. As outras confirmações seguem diretas.
+ *
+ * O andamento mora em `keys.decisions`, acima do cartão: fechar a folha do
+ * celular no meio da espera não larga a fila, e reabrir mostra onde ela está.
+ *
  * A guarda sincrona e compartilhada por confirmar/recusar nesta instancia:
  * enquanto a cadeia nao terminou, outro callback (mesmo tick) nao envia.
  * O `disabled` continua sendo feedback na tela; chaves/backend protegem
@@ -46,27 +52,37 @@ export function useDecideAction(
   confirm: () => void
   reject: () => void
   confirmResult: ConfirmRead | null
+  /** Quantos estão na frente na fila da Kairya, ou `null` fora da espera. */
+  waiting: number | null
+  cancelWaiting: () => void
 } {
-  const [state, setState] = useState<DecisionState>({ status: 'idle' })
-  const [confirmResult, setConfirmResult] = useState<ConfirmRead | null>(null)
-  const inFlight = useRef(false)
+  const { decisions } = keys
+  const { state, confirmResult, waiting } = useSyncExternalStore(decisions.subscribe, () =>
+    decisions.get(action.id),
+  )
   const { changed, missionCreated } = on
+  useEffect(() => () => decisions.leave(action.id), [decisions, action.id])
 
   const confirm = useCallback(() => {
-    if (inFlight.current) return
+    if (decisions.isInFlight(action.id)) return
     // Se gerar a chave lancar, estado e guarda continuam livres.
     const operationId = keys.operationIdFor(action.id)
-    inFlight.current = true
-    setState({ status: 'confirming' })
-    postJson<ConfirmRead>(
-      `/tutoring/actions/${String(action.id)}/confirm`,
-      { operation_id: operationId },
-      { timeoutMs: MUTATION_TIMEOUT_MS },
-    )
+    decisions.begin(action.id)
+    decisions.update(action.id, { state: { status: 'confirming' } })
+    const usesAi = action.kind === 'request_reward_evaluation'
+    const send = () =>
+      postJson(
+        `/tutoring/actions/${String(action.id)}/confirm`,
+        { operation_id: operationId },
+        { timeoutMs: usesAi ? EVALUATION_TIMEOUT_MS : MUTATION_TIMEOUT_MS },
+      ).then(readConfirm)
+    const confirmation = usesAi
+      ? decisions.runAiTurn(action.id, getSessionContext().scope ?? undefined, send)
+      : send()
+    confirmation
       .then((result) => {
         keys.release(action.id)
-        setConfirmResult(result)
-        setState({ status: 'idle' })
+        decisions.update(action.id, { state: { status: 'idle' }, confirmResult: result })
         changed(result.action)
         missionCreated()
       })
@@ -79,37 +95,47 @@ export function useDecideAction(
         if (recorded !== null) {
           changed({ ...action, state: 'falhou', error_code: recorded })
         }
-        setState({ status: 'failed', failure, attempted: 'confirm' })
+        decisions.update(action.id, {
+          state: { status: 'failed', failure, attempted: 'confirm' },
+        })
       })
       .finally(() => {
-        inFlight.current = false
+        decisions.end(action.id)
       })
-  }, [action, keys, changed, missionCreated])
+  }, [action, keys, decisions, changed, missionCreated])
 
   const reject = useCallback(() => {
-    if (inFlight.current) return
-    inFlight.current = true
-    setState({ status: 'rejecting' })
-    postJson<RejectRead>(
+    if (decisions.isInFlight(action.id)) return
+    decisions.begin(action.id)
+    decisions.update(action.id, { state: { status: 'rejecting' } })
+    postJson(
       `/tutoring/actions/${String(action.id)}/reject`,
       {},
       { timeoutMs: MUTATION_TIMEOUT_MS },
     )
+      .then(readReject)
       .then((result) => {
-        setState({ status: 'idle' })
+        decisions.update(action.id, { state: { status: 'idle' } })
         changed(result.action)
       })
       .catch((error: unknown) => {
-        setState({
-          status: 'failed',
-          failure: describeActionFailure(error, 'reject', action.kind),
-          attempted: 'reject',
+        decisions.update(action.id, {
+          state: {
+            status: 'failed',
+            failure: describeActionFailure(error, 'reject', action.kind),
+            attempted: 'reject',
+          },
         })
       })
       .finally(() => {
-        inFlight.current = false
+        decisions.end(action.id)
       })
-  }, [action, changed])
+  }, [action, decisions, changed])
 
-  return { state, confirm, reject, confirmResult }
+  const cancelWaiting = useCallback(
+    () => decisions.cancelWaiting(action.id),
+    [decisions, action.id],
+  )
+
+  return { state, confirm, reject, confirmResult, waiting, cancelWaiting }
 }

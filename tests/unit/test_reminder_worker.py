@@ -167,9 +167,14 @@ class _Parado:
 
 def _montar(monkeypatch: pytest.MonkeyPatch, *, lembretes: bool = True) -> list[str]:
     eventos: list[str] = []
-    for nome, parou in (("email", True), ("cleanup", True), ("reminder", lembretes)):
+    for nome, parou in (
+        ("email", True),
+        ("operations", True),
+        ("cleanup", True),
+        ("reminder", lembretes),
+    ):
         worker = _Parado(nome, eventos, parou)
-        monkeypatch.setattr(main, f"start_{nome}_worker", lambda w=worker: w)
+        monkeypatch.setattr(main, f"start_{nome}_worker", lambda w=worker, **_: w)
     monkeypatch.setattr(main, "descartar_engine", lambda: eventos.append("engine"))
     return eventos
 
@@ -181,7 +186,7 @@ def test_desligar_o_app_para_os_lembretes_antes_do_pool(
     eventos = _montar(monkeypatch, lembretes=parou)
     with TestClient(main.app):
         assert eventos == []
-    assert eventos == ["email", "cleanup", "reminder", "engine"]
+    assert eventos == ["email", "operations", "cleanup", "reminder", "engine"]
     assert ("lembrete ainda em envio" in caplog.text) is not parou
 
 
@@ -195,4 +200,29 @@ def test_ligado_sem_chave_valida_a_api_nao_sobe_e_os_outros_param(
     monkeypatch.setenv("KAIRYAQUEST_PUSH_ENABLED", "true")
     with pytest.raises(PushConfigurationError), TestClient(main.app):
         pytest.fail("a API subiu sem chave valida")
-    assert eventos == ["email", "cleanup", "engine"]
+    assert eventos == ["email", "operations", "cleanup", "engine"]
+
+
+def test_falha_ao_ligar_o_contador_de_alertas_restaura_o_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    eventos = _montar(monkeypatch)
+    raiz, app_logger = logging.getLogger(), logging.getLogger("kairyaquest")
+    intruso = logging.NullHandler()
+
+    def falhar() -> None:
+        raiz.addHandler(intruso)
+        raise RuntimeError("falha do contador")
+
+    monkeypatch.setattr(main, "attach_alert_counter", falhar)
+    monkeypatch.setenv("KAIRYAQUEST_LOG_LEVEL", "DEBUG")
+    handlers, nivel = raiz.handlers[:], app_logger.level
+    try:
+        with pytest.raises(RuntimeError, match="contador"), TestClient(main.app):
+            pytest.fail("a API subiu sem o contador")
+        assert raiz.handlers == handlers
+        assert app_logger.level == nivel
+    finally:
+        raiz.handlers[:] = handlers
+        app_logger.setLevel(nivel)
+    assert eventos == ["engine"]

@@ -1,12 +1,19 @@
-import type { ReactElement, ReactNode, RefObject } from 'react'
+import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { failedActionText } from './actionFailure'
 import type { ActionState } from './types'
 import type { DecisionState } from './useDecideAction'
+import { QueueNotice } from '../../shared/ai'
 import { useActivity } from '../../shared/activity/useActivity'
 import { FailureMessage } from '../../shared/i18n/FailureMessage'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
 import { Button } from '../../shared/ui'
+
+/** A espera pela vez da Kairya, só na proposta que a usa ao confirmar. */
+export interface DecisionQueue {
+  waiting: number | null
+  onCancel: () => void
+}
 
 function confirmLabel(decision: DecisionState): MessageKey {
   if (decision.status === 'confirming') {
@@ -36,6 +43,9 @@ function rejectLabel(decision: DecisionState): MessageKey {
  * - **falha que nao se repete** (ja decidida, nao existe mais): o aviso, e
  *   "Atualizar a conversa" no lugar dos dois. Repetir so daria o mesmo erro.
  *
+ * Com `queue`, o Confirmar ocupado continua focável: é para ele que o foco volta
+ * quando a espera na fila termina.
+ *
  * `target` completa o nome acessivel de cada botao com QUAL proposta ele
  * afeta, num `sr-only` ("a proposta: ...", "o reagendamento: ..."): com duas
  * propostas na conversa, "Confirmar" sozinho seria o mesmo nome nos dois. O
@@ -47,12 +57,14 @@ function rejectLabel(decision: DecisionState): MessageKey {
 export function DecisionControls({
   target,
   decision,
+  queue,
   onConfirm,
   onReject,
   onRefresh,
 }: {
   target: string
   decision: DecisionState
+  queue?: DecisionQueue
   onConfirm: () => void
   onReject: () => void
   onRefresh: () => void
@@ -62,9 +74,20 @@ export function DecisionControls({
   const failure = decision.status === 'failed' ? decision.failure : null
   const busy = decision.status === 'confirming' || decision.status === 'rejecting'
   const blocked = busy || snapshot.frozen
+  const confirmButton = useRef<HTMLButtonElement>(null)
+  const focusableWhileBusy = queue !== undefined && decision.status === 'confirming'
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
+      {queue != null && queue.waiting !== null && (
+        <div className="w-full">
+          <QueueNotice
+            ahead={queue.waiting}
+            onCancel={queue.onCancel}
+            returnFocusTo={confirmButton}
+          />
+        </div>
+      )}
       {failure?.action === 'refresh' ? (
         <Button data-testid="proposal-refresh" disabled={snapshot.frozen} onClick={onRefresh}>
           {t('tutoring.decision.refresh')}
@@ -72,9 +95,11 @@ export function DecisionControls({
       ) : (
         <>
           <Button
+            ref={confirmButton}
             variant="primary"
             data-testid="proposal-confirm"
-            disabled={blocked}
+            loading={focusableWhileBusy}
+            disabled={blocked && !focusableWhileBusy}
             onClick={onConfirm}
           >
             {t(confirmLabel(decision))} <span className="sr-only">{target}</span>
@@ -88,7 +113,7 @@ export function DecisionControls({
         <p
           role="alert"
           data-testid="proposal-failure"
-          className="w-full text-sm text-feedback-danger"
+          className={`w-full text-sm ${failure.left === true ? 'text-text-primary' : 'text-feedback-danger'}`}
         >
           <FailureMessage failure={failure} />
         </p>
@@ -174,6 +199,7 @@ export function ProposalOutcome({
   errorCode,
   target,
   decision,
+  queue,
   onConfirm,
   onReject,
   onRefresh,
@@ -189,6 +215,7 @@ export function ProposalOutcome({
   errorCode: string | null
   target: string
   decision: DecisionState
+  queue?: DecisionQueue
   onConfirm: () => void
   onReject: () => void
   onRefresh: () => void
@@ -207,6 +234,7 @@ export function ProposalOutcome({
         <DecisionControls
           target={target}
           decision={decision}
+          queue={queue}
           onConfirm={onConfirm}
           onReject={onReject}
           onRefresh={onRefresh}

@@ -61,6 +61,8 @@ from kairyaquest.modules.missions.domain import MissionState, MotivoDoReagendame
 from kairyaquest.modules.missions.idempotency import VALIDADE_DA_CHAVE, criar_com_chave
 from kairyaquest.modules.missions.models import Mission
 from kairyaquest.modules.missions.service import concluir_missao
+from kairyaquest.modules.operations.domain import NotificationKind, Screen
+from kairyaquest.modules.operations.models import NotificationEmail, UserFeedback
 from kairyaquest.modules.privacy.deletion_service import LOCK_ORDER, MAX_LOCK_ROUNDS
 from kairyaquest.modules.privacy.models import AccountDeletion
 from kairyaquest.modules.reminders.errors import DeviceNotFoundError
@@ -74,7 +76,10 @@ from kairyaquest.modules.tutoring.domain import EstadoDaAcao, Papel, TipoDeAcao
 from kairyaquest.modules.tutoring.models import TutorAction, TutorMessage
 from kairyaquest.modules.tutoring.service import Executada, confirmar_acao
 from kairyaquest.modules.users.auth_crypto import token_digest
-from kairyaquest.modules.users.auth_domain import AuthenticatedAccount
+from kairyaquest.modules.users.auth_domain import (
+    AuthenticatedAccount,
+    EmailIntentionState,
+)
 from kairyaquest.modules.users.auth_errors import (
     InvalidAuthTokenError,
     SessionNotFoundError,
@@ -270,6 +275,36 @@ def _fluxo_revogacao(s: Session, user_id: int) -> Operacao:
     return lambda sessao: revoke_session(sessao, conta, login, clock=lambda: AGORA)
 
 
+def _fluxo_opiniao(_s: Session, user_id: int) -> Operacao:
+    """Opiniao e aviso na mesma transacao: a FK da primeira ja segura `users`."""
+
+    def opinar(sessao: Session) -> None:
+        opiniao = UserFeedback(
+            user_id=user_id,
+            operation_id=uuid4(),
+            body="Nova",
+            screen=Screen.JOURNAL,
+            created_at=AGORA,
+        )
+        sessao.add(opiniao)
+        sessao.flush()
+        sessao.add(
+            NotificationEmail(
+                kind=NotificationKind.FEEDBACK,
+                dedupe_key=f"feedback:{opiniao.id}",
+                user_id=user_id,
+                feedback_id=opiniao.id,
+                state=EmailIntentionState.PENDING,
+                attempts=0,
+                created_at=AGORA,
+                available_at=AGORA,
+            )
+        )
+        sessao.flush()
+
+    return opinar
+
+
 @dataclass(frozen=True)
 class Fluxo:
     montar: Callable[[Session, int], Operacao]
@@ -317,6 +352,9 @@ FLUXOS = {
     ),
     "revogacao": Fluxo(
         _fluxo_revogacao, comeca_com("UPDATE auth_sessions"), SessionNotFoundError
+    ),
+    "opiniao": Fluxo(
+        _fluxo_opiniao, comeca_com("INSERT INTO notification_emails"), IntegrityError
     ),
 }
 

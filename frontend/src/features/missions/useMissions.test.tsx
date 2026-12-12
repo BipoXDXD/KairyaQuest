@@ -10,6 +10,12 @@ const HTTP_FAILURE = {
   text: { message: 'shared.apiError.http.message', recovery: 'shared.apiError.http.recovery' },
 } as const
 
+/** O texto do formato inesperado, que a tela de erro já mostra. */
+const FORMAT_FAILURE = {
+  kind: 'api',
+  text: { message: 'shared.apiError.format.message', recovery: 'shared.apiError.format.recovery' },
+} as const
+
 const missao: Mission = {
   id: 1,
   instructions: 'Ler o capitulo 3 de algoritmos',
@@ -48,6 +54,41 @@ describe('useMissions', () => {
     const { result } = renderHook(() => useMissions())
 
     expect(result.current.state).toEqual({ status: 'loading' })
+  })
+
+  it.each([
+    ['um campo a menos', [{ ...missao, deadline: undefined }]],
+    ['um objeto no lugar da lista', { items: [] }],
+  ])('resposta com %s vira a tela de erro', async (_case, response) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(response)))
+
+    const { result } = renderHook(() => useMissions())
+
+    await waitFor(() => {
+      expect(result.current.state).toEqual({ status: 'error', failure: FORMAT_FAILURE })
+    })
+  })
+
+  it('pagina seguinte invalida mantem a lista e mostra a falha no rodape', async () => {
+    const pagina = Array.from({ length: MISSIONS_PAGE_SIZE }, (_, i) => ({ ...missao, id: i + 1 }))
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(pagina))
+        .mockResolvedValueOnce(Response.json([{ id: 99 }])),
+    )
+    const { result } = renderHook(() => useMissions())
+    await waitFor(() => {
+      expect(result.current.more).toEqual({ status: 'available' })
+    })
+    act(() => {
+      result.current.loadMore()
+    })
+    await waitFor(() => {
+      expect(result.current.more).toEqual({ status: 'error', failure: FORMAT_FAILURE })
+    })
+    expect(result.current.state).toEqual({ status: 'loaded', missions: pagina })
   })
 
   it('chega em loaded com as missoes quando a API responde uma lista', async () => {

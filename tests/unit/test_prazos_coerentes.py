@@ -32,20 +32,28 @@ e tem o mesmo teto (P-teto-stream-1, `docs/handoff/2026-11-11-teto-avaliar.md`).
 """
 
 import ast
+import json
 import re
+from inspect import signature
 from pathlib import Path
 
 from sqlalchemy.pool import NullPool, QueuePool
 
 from kairyaquest.core.config import Settings
 from kairyaquest.core.database import create_engine_from_url
+from kairyaquest.modules.operations.worker import OperationsWorker
+from kairyaquest.modules.privacy.cleanup_worker import CleanupWorker
+from kairyaquest.modules.reminders.worker import ReminderWorker
 from kairyaquest.modules.tutoring.groq_provider import TENTATIVAS, ProvedorGroq
 from kairyaquest.modules.tutoring.service import FOLGA_DO_ORFAO
+from kairyaquest.modules.users.email_worker import EmailWorker
 
 RAIZ = Path(__file__).resolve().parents[2]
 CLIENTE = RAIZ / "frontend/src/shared/api/client.ts"
 NGINX = RAIZ / "docker/nginx.conf"
 ENV_DO_ALEMBIC = RAIZ / "alembic/env.py"
+IMAGEM_DA_API = RAIZ / "docker/api.Dockerfile"
+COMPOSE_DE_PRODUCAO = RAIZ / "compose.prod.yaml"
 
 # Julgamento, sem medida: o que sobra, depois do corte do proxy, para o navegador
 # receber a resposta (gravacao final e volta pela rede). E a mesma margem que o
@@ -81,6 +89,14 @@ def _proxy_read_timeout_ms() -> int:
     return int(achado.group(1)) * 1000
 
 
+def _prazo_do_nginx_s(diretiva: str) -> int:
+    achados = re.findall(
+        rf"^\s*{diretiva}\s+(\d+)s;", NGINX.read_text("utf-8"), re.MULTILINE
+    )
+    assert len(achados) == 1, f"esperava uma `{diretiva}` em docker/nginx.conf"
+    return int(achados[0])
+
+
 def _tutor_timeout_ms() -> int:
     # O padrao do codigo, e nao `Settings()`: o ambiente da maquina nao pode
     # mudar o resultado de um teste sobre o que o repositorio entrega.
@@ -113,6 +129,24 @@ def test_o_proxy_espera_o_modelo_mais_a_folga_do_orfao() -> None:
     folga_ms = round(FOLGA_DO_ORFAO.total_seconds() * 1000)
 
     assert _proxy_read_timeout_ms() >= _tutor_timeout_ms() + folga_ms
+
+
+def test_o_proxy_solta_o_cliente_lento_antes_da_resposta_do_modelo() -> None:
+    # Fase 11, secao 1 do design: um cliente que pinga bytes nao pode segurar
+    # conexao pelo tempo que so a cadeia do modelo justifica.
+    assert _prazo_do_nginx_s("client_header_timeout") == 10
+    assert _prazo_do_nginx_s("client_body_timeout") == 10
+    assert _prazo_do_nginx_s("send_timeout") == 30
+
+
+def test_o_proxy_desiste_de_conectar_antes_do_navegador() -> None:
+    # API fora do ar vira 502/504 na tela, e nao um `ApiTimeoutError`.
+    rota_mais_curta_ms = min(
+        _prazo_do_front("READ_TIMEOUT_MS"), _prazo_do_front("MUTATION_TIMEOUT_MS")
+    )
+
+    assert _prazo_do_nginx_s("proxy_connect_timeout") == 5
+    assert _prazo_do_nginx_s("proxy_connect_timeout") * 1000 < rota_mais_curta_ms
 
 
 def test_o_prazo_da_avaliacao_cobre_o_corte_do_proxy_com_margem() -> None:
@@ -302,3 +336,36 @@ def test_o_alembic_cria_a_engine_sem_tetos_de_sessao() -> None:
         assert "limites" not in nomes
         assert None not in nomes, "`**argumentos` pode esconder `limites`"
         assert len(chamada.args) <= 2, "`limites` posicional e o terceiro argumento"
+
+
+# O Docker mata o processo este tempo depois de pedir a parada, sem
+# `stop_grace_period` no compose nem `STOPSIGNAL` proprio na imagem.
+PARADA_PADRAO_DO_DOCKER_S = 10
+# Os consumidores em segundo plano que o ciclo de vida para, um de cada vez.
+CONSUMIDORES = (EmailWorker, OperationsWorker, CleanupWorker, ReminderWorker)
+
+
+def _espera_do_uvicorn_s() -> int:
+    """O `--timeout-graceful-shutdown` do comando com que a imagem sobe a API."""
+    comandos = re.findall(
+        r"^CMD (\[.*\])$", IMAGEM_DA_API.read_text("utf-8"), re.MULTILINE
+    )
+    assert len(comandos) == 1, "a imagem da API tem de ter um `CMD` so"
+    comando: list[str] = json.loads(comandos[0])
+    assert "--timeout-graceful-shutdown" in comando, (
+        "sem o limite, um stream da fila de IA segura a parada por ate 60 s"
+    )
+    return int(comando[comando.index("--timeout-graceful-shutdown") + 1])
+
+
+def test_a_api_para_antes_de_o_docker_matar_o_conteiner() -> None:
+    """Esperar os pedidos e parar cada consumidor cabe no prazo do Docker: sem
+    isso, o `finally` do ciclo de vida nao termina, e as contagens de alerta que
+    ele grava se perdem."""
+    consumidores_s = sum(
+        signature(consumidor.stop).parameters["join_seconds"].default
+        for consumidor in CONSUMIDORES
+    )
+
+    assert "stop_grace_period" not in COMPOSE_DE_PRODUCAO.read_text("utf-8")
+    assert 0 < _espera_do_uvicorn_s() + consumidores_s < PARADA_PADRAO_DO_DOCKER_S

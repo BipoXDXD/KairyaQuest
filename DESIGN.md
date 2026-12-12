@@ -50,6 +50,12 @@ Identidade mantida: **Dojo-biblioteca ao anoitecer** (`Alegreya` display + `Aleg
     - **Cada mudança é anunciada em `role="status"`**, inclusive quando a pausa ou o horário silencioso impedem o envio. Depois de ativar, o foco vai para a linha "Ativo".
     - **Oferta no `KairyaCheckInBanner`:** aparece uma única vez e nunca abre o pedido de permissão.
 
+14. **Fase 11 — Fila da Kairya, opinião e tela de falha (`QueueNotice`, `FeedbackDialog`, `RootErrorBoundary`):**
+    - **Referências do Mobbin:** [Qatalog](https://mobbin.com/screens/f53931fd-7ada-492d-877d-118a5de477a9) (estado e Cancelar numa faixa só), [Claude iOS](https://mobbin.com/screens/e4c51fae-e8b6-4e42-8a4c-23d1ec12b06a) (limite e hora da volta junto do campo) e [Pi](https://mobbin.com/screens/abd93555-e5cb-48bb-8560-644d1c25aad4) (opinião com contador e aviso do que vai junto).
+    - **Fila:** a faixa diz a posição e tem Cancelar. A pergunta fica no campo até ser atendida. O leitor de tela só ouve quando a posição muda.
+    - **Opinião:** até 1.000 caracteres, com o aviso de que vão junto a tela e o número da conta. Um erro nunca apaga o texto.
+    - **Falha ao carregar:** a página só recarrega por clique, depois de gravar os rascunhos.
+
 ## 2. Regras Invioláveis de `designLint.test.ts` & WCAG 2.2 AA
 
 - **Cores:** usar exclusivamente classes semânticas (`bg-bg-canvas`, `bg-bg-surface`, `bg-bg-raised`, `border-border-subtle`, `border-border-strong`, `text-text-primary`, `text-text-muted`, `bg-action-primary`, `hover:bg-action-primary-hover`, `text-text-on-action`, `text-feedback-success`, `text-feedback-danger`, `outline-focus-ring`). **Nunca** usar paleta padrão do Tailwind (`amber-*`, `slate-*`, `white`, `black`) nem valores arbitrários (`[...]`).

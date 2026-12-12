@@ -523,6 +523,47 @@ def test_split_mission_fluxo_completo_idempotencia_e_em_andamento(
     assert (nova.status_code, nova.json()["code"]) == (409, "transicao_ilegal")
 
 
+@pytest.mark.parametrize(("abertas", "cabe"), [(49, False), (48, True)])
+def test_split_mission_respeita_o_teto_de_missoes_abertas(
+    api: TestClient,
+    banco_migrado: Engine,
+    registro: RegistroFase5,
+    abertas: int,
+    cabe: bool,
+) -> None:
+    """Sem vaga, nada muda: a original segue igual e a proposta continua
+    disponivel para confirmar depois."""
+    mission_id = _criar_avulsa(banco_migrado, registro)
+    for _ in range(abertas - 1):
+        _criar_avulsa(banco_migrado, registro, instructions="Outra aberta")
+    antes = {m["id"]: m for m in api.get("/api/missions").json()}
+    action_id = _gravar_acao(
+        banco_migrado,
+        registro,
+        cid=f"split-teto-{abertas}",
+        kind=TipoDeAcao.DIVIDIR_MISSAO,
+        payload={"mission_id": mission_id, "parts": _partes(quantidade=3)},
+    )
+    rota = f"/api/tutoring/actions/{action_id}/confirm"
+
+    resposta = api.post(rota, json={"operation_id": "op-split-teto"})
+
+    if not cabe:
+        assert (resposta.status_code, resposta.json()["code"]) == (
+            422,
+            "limite_de_missoes",
+        )
+        assert {m["id"]: m for m in api.get("/api/missions").json()} == antes
+        assert _acao_da_mensagem(api, action_id)["state"] == "proposta"
+        api.post(
+            f"/api/missions/{registro.missoes[-1]}/complete",
+            json={"operation_id": "op-abre-vaga"},
+        )
+        resposta = api.post(rota, json={"operation_id": "op-split-teto"})
+    assert resposta.status_code == 200, resposta.text
+    registro.missoes.extend(m["id"] for m in resposta.json()["created_missions"])
+
+
 def test_split_mission_recusa_pre_condicao_no_stream_e_na_confirmacao(
     api: TestClient,
     banco_migrado: Engine,

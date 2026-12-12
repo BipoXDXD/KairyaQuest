@@ -78,6 +78,7 @@ KairyaQuest/
 │       ├── evaluation/        # avaliação das evidências pela tutora
 │       ├── privacy/           # exportação dos dados e exclusão da conta
 │       ├── reminders/         # lembrete diário por Web Push
+│       ├── operations/        # opiniões, alertas e contas sem uso
 │       └── users/             # idioma do usuário e /api/me
 ├── alembic/                   # migrações; versões 0001 a 0012
 ├── tests/                     # testes Python unitários e de integração
@@ -391,6 +392,30 @@ que ligou um aparelho e tem algo pendente no check-in. Tabelas: `reminder_settin
 
 Arestas: `reminders` importa `missions` (o dia), `tutoring` (o check-in) e `users`.
 Importam-no `main.py` e `privacy`, que exporta, apaga e limpa as tabelas dele.
+
+**O módulo `operations` (Fase 11).** Cuida do que o app precisa para funcionar sem
+alguém olhando. Tabelas: `user_feedback` (opiniões), `notification_emails` (fila dos
+avisos) e `alert_counters` (falhas por hora):
+
+- `feedback.py` e `router.py` recebem a opinião em `POST /api/me/feedback`, com
+  `operation_id`: repetir o mesmo pedido não grava duas vezes. Ao contato vai só o
+  número da conta, nunca o e-mail do aluno;
+- `alerts.py` escuta o log, soma falhas em memória e grava por hora. Só o tipo e a
+  hora saem do registro;
+- `notifications.py` envia um aviso por vez, só com a fila de conta vazia, e para
+  antes do limite, para sobrar e-mail para cadastro e senha;
+- `retention.py` avisa e apaga contas sem uso. Cada conta é uma transação, e a
+  exclusão confere de novo a atividade com a conta travada;
+- `worker.py` roda numa thread do processo e só inicia com alertas ou retenção
+  ligados.
+
+Arestas: `operations` importa `users` e `privacy`. `privacy` não o importa: ao
+reaplicar exclusões, mexe em `notification_emails` por SQL.
+
+**A fila da Kairya (`ai_usage/queue.py`, Fase 11).** Quando o minuto da Groq está
+cheio, o aluno espera até 60 s em `POST /api/ai/queue`, que responde por SSE. A fila
+organiza a espera e não aumenta a vazão: na prática começa uma pergunta por minuto,
+às vezes duas. Ela vive na memória, e por isso a API roda com um processo só.
 
 **`evaluation/errors.py`, e por que `core/` não tem módulos.**
 `AvaliacaoFalhouError(falha)` é o erro da falha **já gravada** (E13). Nasceu em

@@ -1,8 +1,15 @@
 import { createElement, type ReactNode } from 'react'
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { AiQueueError } from '../../shared/ai'
 import { KairyaPresenceProvider, useKairya, type KairyaEvent } from '../kairya'
-import { PRE_STREAM_FAILURE_BY_CODE, UNKNOWN_RESULT, type MessageFailure } from './messageFailure'
+import {
+  describePreStreamFailure,
+  PRE_STREAM_FAILURE_BY_CODE,
+  QUEUE_LEFT,
+  UNKNOWN_RESULT,
+  type MessageFailure,
+} from './messageFailure'
 import { arrivedProposal, presenceEvents, type PresenceInput } from './tutorPresence'
 import type { ActionRead, MessageRead } from './types'
 import type { SendState } from './useTutorConversation'
@@ -37,6 +44,7 @@ const failed = (failure: MessageFailure): SendState => ({
   partial: '',
   failure,
 })
+const QUEUED: SendState = { status: 'queued', pending: PENDING, ahead: 1 }
 const UNKNOWN: SendState = { status: 'unknown', pending: PENDING, question: null, partial: '' }
 
 const input = (send: SendState, draft = ''): PresenceInput => ({ send, draft })
@@ -284,4 +292,21 @@ describe('arrivedProposal', () => {
   it('writing para failed: false', () => {
     expect(arrivedProposal(input(writing('Oi')), input(failed(FAILURE_OF('retry'))))).toBe(false)
   })
+})
+
+describe('a fila na presença', () => {
+  it('esperar a vez e conseguir continuam o mesmo envio', () => {
+    expect(presenceEvents(input(SENDING), input(QUEUED))).toEqual([])
+    expect(presenceEvents(input(QUEUED), input(SENDING))).toEqual([])
+    expect(presenceEvents(input(QUEUED), input(writing('a')))).toEqual([{ type: 'firstToken' }])
+  })
+
+  it.each([describePreStreamFailure(new AiQueueError('full')), QUEUE_LEFT])(
+    'sair da fila não é falha de conexão',
+    (failure) => {
+      expect(presenceEvents(input(QUEUED), input(failed(failure)))).toEqual([
+        { type: 'tutorFailed', offline: false },
+      ])
+    },
+  )
 })

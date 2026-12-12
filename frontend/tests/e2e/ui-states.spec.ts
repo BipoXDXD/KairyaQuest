@@ -408,6 +408,23 @@ const SETUP: Partial<Record<GalleryCaseId, (page: Page, locale: Locale) => Promi
     await expect(page.getByTestId('reminders-enable')).toBeEnabled()
     await expect(page.getByTestId('reminders-enable')).not.toHaveAttribute('aria-busy', 'true')
   },
+  // O aviso nasce invisível, e só o texto visível tem contraste a medir.
+  'ai-queue-next': async (page) => {
+    await expect(page.getByText('Você é o próximo.')).toBeVisible()
+  },
+  'ai-queue-ahead': async (page, locale) => {
+    await expect(
+      page.getByText(locale === 'en' ? '2 people ahead of you.' : '2 pessoas na sua frente.'),
+    ).toBeVisible()
+  },
+  'error-boundary-render': async (page) => {
+    await expect(page.getByRole('button', { name: 'Recarregar área' })).toBeVisible()
+  },
+  'error-boundary-load': async (page, locale) => {
+    await expect(
+      page.getByRole('button', { name: locale === 'en' ? 'Reload page' : 'Recarregar página' }),
+    ).toBeVisible()
+  },
 }
 
 async function lembretesProntos(page: Page, testId: string, texto = ''): Promise<void> {

@@ -50,6 +50,8 @@ export function RequestEvaluationProposalCard({
     outcomeRef,
     announcement,
     confirmResult,
+    waiting,
+    cancelWaiting,
   } = useProposalDecisionFeedback(
     action,
     keys,
@@ -139,6 +141,7 @@ export function RequestEvaluationProposalCard({
           errorCode={action.error_code}
           target={t('tutoring.requestEvaluation.target', { mission: missionLabel })}
           decision={decision}
+          queue={{ waiting, onCancel: cancelWaiting }}
           onConfirm={confirm}
           onReject={reject}
           onRefresh={onRefresh}

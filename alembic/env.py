@@ -1,15 +1,17 @@
 """Ambiente do Alembic. A URL vem da configuracao, nunca do alembic.ini."""
 
 from logging.config import fileConfig
+from typing import Any
 
 from alembic import context
-from sqlalchemy import make_url, pool
+from sqlalchemy import event, make_url, pool
 
 # Importados pelo efeito colateral de registrar as tabelas no `Base.metadata`:
 # sem eles, o `target_metadata` do autogenerate nao conheceria a tutoria.
 import kairyaquest.modules.ai_usage.models  # noqa: F401
 import kairyaquest.modules.flashcards.models  # noqa: F401
 import kairyaquest.modules.missions.models  # noqa: F401
+import kairyaquest.modules.operations.models  # noqa: F401
 import kairyaquest.modules.privacy.models  # noqa: F401
 import kairyaquest.modules.progression.models  # noqa: F401
 import kairyaquest.modules.reminders.models  # noqa: F401
@@ -65,14 +67,30 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _limitar_espera_por_trava(conexao_dbapi: Any, _registro: object) -> None:
+    """Desiste em 5 s de uma tabela em uso, em vez de enfileirar atras de si toda
+    consulta nova a ela. Nao e um teto de duracao: a migracao longa segue livre.
+
+    Em `autocommit`, para valer em todas as transacoes da sessao.
+    """
+    autocommit_anterior = conexao_dbapi.autocommit
+    conexao_dbapi.autocommit = True
+    try:
+        conexao_dbapi.execute("SET lock_timeout = '5s'")
+    finally:
+        conexao_dbapi.autocommit = autocommit_anterior
+
+
 def run_migrations_online() -> None:
     """A engine nasce pela MESMA fabrica da aplicacao, e nao por
     `engine_from_config`: e o que da a migracao a mesma configuracao de
     conexao que a aplicacao usa -- a sessao em UTC, hoje. O `alembic.ini` nao
     tem chave `sqlalchemy.*` nenhuma (a URL vem de `_url()`), entao o
     `engine_from_config` do template nao trazia nada que se perca aqui."""
-    # Sem `limites`, de proposito: a migracao nao tem tetos de sessao (ADR 0001).
+    # Sem `limites`, de proposito: nem comando nem transacao da migracao tem teto
+    # (ADR 0001). So a espera por trava e limitada.
     connectable = create_engine_from_url(_url(), poolclass=pool.NullPool)
+    event.listen(connectable, "connect", _limitar_espera_por_trava)
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():

@@ -15,6 +15,7 @@ from kairyaquest.core.errors import ProvedorNaoConfiguradoError
 from kairyaquest.modules.ai_usage.domain import AIPolicy
 from kairyaquest.modules.ai_usage.errors import (
     AILimitExceededError,
+    AIRequestTooLargeError,
     AIReservationConflictError,
     AIUnavailableError,
 )
@@ -141,6 +142,13 @@ def register_flashcards_exception_handlers(app: FastAPI) -> None:
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             content={"detail": str(exc), "code": exc.code},
             headers={"Retry-After": str(exc.retry_after)},
+        )
+
+    @app.exception_handler(AIRequestTooLargeError)
+    def _ai_too_large(_request: Request, exc: AIRequestTooLargeError) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={"detail": str(exc), "code": exc.code},
         )
 
     @app.exception_handler(AIReservationConflictError)

@@ -1,5 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
+import { COTA_DA_KAIRYA } from './layoutData'
 import { meReadFromSeed } from './auth'
 import { test } from './saudacaoJaVista'
 import { diaRelativo, instanteRelativo, isoUtc } from './datas'
@@ -52,6 +53,7 @@ async function fixtures(
       },
     ],
     '/api/tutoring/status': { available },
+    '/api/ai/quota': COTA_DA_KAIRYA,
     '/api/tutoring/messages': history,
     '/api/plans/current': { plan: null, streak: 0, days_to_milestone: 7 },
     '/api/cycle': {

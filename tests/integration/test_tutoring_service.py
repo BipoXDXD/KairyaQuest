@@ -12,7 +12,8 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, event, func, select
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session, sessionmaker
 
 from integration.conftest import (
@@ -36,6 +37,7 @@ from integration.provedor_falso import (
     Texto,
     dados_do_contexto,
 )
+from integration.test_missions_listagem_consultas import contando_consultas
 from kairyaquest.core.errors import MensagemEmAndamentoError, OperacaoReutilizadaError
 from kairyaquest.modules.ai_usage.domain import AIRequestKind, AIReservationState
 from kairyaquest.modules.ai_usage.errors import AIReservationNotFoundError
@@ -46,11 +48,22 @@ from kairyaquest.modules.missions.cycle_service import (
     NovaEspecial,
     criar_plano,
 )
-from kairyaquest.modules.missions.domain import MissionType
+from kairyaquest.modules.missions.domain import (
+    MissionState,
+    MissionType,
+    MotivoDoReagendamento,
+    OrigemDoReagendamento,
+)
 from kairyaquest.modules.missions.models import Mission
-from kairyaquest.modules.missions.service import concluir_missao, iniciar_missao
+from kairyaquest.modules.missions.service import (
+    concluir_missao,
+    iniciar_missao,
+    listar_missoes,
+    reagendar_missao,
+)
 from kairyaquest.modules.progression.models import XpEntry
-from kairyaquest.modules.tutoring.context import TETO_DO_QUE_MUDA
+from kairyaquest.modules.progression.service import ler_progresso
+from kairyaquest.modules.tutoring.context import TETO_DO_QUE_MUDA, montar_turno
 from kairyaquest.modules.tutoring.domain import (
     RESPOSTA_LONGA,
     CodigoDoStream,
@@ -74,6 +87,7 @@ from kairyaquest.modules.tutoring.provider import (
 )
 from kairyaquest.modules.tutoring.service import (
     FOLGA_DO_ORFAO,
+    MAX_AVULSAS_NO_CONTEXTO,
     EventoDoTurno,
     JaRespondida,
     ParaGerar,
@@ -82,6 +96,7 @@ from kairyaquest.modules.tutoring.service import (
     RespostaFalhou,
     Trecho,
     Tutoria,
+    ler_avulsas_abertas,
     listar_mensagens,
     preparar_turno,
     transmitir,
@@ -1609,3 +1624,169 @@ def _completa(
 
 def _falas(preparo: ParaGerar) -> list[tuple[str, str]]:
     return [(m.papel, m.texto) for m in preparo.turno.mensagens]
+
+
+# --- O turno le so as avulsas abertas ----------------------------------------
+
+
+def _avulsa(indice: int, *, prazo: datetime, concluida: bool = False) -> Mission:
+    return Mission(
+        user_id=ESTUDANTE,
+        instructions=f"Avulsa {indice}",
+        completion_criterion="Resumo entregue",
+        difficulty=2,
+        estimated_minutes=30,
+        deadline=prazo,
+        mission_type=MissionType.AVULSA,
+        state=MissionState.CONCLUIDA if concluida else MissionState.PENDENTE,
+        completed_at=AGORA if concluida else None,
+    )
+
+
+def _semear_avulsas(session: Session, *, concluidas: int, abertas: int) -> list[int]:
+    """Os ids das abertas na ordem esperada: prazo e, no empate, `id`."""
+    session.add_all(
+        _avulsa(n, prazo=AGORA - timedelta(hours=n), concluida=True)
+        for n in range(concluidas)
+    )
+    # Prazos em ordem inversa da criacao, com empates de dois em dois.
+    novas = [
+        _avulsa(n, prazo=AGORA + timedelta(days=(abertas - n) // 2))
+        for n in range(abertas)
+    ]
+    session.add_all(novas)
+    session.flush()
+    chaves = sorted((m.deadline or AGORA, m.id) for m in novas)
+    session.expunge_all()
+    return [id_ for _, id_ in chaves]
+
+
+def test_o_turno_leva_so_as_abertas_sem_ler_as_concluidas(
+    session: Session, tutoria: Tutoria
+) -> None:
+    abertas = _semear_avulsas(session, concluidas=500, abertas=3)
+    lidas: list[int] = []
+
+    def registrar(missao: Mission, _contexto: object) -> None:
+        lidas.append(missao.id)
+
+    event.listen(Mission, "load", registrar)
+    try:
+        preparo = _para_gerar(
+            preparar_turno(
+                session,
+                user_id=ESTUDANTE,
+                client_message_id="avulsas-abertas",
+                conteudo="oi",
+                tutoria=tutoria,
+                clock=lambda: AGORA,
+            )
+        )
+    finally:
+        event.remove(Mission, "load", registrar)
+    pendentes = dados_do_contexto(preparo.turno.contexto)["pending_missions"]
+    assert [missao["id"] for missao in pendentes] == abertas
+    assert lidas == abertas
+
+
+def test_as_abertas_so_leem_a_missao_e_o_historico_de_prazos(session: Session) -> None:
+    abertas = _semear_avulsas(session, concluidas=2, abertas=3)
+    with contando_consultas(session.connection()) as consultas:
+        missoes = ler_avulsas_abertas(session, ESTUDANTE)
+        assert [len(m.reschedules) for m in missoes] == [0, 0, 0]
+    # A missao e os reagendamentos, que o texto do turno conta.
+    assert len(consultas) == 2
+    assert [m.id for m in missoes] == abertas
+    for relacao in ("evidence", "evaluation", "focus_sessions"):
+        with pytest.raises(InvalidRequestError, match=relacao):
+            getattr(missoes[0], relacao)
+
+
+def test_o_texto_do_turno_e_o_mesmo_da_listagem_completa(session: Session) -> None:
+    abertas = _semear_avulsas(
+        session, concluidas=5, abertas=MAX_AVULSAS_NO_CONTEXTO - 1
+    )
+    session.add(_avulsa(99, prazo=AGORA + timedelta(days=90)))
+    session.flush()
+    iniciar_missao(session, ESTUDANTE, abertas[0], "op-inicio", clock=lambda: AGORA)
+    for dias, motivo in (
+        (91, MotivoDoReagendamento.DIFICULDADE),
+        (92, MotivoDoReagendamento.FALTA_DE_TEMPO),
+    ):
+        reagendar_missao(
+            session,
+            ESTUDANTE,
+            abertas[1],
+            f"reag-{dias}",
+            novo_prazo=AGORA + timedelta(days=dias),
+            motivo=motivo,
+            origem=OrigemDoReagendamento.USUARIO,
+            clock=lambda: AGORA,
+        )
+    session.expunge_all()
+
+    def contexto(pendentes: list[Mission]) -> str:
+        turno = montar_turno(
+            persona="persona",
+            agora=AGORA,
+            pendentes=pendentes,
+            progresso=ler_progresso(session, ESTUDANTE),
+            historico=[],
+        )
+        return turno.contexto
+
+    novo = contexto(ler_avulsas_abertas(session, ESTUDANTE))
+    session.expunge_all()
+    antigo = contexto(
+        [
+            missao
+            for missao in listar_missoes(session, ESTUDANTE)
+            if missao.state is not MissionState.CONCLUIDA
+        ]
+    )
+    assert novo == antigo
+    assert '"reschedule_count": 2' in novo
+
+
+def test_o_turno_le_no_maximo_sessenta_abertas_as_de_prazo_menor(
+    session: Session,
+) -> None:
+    abertas = _semear_avulsas(
+        session, concluidas=0, abertas=MAX_AVULSAS_NO_CONTEXTO + 3
+    )
+    lidas = [m.id for m in ler_avulsas_abertas(session, ESTUDANTE)]
+    assert MAX_AVULSAS_NO_CONTEXTO == 60
+    assert lidas == abertas[:60]
+
+
+@pytest.mark.parametrize("excesso", [0, 3])
+def test_o_turno_conta_as_abertas_que_nao_leu(
+    session: Session, tutoria: Tutoria, excesso: int
+) -> None:
+    total = MAX_AVULSAS_NO_CONTEXTO + excesso
+    _semear_avulsas(session, concluidas=2, abertas=total)
+    preparo = _para_gerar(
+        preparar_turno(
+            session,
+            user_id=ESTUDANTE,
+            client_message_id="avulsas-demais",
+            conteudo="oi",
+            tutoria=tutoria,
+            clock=lambda: AGORA,
+        )
+    )
+    contexto = dados_do_contexto(preparo.turno.contexto)
+    na_lista = len(contexto["pending_missions"])
+    assert contexto.get("pending_missions_omitted", 0) == total - na_lista
+
+
+def test_abertas_nao_incluem_o_ciclo_nem_outro_aluno(session: Session) -> None:
+    (minha,) = _semear_avulsas(session, concluidas=0, abertas=1)
+    outro = User(display_name="Outro")
+    session.add(outro)
+    session.flush()
+    alheia = _avulsa(1, prazo=AGORA)
+    alheia.user_id = outro.id
+    session.add(alheia)
+    _diaria_iniciada(session, _QUARTA, _QUARTA_23H50)
+    assert [m.id for m in ler_avulsas_abertas(session, ESTUDANTE)] == [minha]

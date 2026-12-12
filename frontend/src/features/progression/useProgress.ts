@@ -64,7 +64,7 @@ export function useProgress(): UseProgressResult {
   useEffect(() => {
     const id = (requestId.current += 1)
     const controller = new AbortController()
-    requestJson<unknown>('/progress', controller.signal)
+    requestJson('/progress', controller.signal)
       .then(parseProgress)
       .then((progress) => {
         if (requestId.current !== id) {
@@ -85,7 +85,7 @@ export function useProgress(): UseProgressResult {
 
   const refresh = useCallback(() => {
     const id = (requestId.current += 1)
-    requestJson<unknown>('/progress')
+    requestJson('/progress')
       .then(parseProgress)
       .then((progress) => {
         if (requestId.current !== id) {

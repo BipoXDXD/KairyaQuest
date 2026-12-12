@@ -1,6 +1,16 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
+import {
+  queueFailureText,
+  QueueNotice,
+  quotaBlocks,
+  QuotaLine,
+  type AiQuota,
+} from '../../shared/ai'
 import { ApiError } from '../../shared/api/client'
 import type { MessageKey } from '../../shared/i18n/catalog'
+import { FailureMessage } from '../../shared/i18n/FailureMessage'
+import { aiLimitText, type FailureText, isDailyWait } from '../../shared/i18n/failureText'
+import { limitReachedKey } from '../../shared/i18n/limitText'
 import { useT } from '../../shared/i18n/useT'
 import { Button, Field, Panel, StatusLine } from '../../shared/ui'
 import {
@@ -22,6 +32,11 @@ export interface SuggestionEditorProps {
   decks: Array<{ id: number; title: string }>
   writeStatus: DraftWriteStatus
   generating: boolean
+  /** Quantos estão na frente na fila da Kairya, ou `null` fora da espera. */
+  waiting: number | null
+  quota: AiQuota | null
+  /** Este mesmo pedido já saiu, e não se sabe se o servidor tem a resposta. */
+  resultUnknown: boolean
   saving: boolean
   error: unknown
   successCount: number | null
@@ -33,6 +48,7 @@ export interface SuggestionEditorProps {
   ) => void
   onRemoveCandidate: (id: string) => void
   onGenerate: () => Promise<boolean> | boolean
+  onCancelWaiting: () => void
   onSaveSelected: () => Promise<boolean> | boolean
 }
 
@@ -42,7 +58,21 @@ const TEXT_ERROR_KEY: Record<TextValidationError, MessageKey> = {
   invalidChars: 'flashcards.editor.error.invalidChars',
 }
 
+/** A fila, ou um limite que não é o do dia: a causa, e que o texto ficou guardado. */
+function suggestionFailure(error: unknown): (FailureText & { left?: true }) | null {
+  if (
+    error instanceof ApiError &&
+    error.code === 'ai_limit_exceeded' &&
+    !isDailyWait(error.retryAfterSeconds)
+  ) {
+    return { message: aiLimitText(error).message, recovery: 'ai.queue.saved.source' }
+  }
+  return queueFailureText(error, 'ai.queue.saved.source')
+}
+
 function suggestionErrorKey(error: unknown, hasCandidates: boolean): MessageKey {
+  const limit = limitReachedKey(error)
+  if (limit !== null) return limit
   if (error instanceof FlashcardValidationError) {
     return hasCandidates
       ? 'flashcards.suggestions.error.selection'
@@ -52,7 +82,9 @@ function suggestionErrorKey(error: unknown, hasCandidates: boolean): MessageKey 
     return 'flashcards.page.frozen'
   }
   if (error instanceof ApiError) {
-    if (error.status === 429) return 'flashcards.suggestions.error.dailyLimit'
+    if (error.code === 'ai_limit_exceeded') return 'flashcards.suggestions.error.dailyLimit'
+    if (error.code === 'ai_request_too_large') return 'flashcards.suggestions.error.tooLarge'
+    if (error.code === 'rate_limited') return 'flashcards.suggestions.error.rateLimited'
     if (error.status === 503) return 'flashcards.suggestions.error.unavailable'
   }
   return hasCandidates
@@ -65,6 +97,9 @@ export function SuggestionEditor({
   decks,
   writeStatus,
   generating,
+  waiting,
+  quota,
+  resultUnknown,
   saving,
   error,
   successCount,
@@ -73,10 +108,16 @@ export function SuggestionEditor({
   onUpdateCandidate,
   onRemoveCandidate,
   onGenerate,
+  onCancelWaiting,
   onSaveSelected,
 }: SuggestionEditorProps) {
   const t = useT()
   const titleId = useId()
+  const quotaId = useId()
+  const generateButton = useRef<HTMLButtonElement>(null)
+  // A cota segura um pedido novo, e nunca o reenvio que pode só buscar a resposta.
+  const blocked = quotaBlocks(quota) && !generating && !resultUnknown
+  const failure = suggestionFailure(error)
   const [attemptedGenerate, setAttemptedGenerate] = useState(false)
   const [attemptedSave, setAttemptedSave] = useState(false)
 
@@ -96,6 +137,7 @@ export function SuggestionEditor({
 
   async function handleGenerate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (blocked) return
     setAttemptedGenerate(true)
     const ok = await onGenerate()
     if (ok) {
@@ -189,12 +231,23 @@ export function SuggestionEditor({
             )}
           </Field>
 
+          {waiting !== null && (
+            <QueueNotice
+              ahead={waiting}
+              onCancel={onCancelWaiting}
+              returnFocusTo={generateButton}
+            />
+          )}
+          <QuotaLine id={quotaId} quota={quota} />
           <div>
             <Button
+              ref={generateButton}
               type="submit"
               variant="secondary"
+              data-testid="suggestions-generate"
               loading={generating}
-              disabled={frozen || saving}
+              disabled={frozen || saving || blocked}
+              aria-describedby={quota === null ? undefined : quotaId}
             >
               {t(
                 generating
@@ -206,8 +259,15 @@ export function SuggestionEditor({
         </form>
 
         {error !== null && (
-          <p role="alert" className="text-sm text-feedback-danger">
-            {t(suggestionErrorKey(error, draft.candidates.length > 0))}
+          <p
+            role="alert"
+            className={`text-sm ${failure?.left === true ? 'text-text-primary' : 'text-feedback-danger'}`}
+          >
+            {failure !== null ? (
+              <FailureMessage failure={failure} />
+            ) : (
+              t(suggestionErrorKey(error, draft.candidates.length > 0))
+            )}
           </p>
         )}
 

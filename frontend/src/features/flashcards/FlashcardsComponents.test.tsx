@@ -492,6 +492,23 @@ describe('flashcards componentes', () => {
     fireEvent.change(screen.getByLabelText('Pergunta'), { target: { value: 'Nova edicao' } })
     expect(onChange).toHaveBeenCalledWith({ question: 'Nova edicao' })
 
+    view.rerender(
+      <CardEditor
+        draft={editDraft}
+        decks={[]}
+        writeStatus="saved"
+        submitting={false}
+        error={new ApiError('teto', 422, 'limite_de_cartoes', { kind: 'http' })}
+        successMessage={null}
+        frozen={false}
+        onChange={onChange}
+        onModeCreateDeck={onModeCreateDeck}
+        onModeCreateCard={onModeCreateCard}
+        onSubmit={onSubmit}
+      />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('5.000 cartões ativos')
+
     const audit = await axe.run(view.container)
     expect(audit.violations).toEqual([])
 
@@ -524,6 +541,10 @@ describe('flashcards componentes', () => {
 
     const view = renderWithI18n(
       <SuggestionEditor
+        waiting={null}
+        quota={null}
+        resultUnknown={false}
+        onCancelWaiting={vi.fn()}
         draft={emptySuggestionDraft(1)}
         decks={[{ id: 1, title: 'Algoritmos' }]}
         writeStatus="saving"
@@ -560,7 +581,19 @@ describe('flashcards componentes', () => {
 
     // Erros 429, 503, frozen e generic
     for (const [err, msg] of [
-      [new ApiError('429', 429, 'limite', { kind: 'http' }), 'Limite diário'],
+      [new ApiError('429', 429, 'ai_limit_exceeded', { retryAfterSeconds: 3600 }), 'Limite diário'],
+      [
+        new ApiError('429', 429, 'ai_limit_exceeded', { retryAfterSeconds: 20 }),
+        'limite de uso por agora',
+      ],
+      [new ApiError('429', 429, 'ai_limit_exceeded'), 'limite de uso. Seu texto'],
+      [
+        new ApiError('422', 422, 'ai_request_too_large'),
+        'Este texto é longo demais para a Kairya. Encurte e tente de novo.',
+      ],
+      [new ApiError('429', 429, 'rate_limited'), 'Muitos pedidos ao mesmo tempo.'],
+      [new ApiError('422', 422, 'limite_de_cartoes'), 'Arquive cartões'],
+      [new ApiError('429', 429, 'outro'), 'Não foi possível gerar sugestões'],
       [new ApiError('503', 503, 'indisp', { kind: 'http' }), 'Serviço de sugestões indisponível'],
       [new SyncBlockedByUpdateError(), 'Atualização em andamento'],
       [new ApiError('500', 500, null, { kind: 'http' }), 'Não foi possível gerar sugestões'],
@@ -568,6 +601,10 @@ describe('flashcards componentes', () => {
     ] as const) {
       view.rerender(
         <SuggestionEditor
+          waiting={null}
+          quota={null}
+          resultUnknown={false}
+          onCancelWaiting={vi.fn()}
           draft={emptySuggestionDraft(1)}
           decks={[{ id: 1, title: 'Algoritmos' }]}
           writeStatus="error"
@@ -598,6 +635,10 @@ describe('flashcards componentes', () => {
     }
     view.rerender(
       <SuggestionEditor
+        waiting={null}
+        quota={null}
+        resultUnknown={false}
+        onCancelWaiting={vi.fn()}
         draft={draftWithCandidates}
         decks={[{ id: 1, title: 'Algoritmos' }]}
         writeStatus="saved"
@@ -618,6 +659,10 @@ describe('flashcards componentes', () => {
 
     view.rerender(
       <SuggestionEditor
+        waiting={null}
+        quota={null}
+        resultUnknown={false}
+        onCancelWaiting={vi.fn()}
         draft={{ ...draftWithCandidates, deckId: 1 }}
         decks={[{ id: 1, title: 'Algoritmos' }]}
         writeStatus="saved"

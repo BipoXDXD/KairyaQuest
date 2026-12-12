@@ -132,12 +132,14 @@ def _turno(
     pergunta_id: int | None = None,
     evolucao: Evolucao | None = None,
     materias: Sequence[MateriaContexto] = (),
+    fora_da_lista: int = 0,
 ) -> Turno:
     """O turno com uma pergunta "oi" no fim, como o servico monta."""
     return montar_turno(
         persona="P",
         agora=agora,
         pendentes=pendentes,
+        pendentes_fora_da_lista=fora_da_lista,
         progresso=progresso,
         historico=[_msg(Papel.USUARIO, "oi")] if historico is None else historico,
         tardias=tardias,
@@ -1344,6 +1346,23 @@ def test_saem_as_pendentes_de_prazo_mais_distante_e_a_conta_fica() -> None:
     uma = len(como_dado(contexto["pending_missions"][0]))
     folga = TETO_DO_QUE_MUDA - tamanho_do_que_muda(turno)
     assert 0 <= folga < 2 * uma
+
+
+@pytest.mark.parametrize(("instrucao", "corta"), [("i", False), ("i" * 500, True)])
+def test_a_conta_das_omitidas_soma_as_que_nem_foram_lidas(
+    instrucao: str, corta: bool
+) -> None:
+    turno = _turno(
+        pendentes=[_pendente(id=n, instructions=instrucao) for n in range(1, 61)],
+        historico=[_msg(Papel.USUARIO, "p" * (4_000 if corta else 1))],
+        fora_da_lista=7,
+    )
+
+    contexto = _contexto_json(turno)
+    ficaram = len(contexto["pending_missions"])
+    assert (ficaram < 60) is corta
+    assert contexto["pending_missions_omitted"] == 67 - ficaram
+    assert tamanho_do_que_muda(turno) <= TETO_DO_QUE_MUDA
 
 
 def _turno_mais_cheio(idioma: Idioma, instrucoes: int) -> Turno:

@@ -36,7 +36,7 @@ function parseServerLocale(value: unknown): ServerLocale {
  * so vira `unknown`.
  */
 export async function fetchMe(signal?: AbortSignal): Promise<Me> {
-  const body = await requestJson<unknown>('/me', signal)
+  const body = await requestJson('/me', signal)
   if (typeof body !== 'object' || body === null || !('display_name' in body)) {
     throw formatError()
   }
@@ -57,5 +57,5 @@ function formatError(): ApiError {
  * `GET` e nao e lido: quem chama ja sabe o idioma que mandou.
  */
 export async function saveLocale(locale: Locale): Promise<void> {
-  await patchJson<unknown>('/me', { locale }, { timeoutMs: MUTATION_TIMEOUT_MS })
+  await patchJson('/me', { locale }, { timeoutMs: MUTATION_TIMEOUT_MS })
 }

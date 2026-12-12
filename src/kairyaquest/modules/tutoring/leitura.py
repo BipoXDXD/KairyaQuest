@@ -251,7 +251,10 @@ def ler_com_prazo[E](
             leitores.vivos,
             leitores.teto,
         )
-        raise ProvedorIndisponivelError("leitores do provedor acima do teto")
+        # Nada foi enviado: a falha nao e do pedido do aluno.
+        raise ProvedorIndisponivelError(
+            "leitores do provedor acima do teto", culpa_do_provedor=True
+        )
     try:
         leitor.start()
     except BaseException:

@@ -462,6 +462,41 @@ describe('missões: recuperação e operações privadas', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['conclusão', COMPLETE, 'completion'],
+    ['início', START, 'starting'],
+    ['reagendamento', RESCHEDULE, 'rescheduling'],
+  ] as const)(
+    '%s com resposta inválida continua pendente e reenvia o mesmo operation_id',
+    async (_name, route, part) => {
+      const fetchMock = routeFetch({
+        [route]: (_init, call) =>
+          Response.json(call === 1 ? { ...mission, deadline: undefined } : mission),
+      })
+      const hook = editor()
+      await waitFor(() => expect(hook.result.current.draftReady).toBe(true))
+      const send = () =>
+        act(() => {
+          const { completion, starting, rescheduling } = hook.result.current
+          if (part === 'completion') completion.complete()
+          else if (part === 'starting') starting.start()
+          else rescheduling.reschedule(open.draft)
+        })
+
+      send()
+      await waitFor(() => expect(hook.result.current[part].state.status).toBe('failed'))
+      const [pending] = await listOperations(scopeA)
+      expect(pending?.state).toBe('unknown')
+
+      send()
+      await waitFor(async () => expect(await listOperations(scopeA)).toEqual([]))
+      const ids = requestsTo(fetchMock, route).map(
+        (init) => (jsonBody(init) as { operation_id: string }).operation_id,
+      )
+      expect(ids).toEqual([pending?.operationId, pending?.operationId])
+    },
+  )
+
   it('fingerprint divergente bloqueia recuperação sem substituir o corpo persistido', async () => {
     await seedOperation(
       'mission:7:start',

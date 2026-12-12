@@ -26,6 +26,7 @@ function makeConversation(
     retry: vi.fn(),
     reloadHistory: vi.fn(),
     updateAction: vi.fn(),
+    cancelWaiting: vi.fn(),
     ...overrides,
   }
 }

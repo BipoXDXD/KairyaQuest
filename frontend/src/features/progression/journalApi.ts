@@ -163,6 +163,6 @@ export async function fetchStudyJournal(
   if (cursor !== null) {
     query.set('cursor', cursor)
   }
-  const raw = await requestJson<unknown>(`/progress/journal?${query.toString()}`, signal)
+  const raw = await requestJson(`/progress/journal?${query.toString()}`, signal)
   return parseJournalPage(raw)
 }

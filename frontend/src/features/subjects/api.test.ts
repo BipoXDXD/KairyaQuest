@@ -138,3 +138,73 @@ describe('features/subjects/api', () => {
     await expect(removeSubjectLink(scope, 1, 0)).rejects.toThrow(RangeError)
   })
 })
+
+const sampleLink = { id: 10, mission_id: 5, deck_id: null, title: 'Lista 1' }
+const richSubject = {
+  ...sampleSubject,
+  prerequisites: [2],
+  blocked_by: [{ id: 2, title: 'Pré-cálculo' }],
+  links: [sampleLink],
+}
+
+describe.each([
+  ['listSubjects', 'GET /api/subjects', [richSubject], () => listSubjects(scope)],
+  ['createSubject', 'POST /api/subjects', richSubject, () => createSubject(scope, { title: 'C' })],
+  ['updateSubject', 'PATCH /api/subjects/1', richSubject, () => updateSubject(scope, 1, {})],
+  [
+    'updateSubjectPrerequisites',
+    'PUT /api/subjects/1/prerequisites',
+    richSubject,
+    () => updateSubjectPrerequisites(scope, 1, [2]),
+  ],
+  [
+    'addSubjectLink',
+    'POST /api/subjects/1/links',
+    sampleLink,
+    () => addSubjectLink(scope, 1, { mission_id: 5 }),
+  ],
+  [
+    'removeSubjectLink',
+    'DELETE /api/subjects/1/links/10',
+    { id: 10, subject_id: 1, deleted: true },
+    () => removeSubjectLink(scope, 1, 10),
+  ],
+  [
+    'archiveSubject',
+    'DELETE /api/subjects/1',
+    { id: 1, archived_at: '2026-12-07T11:00:00Z' },
+    () => archiveSubject(scope, 1),
+  ],
+] as [string, string, object, () => Promise<unknown>][])(
+  '%s confere a resposta',
+  (_name, route, response, call) => {
+    it('a resposta de exemplo passa inteira', async () => {
+      routeFetch({ [route]: () => Response.json(response) })
+      expect(await call()).toEqual(response)
+    })
+
+    it('sem qualquer campo obrigatório, é erro de formato', async () => {
+      const [item] = Array.isArray(response) ? (response as object[]) : [response]
+      for (const field of Object.keys(item)) {
+        const broken = { ...item, [field]: undefined }
+        routeFetch({ [route]: () => Response.json(Array.isArray(response) ? [broken] : broken) })
+        await expect(call(), field).rejects.toMatchObject({ kind: 'format' })
+      }
+    })
+  },
+)
+
+describe('opções de vínculo', () => {
+  it.each([
+    ['missões', 'GET /api/missions', [{ id: 5 }], () => listLinkableMissions(scope)],
+    [
+      'baralhos',
+      'GET /api/flashcards/decks?limit=100',
+      { items: [{ id: 8 }] },
+      () => listLinkableDecks(scope),
+    ],
+  ])('%s sem título é erro de formato', async (_name, route, response, call) => {
+    routeFetch({ [route]: () => Response.json(response) })
+    await expect(call()).rejects.toMatchObject({ kind: 'format' })
+  })
+})

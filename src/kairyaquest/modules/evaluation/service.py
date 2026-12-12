@@ -160,14 +160,18 @@ def avaliar_missao(
     inesperada: Exception | None = None
     outcome = AIOutcome.UNKNOWN
     observado: AIObservedUsage | None = None
+    # So a falha declarada do provedor, sem resposta, devolve o pedido ao aluno.
+    devolver = False
     try:
         inicio = clock()
         try:
             chamada = tutoria.provedor.avaliar(turno, FERRAMENTA_DA_AVALIACAO)
-        except TempoEsgotadoError:
+        except TempoEsgotadoError as erro:
             falha = FalhaDaAvaliacao.TEMPO_ESGOTADO
-        except ProvedorIndisponivelError:
+            devolver = erro.devolve_o_pedido
+        except ProvedorIndisponivelError as erro:
             falha = FalhaDaAvaliacao.PROVEDOR_INDISPONIVEL
+            devolver = erro.devolve_o_pedido
         except Exception as erro:
             # Qualquer outra excecao do provedor (um defeito do SDK, um erro de
             # decodificacao) tambem e falha do outro lado: gravada, para a
@@ -235,6 +239,8 @@ def avaliar_missao(
             reservation_id=reserva_id,
             outcome=outcome,
             observado=observado,
+            # Se gravar a falha falhou, o desfecho ficou desconhecido.
+            devolver=devolver and outcome is AIOutcome.FAILED,
             clock=clock,
         )
     return _reconstruir(fabrica, mission_id)
@@ -246,6 +252,7 @@ def _finalizar_ia(
     reservation_id: UUID,
     outcome: AIOutcome,
     observado: AIObservedUsage | None,
+    devolver: bool,
     clock: Clock,
 ) -> None:
     with fabrica() as session:
@@ -255,6 +262,7 @@ def _finalizar_ia(
             outcome=outcome,
             observed_usage=observado,
             clock=clock,
+            refund_user_request=devolver,
         )
         session.commit()
 

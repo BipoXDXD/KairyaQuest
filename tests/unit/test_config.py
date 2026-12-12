@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from kairyaquest.core.config import ConfiguracaoDeEmail, Settings
+from kairyaquest.core.config import (
+    ConfiguracaoDeAuth,
+    ConfiguracaoDeEmail,
+    ConfiguracaoDeOperacao,
+    Settings,
+)
 from kairyaquest.core.configuracao_de_teste import ConfiguracaoDeTeste
 
 # A raiz do repositorio, onde mora o `.env.example`.
@@ -654,3 +659,96 @@ def test_o_env_example_traz_o_push_desligado() -> None:
         "KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY": "",
         "KAIRYAQUEST_PUSH_CONTACT_URL": "",
     }
+
+
+def test_operacao_vem_desligada_e_sem_contato(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = _settings_do_arquivo(
+        monkeypatch, tmp_path, "KAIRYAQUEST_CONTACT_EMAIL=\n"
+    )
+    assert settings.contact_email is None
+    assert settings.alerts_enabled is False
+    assert settings.retention_enabled is False
+    assert settings.auth_require_trusted_proxy is False
+
+
+def test_alertas_ligados_exigem_contato() -> None:
+    with pytest.raises(ValidationError, match="contact_email"):
+        ConfiguracaoDeOperacao(_env_file=None, alerts_enabled=True)
+
+
+def test_alertas_ligados_com_contato_sao_aceitos() -> None:
+    config = ConfiguracaoDeOperacao(
+        _env_file=None, alerts_enabled=True, contact_email="avisos@example.org"
+    )
+    assert config.contact_email == "avisos@example.org"
+
+
+@pytest.mark.parametrize(
+    "contato",
+    [
+        "sem-arroba.example.org",
+        "avisos@example.org\n",
+        "avisos@example.org\r\nBcc: outra@example.org",
+        "avi\x00sos@example.org",
+    ],
+)
+def test_contato_invalido_e_recusado_sem_expor_o_valor(contato: str) -> None:
+    with pytest.raises(ValidationError) as erro:
+        ConfiguracaoDeOperacao(_env_file=None, contact_email=contato)
+    assert erro.value.errors()[0]["loc"] == ("contact_email",)
+    assert "input_value" not in str(erro.value)
+
+
+@pytest.mark.parametrize("ips", [(), ("127.0.0.1",), ("::1",), ("127.0.0.1", "::1")])
+def test_proxy_obrigatorio_recusa_lista_que_nao_serve(ips: tuple[str, ...]) -> None:
+    with pytest.raises(ValidationError, match="auth_trusted_proxy_ips"):
+        ConfiguracaoDeAuth(
+            _env_file=None,
+            auth_require_trusted_proxy=True,
+            auth_trusted_proxy_ips=ips,
+        )
+
+
+def test_proxy_obrigatorio_aceita_endereco_fora_do_loopback() -> None:
+    config = ConfiguracaoDeAuth(
+        _env_file=None,
+        auth_require_trusted_proxy=True,
+        auth_trusted_proxy_ips=("127.0.0.1", "172.30.0.2"),
+    )
+    assert config.auth_trusted_proxy_ips == ("127.0.0.1", "172.30.0.2")
+
+
+def test_prazo_de_conexao_do_banco(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    padrao = _settings_do_arquivo(monkeypatch, tmp_path, "")
+    assert padrao.db_connect_timeout_seconds == 3
+    # Zero desliga o prazo na libpq.
+    with pytest.raises(ValidationError) as erro:
+        _settings_do_arquivo(
+            monkeypatch, tmp_path, "KAIRYAQUEST_DB_CONNECT_TIMEOUT_SECONDS=0\n"
+        )
+    assert erro.value.errors()[0]["loc"] == ("db_connect_timeout_seconds",)
+
+
+def test_o_env_example_traz_a_operacao_desligada() -> None:
+    nomes = {
+        "KAIRYAQUEST_CONTACT_EMAIL": "",
+        "KAIRYAQUEST_ALERTS_ENABLED": "false",
+        "KAIRYAQUEST_RETENTION_ENABLED": "false",
+        "KAIRYAQUEST_DB_CONNECT_TIMEOUT_SECONDS": "3",
+    }
+    declaradas = dict(
+        linha.split("=", 1)
+        for linha in (RAIZ / ".env.example").read_text(encoding="utf-8").splitlines()
+        if linha.split("=", 1)[0] in nomes
+    )
+    assert declaradas == nomes
+
+
+def test_a_suite_roda_com_alertas_e_retencao_desligados() -> None:
+    config = ConfiguracaoDeOperacao()
+    assert config.alerts_enabled is False
+    assert config.retention_enabled is False

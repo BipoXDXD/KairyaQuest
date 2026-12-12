@@ -21,7 +21,7 @@ import type { SessionScope } from '../../shared/types/account'
 import { MAX_DIFFICULTY } from '../../shared/types/mission'
 import { canonicalPlanJson, creationFingerprint } from './planCreationFingerprint'
 import type { WeekChoice } from './planDates'
-import type { Plan, PlanCreateBody } from './types'
+import type { PlanCreateBody } from './types'
 
 /**
  * O teto de cada texto, em unidades UTF-16 (`String.length`): a mesma conta do
@@ -703,7 +703,7 @@ export class WeekPlanDraftSession {
     this.assertCurrent()
     try {
       const data = await this.whileMounted(
-        requestJson<unknown>(
+        requestJson(
           `/plans/receipt?week_start=${encodeURIComponent(entry.body.week_start)}`,
           undefined,
           { scope: this.scope },
@@ -769,7 +769,7 @@ export class WeekPlanDraftSession {
       this.operations.set(operation.operationId, entry)
       try {
         await this.whileMounted(
-          postJson<Plan>('/plans', capturedBody, {
+          postJson('/plans', capturedBody, {
             timeoutMs: MUTATION_TIMEOUT_MS,
             scope: this.scope,
           }),
@@ -807,7 +807,7 @@ export class WeekPlanDraftSession {
       this.operations.set(promoted.operationId, { ...entry, operation: promoted })
       try {
         await this.whileMounted(
-          postJson<Plan>('/plans', entry.body, {
+          postJson('/plans', entry.body, {
             timeoutMs: MUTATION_TIMEOUT_MS,
             scope: this.scope,
           }),

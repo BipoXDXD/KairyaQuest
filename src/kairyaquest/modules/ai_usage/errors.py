@@ -23,6 +23,15 @@ class AILimitExceededError(DomainError):
         self.retry_after = retry_after
 
 
+class AIRequestTooLargeError(DomainError):
+    """O pedido passa do minuto inteiro: esperar nao resolve, so um texto menor."""
+
+    code = "ai_request_too_large"
+
+    def __init__(self) -> None:
+        super().__init__("pedido de IA maior que o limite por minuto")
+
+
 class AIReservationConflictError(DomainError):
     code = "ai_operation_reused"
 

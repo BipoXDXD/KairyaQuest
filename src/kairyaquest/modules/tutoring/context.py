@@ -143,6 +143,7 @@ def montar_turno(
     materias: Sequence[MateriaContexto] = (),
     pergunta_id: int | None = None,
     evolucao: Evolucao | None = None,
+    pendentes_fora_da_lista: int = 0,
 ) -> Turno:
     """O turno inteiro.
 
@@ -166,8 +167,9 @@ def montar_turno(
     os textos de `evolution` (`reduzir_evolucao`); os do plano da proxima
     semana; os do plano atual; as materias; o fim das instrucoes longas das
     pendentes (`_LIMITES_DA_INSTRUCAO`); as mensagens preservadas, da mais antiga
-    para a mais nova; e as pendentes do fim da lista, que `listar_missoes` ordena
-    pelo prazo, com a conta em `pending_missions_omitted`. A pergunta e os
+    para a mais nova; e as pendentes do fim da lista, que vem ordenada
+    pelo prazo, com a conta em `pending_missions_omitted`, que ja comeca nas
+    `pendentes_fora_da_lista` (abertas que quem chama nem leu). A pergunta e os
     numeros nunca saem.
 
     `pergunta_id` e a mensagem que este turno responde. No reenvio ela e antiga
@@ -178,6 +180,9 @@ def montar_turno(
     dados = _dados_do_contexto(
         agora, pendentes, tardias, progresso, ciclo, planos, preferencias, materias
     )
+
+    if pendentes_fora_da_lista:
+        dados["pending_missions_omitted"] = pendentes_fora_da_lista
 
     if evolucao is not None:
         evolucao = reduzir_evolucao(evolucao, TETO_DA_EVOLUCAO)
@@ -225,7 +230,9 @@ def montar_turno(
     if (passou := excesso()) > 0 and missoes:
         ficam = _sem_as_ultimas(missoes, passou)
         dados["pending_missions"] = ficam
-        dados["pending_missions_omitted"] = len(missoes) - len(ficam)
+        dados["pending_missions_omitted"] = (
+            pendentes_fora_da_lista + len(missoes) - len(ficam)
+        )
     return montar()
 
 

@@ -184,7 +184,8 @@ describe('EvaluationPanel -- pedir a avaliacao', () => {
     expect(within(status).getByTestId('evaluation-status-text')).toHaveTextContent(
       'A Kairya está avaliando…',
     )
-    expect(botaoPedir()).toBeDisabled()
+    // Ocupado, mas focável: o foco não se perde no meio do pedido.
+    expect(botaoPedir()).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(botaoPedir())
     expect(requestsTo(fetchMock, KEY)).toHaveLength(1)
 

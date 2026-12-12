@@ -2,7 +2,16 @@ import type { Page } from '@playwright/test'
 import type { CurrentPlan } from '../../src/features/campaigns/types'
 import type { MessageRead } from '../../src/features/tutoring/types'
 import type { Mission } from '../../src/shared/types/mission'
-import { diaRelativo } from './datas'
+import { diaRelativo, instanteRelativo, isoUtc } from './datas'
+
+/** Os pedidos do dia à Kairya, que a conversa lê ao abrir. */
+export const COTA_DA_KAIRYA = {
+  limit: 100,
+  used: 0,
+  remaining: 100,
+  resets_at: isoUtc(instanteRelativo(1, 0)),
+  service_exhausted: false,
+}
 
 // Respostas GET determinísticas para os cenários de apresentação (layout e
 // fontes): o conteúdo não depende da ordem dos cenários do banco. O resto das
@@ -16,6 +25,7 @@ export async function layoutData(
   const responses: Record<string, unknown> = {
     '/api/missions': missions,
     '/api/tutoring/status': { available: true },
+    '/api/ai/quota': COTA_DA_KAIRYA,
     '/api/tutoring/messages': history,
     '/api/plans/current': plan,
     '/api/cycle': {

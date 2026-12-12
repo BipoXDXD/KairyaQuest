@@ -27,7 +27,6 @@ import { MAX_DIFFICULTY } from '../../shared/types/mission'
 import { Badge, Button, Field, Panel, StatusLine, type StatusTone } from '../../shared/ui'
 import { addCivilDays, weekStartsOf, type WeekChoice } from './planDates'
 import { describePlanFailure, type PlanFailure } from './planFailure'
-import type { Plan } from './types'
 import {
   COUNTER_VISIBLE_FROM,
   MAX_MINUTES,
@@ -707,7 +706,7 @@ function ScopedWeekPlanForm({
       if (session !== undefined) {
         await session.submitNew(body, syncSession)
       } else {
-        await postJson<Plan>('/plans', body, {
+        await postJson('/plans', body, {
           timeoutMs: MUTATION_TIMEOUT_MS,
           scope: legacyScope,
         })

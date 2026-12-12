@@ -46,6 +46,8 @@ from kairyaquest.modules.missions.models import (
     MissionReschedule,
     WeeklyPlan,
 )
+from kairyaquest.modules.operations.domain import NotificationKind, Screen
+from kairyaquest.modules.operations.models import NotificationEmail, UserFeedback
 from kairyaquest.modules.privacy.classification import TABLES, Erase
 from kairyaquest.modules.progression.domain import Codigo
 from kairyaquest.modules.progression.models import (
@@ -150,7 +152,34 @@ def criar_conta_completa(
     baralho = _gravar_flashcards(session, conta, missao, agora)
     _gravar_materias(session, conta, missao, baralho, agora)
     _gravar_tutoria(session, conta, missao, plano, agora)
+    _gravar_opiniao(session, conta, agora)
     return conta
+
+
+def _gravar_opiniao(session: Session, conta: ContaDeTeste, agora: datetime) -> None:
+    opiniao = UserFeedback(
+        user_id=conta.id,
+        operation_id=uuid4(),
+        body=TEXTO,
+        screen=Screen.FLASHCARDS,
+        created_at=agora,
+    )
+    session.add(opiniao)
+    session.flush()
+    session.add(
+        NotificationEmail(
+            kind=NotificationKind.FEEDBACK,
+            dedupe_key=f"aviso-de-teste:{opiniao.id}",
+            user_id=conta.id,
+            feedback_id=opiniao.id,
+            state=EmailIntentionState.SENT,
+            attempts=1,
+            created_at=agora,
+            available_at=agora,
+            sent_at=agora,
+        )
+    )
+    session.flush()
 
 
 def _gravar_acesso(

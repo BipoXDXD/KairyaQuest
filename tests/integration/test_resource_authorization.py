@@ -51,6 +51,7 @@ ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/api/tutoring/status", None),
     ("GET", "/api/tutoring/messages", None),
     ("PATCH", "/api/me", {"locale": "en"}),
+    ("POST", "/api/me/feedback", {}),
     ("GET", "/api/me/reminders", None),
     ("PATCH", "/api/me/reminders", {"reminder_hour": 20}),
     ("POST", "/api/me/reminders/devices", {}),

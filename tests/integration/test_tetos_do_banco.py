@@ -314,23 +314,25 @@ def test_outro_erro_operacional_continua_500(
     configuracao_de_teste: ConfiguracaoDeTeste,
     cliente_sobre: Callable[[Engine], AbstractContextManager[TestClient]],
 ) -> None:
-    """A sessao encerra o proprio backend: o PostgreSQL responde 57P01
-    (`admin_shutdown`), um `OperationalError` fora da lista transitoria. Ele
-    nao e "banco ocupado", e repetir nao resolve: segue 500, sem `code`."""
+    """O PostgreSQL responde 53100 (`disk_full`), um `OperationalError` fora da
+    lista transitoria. Nao e "banco ocupado", e repetir nao resolve: segue 500,
+    sem `code`."""
     with _engine_com_tetos(configuracao_de_teste.test_database_url) as engine:
 
-        def sessao_derrubada() -> Iterator[Session]:
+        def sessao_sem_disco() -> Iterator[Session]:
             with Session(bind=engine) as sessao:
-                sessao.execute(text("SELECT pg_terminate_backend(pg_backend_pid())"))
+                sessao.execute(
+                    text("DO $$ BEGIN RAISE 'cheio' USING ERRCODE = '53100'; END $$")
+                )
                 yield sessao
 
-        app.dependency_overrides[get_session] = sessao_derrubada
+        app.dependency_overrides[get_session] = sessao_sem_disco
         with cliente_sobre(engine) as cliente:
             resposta = cliente.get("/api/missions")
 
     assert resposta.status_code == 500
     assert "Retry-After" not in resposta.headers
-    _sem_vazamento(resposta.text, "banco_ocupado", "57P01", "pg_terminate_backend")
+    _sem_vazamento(resposta.text, "banco_ocupado", "53100", "cheio")
 
 
 def test_transacao_ociosa_acima_do_teto_encerra_a_sessao(
@@ -519,3 +521,21 @@ def test_deadlock_real_numa_rota_vira_503(
                 )
                 == 0
             )
+
+
+@pytest.mark.parametrize("no_commit", [False, True], ids=["comando", "commit"])
+def test_reinicio_do_banco_so_e_transitorio_fora_do_commit(
+    banco_migrado: Engine, no_commit: bool
+) -> None:
+    """O erro real de uma conexao encerrada pelo servidor (57P01). No COMMIT nao
+    se sabe se gravou, entao ele segue 500."""
+    with Session(bind=banco_migrado) as vitima, banco_migrado.connect() as outra:
+        pid = vitima.scalar(text("SELECT pg_backend_pid()"))
+        outra.execute(text("SELECT pg_terminate_backend(:pid, 5000)"), {"pid": pid})
+        with pytest.raises(DBAPIError) as capturado:
+            if no_commit:
+                vitima.commit()
+            else:
+                vitima.execute(text("SELECT 1"))
+
+    assert e_falha_transitoria_do_banco(capturado.value) is not no_commit

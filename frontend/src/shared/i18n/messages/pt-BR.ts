@@ -9,6 +9,8 @@
  * - interpolacao `{nome}`; numero e data chegam ja formatados por `Intl.*`.
  */
 import { phase10EvolutionPtBR } from './phase10Evolution.pt-BR'
+import { phase11LimitsPtBR } from './phase11Limits.pt-BR'
+import { phase11RobustnessPtBR } from './phase11Robustness.pt-BR'
 import { phase3AnalyticsFlashcardsPtBR } from './phase3AnalyticsFlashcards.pt-BR'
 import { phase3PrefsShellPtBR } from './phase3PrefsShell.pt-BR'
 import { phase4CheckinPtBR } from './phase4Checkin.pt-BR'
@@ -1342,4 +1344,6 @@ export const ptBR = {
   ...phase8PrivacyPtBR,
   ...phase9RemindersPtBR,
   ...phase10EvolutionPtBR,
+  ...phase11LimitsPtBR,
+  ...phase11RobustnessPtBR,
 } as const

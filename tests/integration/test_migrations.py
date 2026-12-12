@@ -5,13 +5,15 @@ from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from io import StringIO
 from pathlib import Path
+from time import monotonic
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
 from pydantic import ValidationError
 from sqlalchemy import Engine, delete, inspect, make_url, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from kairyaquest.core import database
@@ -152,6 +154,39 @@ def test_alembic_cria_a_engine_pela_fabrica_da_aplicacao(
 
     assert chamadas, "env.py nao chamou create_engine_from_url"
     assert make_url(chamadas[0]) == banco_migrado.url
+
+
+def test_migracao_desiste_de_tabela_travada_sem_aplicar_nada(
+    banco_migrado: Engine,
+) -> None:
+    """Sem o prazo, o DDL esperaria a trava para sempre, e toda consulta nova a
+    tabela entraria na fila atras dele."""
+    command.downgrade(alembic_config(), "0002")
+    tabelas = set(inspect(banco_migrado).get_table_names())
+    try:
+        _exigir_desistencia_em_5s(banco_migrado)
+        with banco_migrado.connect() as conexao:
+            versao = conexao.execute(text("SELECT version_num FROM alembic_version"))
+            assert versao.scalar_one() == "0002"
+        assert set(inspect(banco_migrado).get_table_names()) == tabelas
+    finally:
+        command.upgrade(alembic_config(), "head")
+
+
+def _exigir_desistencia_em_5s(banco_migrado: Engine) -> None:
+    with banco_migrado.connect() as outra:
+        # Se o prazo da migracao sumir, e esta sessao que cai e solta a trava: o
+        # teste falha em vez de pendurar a suite.
+        outra.execute(text("SET LOCAL idle_in_transaction_session_timeout = '15s'"))
+        outra.execute(text("LOCK TABLE missions IN ACCESS SHARE MODE"))
+        inicio = monotonic()
+        with pytest.raises(OperationalError) as capturado:
+            command.upgrade(alembic_config(), "head")
+        espera = monotonic() - inicio
+        outra.rollback()
+
+    assert isinstance(capturado.value.orig, psycopg.errors.LockNotAvailable)
+    assert 4.5 < espera <= 6
 
 
 def test_check_de_estado_rejeita_valor_invalido(banco_migrado: Engine) -> None:

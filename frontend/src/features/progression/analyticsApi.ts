@@ -132,6 +132,6 @@ export async function fetchProgressAnalytics(
   days: AnalyticsWindowDays = 30,
   signal?: AbortSignal,
 ): Promise<ProgressAnalytics> {
-  const raw = await requestJson<unknown>(`/progress/analytics?days=${String(days)}`, signal)
+  const raw = await requestJson(`/progress/analytics?days=${String(days)}`, signal)
   return parseProgressAnalytics(raw)
 }

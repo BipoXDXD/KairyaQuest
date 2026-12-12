@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { requestJson } from '../../shared/api/client'
-import type { StatusRead } from './types'
+import { readStatus } from './responses'
 
 /**
  * Se a Kairya esta disponivel (spec: `available: false` quando nao ha chave).
@@ -31,7 +31,8 @@ export function useTutorStatus(): { state: TutorStatus; reload: () => void } {
   useEffect(() => {
     const id = (requestId.current += 1)
     const controller = new AbortController()
-    requestJson<StatusRead>('/tutoring/status', controller.signal)
+    requestJson('/tutoring/status', controller.signal)
+      .then(readStatus)
       .then((status) => {
         if (controller.signal.aborted || requestId.current !== id) {
           return

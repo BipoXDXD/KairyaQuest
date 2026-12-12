@@ -18,4 +18,6 @@ COPY alembic.ini ./
 COPY alembic/ alembic/
 USER 10001:10001
 EXPOSE 8000
-CMD ["uvicorn", "kairyaquest.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--no-proxy-headers"]
+# Um stream da fila de IA fica aberto por ate 60 s. Com 5 s de espera, ainda sobra tempo
+# para parar os consumidores antes de o Docker matar o processo, aos 10 s.
+CMD ["uvicorn", "kairyaquest.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--no-proxy-headers", "--timeout-graceful-shutdown", "5"]

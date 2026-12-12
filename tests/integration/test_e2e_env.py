@@ -584,16 +584,25 @@ def spy_start(self):
 
 email_worker.EmailWorker.start = spy_start
 
-from integration.e2e_app import app, provedor_flashcards_falso, politica_ia_do_e2e
+from integration.e2e_app import app, ia_e2e
+from kairyaquest.modules.ai_usage.dependencies import get_quota_policy
+from kairyaquest.modules.tutoring.dependencies import get_tutoria
 with TestClient(app) as client:
     assert client.get("/health").status_code == 200
     assert client.get("/_e2e/emails?flush=false").json() == {"emails": []}
 
 provider = prod.app.dependency_overrides[get_flashcards_provider]()
-policy = prod.app.dependency_overrides[get_ai_policy]()
+ia_e2e.definir_cota(7)
+overrides = prod.app.dependency_overrides
+policy = overrides[get_ai_policy]()
+iguais = policy == overrides[get_quota_policy]() == overrides[get_tutoria]().politica_ia
+com_cota = policy.user_daily_requests
+ia_e2e.resetar()
+policy = overrides[get_ai_policy]()
 print(json.dumps({
     "endpoint": provider._endpoint,
     "policy_daily": policy.user_daily_requests,
+    "mesma_politica": iguais and com_cota == 7,
     "worker_starts": started["count"],
     "prod_has_e2e": any(
         getattr(r, "path", "").startswith("/_e2e") for r in prod.app.routes
@@ -628,6 +637,7 @@ print(json.dumps({
     assert json.loads(resultado.stdout) == {
         "endpoint": f"{FALSO_LOCAL}/openai/v1/chat/completions",
         "policy_daily": 100,
+        "mesma_politica": True,
         "worker_starts": 1,
         "prod_has_e2e": False,
     }
@@ -672,6 +682,58 @@ print(len(iniciadas))
     )
     assert resultado.returncode == 0, resultado.stderr
     assert resultado.stdout.strip() == "0"
+
+
+_OPERACAO_INERTE = {
+    "KAIRYAQUEST_ALERTS_ENABLED": "false",
+    "KAIRYAQUEST_RETENTION_ENABLED": "false",
+    "KAIRYAQUEST_CONTACT_EMAIL": "e2e-disabled@example.org",
+}
+# Com apelidos de caixa, que o `Settings` aceita e uma troca simples nao veria.
+_OPERACAO_HERDADA = {
+    "KAIRYAQUEST_ALERTS_ENABLED": "true",
+    "kairyaquest_alerts_enabled": "true",
+    "Kairyaquest_Retention_Enabled": "true",
+    "KAIRYAQUEST_CONTACT_EMAIL": "inherited@example.org",
+    "kairyaquest_contact_email": "inherited@example.org",
+}
+_SONDA_DA_OPERACAO = (
+    "import json, os; print(json.dumps({k: v for k, v in os.environ.items() "
+    "if k.lower().startswith(('kairyaquest_alerts_', 'kairyaquest_retention_', "
+    "'kairyaquest_contact_'))}))"
+)
+
+
+def test_script_e2e_neutraliza_alertas_retencao_e_contato_herdados() -> None:
+    resultado = _rodar(
+        [sys.executable, "-c", _SONDA_DA_OPERACAO],
+        {"KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL} | _OPERACAO_HERDADA,
+    )
+    assert resultado.returncode == 0, resultado.stderr
+    assert json.loads(resultado.stdout) == _OPERACAO_INERTE
+
+
+def test_entrada_e2e_direta_neutraliza_a_operacao_herdada() -> None:
+    resultado = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "import integration.e2e_app; " + _SONDA_DA_OPERACAO,
+        ],
+        env=os.environ
+        | {
+            "PYTHONPATH": str(SCRIPT.parent.parent / "tests"),
+            "KAIRYAQUEST_E2E_GROQ_URL": FALSO_LOCAL,
+        }
+        | _OPERACAO_HERDADA,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert resultado.returncode == 0, resultado.stderr
+    assert json.loads(resultado.stdout) == _OPERACAO_INERTE
 
 
 _PUSH_INERTE = {

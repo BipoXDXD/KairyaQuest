@@ -3,8 +3,8 @@
 from datetime import timedelta
 
 from kairyaquest.core.config import ConfiguracaoDeIA, Settings
+from kairyaquest.modules.ai_usage.dependencies import politica_ia_da_configuracao
 from kairyaquest.modules.ai_usage.domain import AIPolicy
-from kairyaquest.modules.tutoring.dependencies import politica_ia_da_configuracao
 from kairyaquest.modules.tutoring.groq_provider import ProvedorGroq
 from kairyaquest.modules.tutoring.provider import ProvedorEstruturado
 from kairyaquest.modules.tutoring.service import FOLGA_DO_ORFAO

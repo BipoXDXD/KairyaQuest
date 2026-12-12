@@ -22,6 +22,7 @@ import { useAudio } from '../../shared/audio/useAudio'
 import { useT } from '../../shared/i18n/useT'
 import { registerLocalWriteFlusher } from '../../shared/storage/localSessionBridge'
 import type { SessionScope } from '../../shared/types/account'
+import { useAiQuota } from '../../shared/ai'
 import type { ActivityPort } from '../../shared/types/activity'
 import { Button } from '../../shared/ui'
 import { KairyaFace, useKairya } from '../kairya'
@@ -148,7 +149,8 @@ export function TutorPanel({
   // As chaves de confirmacao, tambem aqui em cima: a recarga da conversa
   // remonta os cartoes, e a chave de um resultado desconhecido tem de voltar
   // no reenvio (pendencia 35).
-  const keys = useActionKeys()
+  const { quota } = useAiQuota(scope)
+  const keys = useActionKeys(scope)
   const { dispatch } = useKairya()
   const { playSfx, stopVoice } = useAudio()
   useTutorPresence({ send: conversation.send, draft: conversation.draft })
@@ -347,6 +349,7 @@ export function TutorPanel({
     <ActivityProvider value={activityPort}>
       <TutorConversation
         conversation={conversation}
+        quota={quota}
         status={status}
         onReloadStatus={reloadStatus}
         renderAction={(action) => (

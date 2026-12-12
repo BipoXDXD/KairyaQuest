@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Executa o comando recebido com a API apontada para o banco de TESTE e para
-# o servidor FALSO do Groq, com a chave ficticia imposta, e e-mail e push inertes.
+# o servidor FALSO do Groq, com a chave ficticia imposta, e com e-mail, push,
+# alertas e retencao inertes.
 #
 # Duas guardas, as duas antes de o comando rodar: o banco precisa ter nome
 # terminando em `_test`, e o provedor (KAIRYAQUEST_E2E_GROQ_URL, que o
@@ -96,8 +97,8 @@ export KAIRYAQUEST_DATABASE_URL="$url"
 # no unico caminho de subida da API do E2E, fecha os tres. O valor nao imita o
 # formato de uma chave real.
 export KAIRYAQUEST_GROQ_API_KEY="e2e-chave-ficticia"
-# O lifespan tambem pode iniciar o consumidor de e-mail e os lembretes por
-# push, fora dos overrides HTTP. Imponha inercia antes de executar QUALQUER
+# O lifespan tambem pode iniciar o consumidor de e-mail, os lembretes por push, os
+# alertas e a retencao (que apaga contas), fora dos overrides HTTP. Imponha inercia antes de executar QUALQUER
 # comando filho. Valores sinteticos nao vazios impedem env_ignore_empty de
 # recuperar segredos do .env. Um futuro fake de e-mail precisa de opt-in
 # dedicado no harness, com factory/sender de teste; configuracao externa nunca
@@ -114,7 +115,10 @@ import sys
 environment = {
     name: value
     for name, value in os.environ.items()
-    if not name.lower().startswith(("kairyaquest_email_", "kairyaquest_push_"))
+    if not name.lower().startswith((
+        "kairyaquest_email_", "kairyaquest_push_", "kairyaquest_alerts_",
+        "kairyaquest_retention_", "kairyaquest_contact_",
+    ))
 }
 environment.update({
     "KAIRYAQUEST_EMAIL_ENABLED": "false",
@@ -129,6 +133,9 @@ environment.update({
     "KAIRYAQUEST_PUSH_ENABLED": "false",
     "KAIRYAQUEST_PUSH_VAPID_PRIVATE_KEY": "e2e-push-disabled",
     "KAIRYAQUEST_PUSH_CONTACT_URL": "https://example.org",
+    "KAIRYAQUEST_ALERTS_ENABLED": "false",
+    "KAIRYAQUEST_RETENTION_ENABLED": "false",
+    "KAIRYAQUEST_CONTACT_EMAIL": "e2e-disabled@example.org",
 })
 
 raw_offset = environment.get("KAIRYAQUEST_E2E_PORT_OFFSET", "")

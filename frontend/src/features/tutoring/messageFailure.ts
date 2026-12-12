@@ -1,3 +1,4 @@
+import { queueFailureText } from '../../shared/ai'
 import { ApiError } from '../../shared/api/client'
 import {
   aiLimitText,
@@ -38,6 +39,11 @@ export type MessageFailure = FailureText & {
   discardsPartial?: true
   /** Quando o `daily-limit` acaba (ms, `Date.now()`). Ausente sem `Retry-After`. */
   availableAt?: number
+  /**
+   * A pergunta nem chegou à Kairya: a pessoa saiu da fila (`left`), ou a vez não
+   * veio (`missed`). Não é falha de conexão, e o texto precisa continuar à mão.
+   */
+  queue?: 'left' | 'missed'
 }
 
 /** O prazo do `daily-limit` passou: o envio volta, com o mesmo texto e o mesmo id. */
@@ -45,6 +51,14 @@ export const LIMIT_RENEWED: MessageFailure = {
   message: 'tutoring.messageFailure.limitRenewed.message',
   recovery: 'tutoring.messageFailure.limitRenewed.recovery',
   action: 'retry',
+}
+
+/** A pessoa cancelou a espera. */
+export const QUEUE_LEFT: MessageFailure = {
+  message: 'ai.queue.left',
+  recovery: 'ai.queue.saved.question',
+  action: 'retry',
+  queue: 'left',
 }
 
 /**
@@ -93,6 +107,12 @@ export const PRE_STREAM_FAILURE_BY_CODE: Readonly<
     message: 'tutoring.messageFailure.aiUnavailable.message',
     recovery: 'tutoring.messageFailure.aiUnavailable.recovery',
     action: 'retry',
+  },
+  // O texto passa do que a Kairya le de uma vez: so um menor resolve.
+  ai_request_too_large: {
+    message: 'ai.tooLarge.message',
+    recovery: 'ai.tooLarge.recovery',
+    action: 'edit',
   },
   mensagem_em_andamento: {
     message: 'tutoring.messageFailure.inProgress.message',
@@ -163,6 +183,10 @@ function dailyLimit(text: FailureText, { retryAfterSeconds }: ApiError): Message
 
 /** A falha de um envio que nem abriu o stream: nada foi gravado. */
 export function describePreStreamFailure(error: unknown): MessageFailure {
+  const queue = queueFailureText(error, 'ai.queue.saved.question')
+  if (queue !== null) {
+    return { ...queue, action: 'retry', queue: 'missed' }
+  }
   if (!(error instanceof ApiError)) {
     return UNKNOWN_RESULT
   }

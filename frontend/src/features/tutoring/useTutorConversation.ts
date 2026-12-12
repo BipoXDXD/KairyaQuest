@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { postStream, requestJson } from '../../shared/api/client'
+import { refreshAiQuota, resultMayExist, withAiTurn } from '../../shared/ai'
+import { postStream, requestJson, type StreamEvent } from '../../shared/api/client'
 import {
   assertSessionContext,
   getSessionContext,
@@ -29,10 +30,12 @@ import {
   describePreStreamFailure,
   describeStreamErrorEvent,
   LIMIT_RENEWED,
+  QUEUE_LEFT,
   UNKNOWN_RESULT,
   type MessageFailure,
 } from './messageFailure'
 import { describeQuestionLength, type QuestionLength } from './questionLimit'
+import { readDelta, readHistory, readStreamMessage } from './responses'
 import type { ActionRead, MessageRead } from './types'
 
 export type HistoryState =
@@ -58,6 +61,8 @@ export type HistoryState =
 export type SendState =
   | { status: 'idle'; answer: MessageRead | null }
   | { status: 'sending'; pending: PendingQuestion }
+  /** Na fila: a Kairya atende outra pessoa, e `ahead` estão na frente. */
+  | { status: 'queued'; pending: PendingQuestion; ahead: number }
   | { status: 'writing'; pending: PendingQuestion; question: MessageRead | null; partial: string }
   | {
       status: 'failed'
@@ -65,6 +70,8 @@ export type SendState =
       question: MessageRead | null
       partial: string
       failure: MessageFailure
+      /** O servidor ainda pode ter a resposta de uma tentativa anterior. */
+      resultUnknown?: boolean
     }
   | { status: 'unknown'; pending: PendingQuestion; question: MessageRead | null; partial: string }
 
@@ -82,6 +89,8 @@ export interface UseTutorConversationResult {
   /** O que "Tentar de novo" reenvia, ou `null` quando nao ha o que repetir. */
   retryTarget: PendingQuestion | null
   retry: () => void
+  /** Sai da fila. Fora da espera, não faz nada. A pergunta fica guardada. */
+  cancelWaiting: () => void
   reloadHistory: () => void
   updateAction: (action: ActionRead) => void
 }
@@ -90,6 +99,11 @@ export interface UseTutorConversationResult {
 const LIMIT_CHECK_MS = 30_000
 
 type HistoryReadKind = 'reload' | 'silent'
+
+/** Há um envio em andamento, na fila ou na conversa. */
+export function isInFlight({ status }: SendState): boolean {
+  return status === 'sending' || status === 'queued' || status === 'writing'
+}
 
 /** Só decisões conhecidas DEPOIS do início desta leitura corrigem seu snapshot. */
 function reconcileActions(
@@ -105,9 +119,53 @@ function reconcileActions(
 
 type TurnOutcome =
   | { kind: 'done'; question: MessageRead | null; answer: MessageRead }
-  | { kind: 'failed'; question: MessageRead | null; partial: string; failure: MessageFailure }
+  | {
+      kind: 'failed'
+      question: MessageRead | null
+      partial: string
+      failure: MessageFailure
+      /** O que derrubou o envio antes do stream; ausente se a Kairya respondeu. */
+      error?: unknown
+    }
   | { kind: 'unknown'; question: MessageRead | null; partial: string }
   | { kind: 'aborted' }
+
+/** A espera pela vez de um turno. `turn` para o turno inteiro, fila e stream. */
+interface TurnQueue {
+  turn: AbortController
+  onWaiting: (ahead: number) => void
+  onTurn: () => void
+}
+
+/**
+ * Os eventos de um turno. Com a Kairya ocupada agora, espera a vez na fila e
+ * refaz o MESMO pedido. A fila cobre só até o primeiro evento: dali em diante a
+ * pergunta já chegou, e repetir é decisão da pessoa.
+ */
+async function* openTurn(
+  pending: PendingQuestion,
+  { turn, onWaiting, onTurn }: TurnQueue,
+  scope: SessionScope | undefined,
+): AsyncGenerator<StreamEvent, void, undefined> {
+  const { stream, first } = await withAiTurn(
+    async () => {
+      onTurn()
+      const stream = postStream(
+        '/tutoring/messages',
+        { client_message_id: pending.clientMessageId, content: pending.content },
+        turn.signal,
+        { scope },
+      )
+      return { stream, first: await stream.next() }
+    },
+    { scope, signal: turn.signal, onWaiting },
+  )
+  try {
+    for (let next = first; !next.done; next = await stream.next()) yield next.value
+  } finally {
+    await stream.return()
+  }
+}
 
 /**
  * Consome o stream de um turno e diz como ele terminou.
@@ -123,23 +181,18 @@ async function readTurn(
   onQuestion: (question: MessageRead) => void,
   onDelta: (question: MessageRead | null, partial: string) => void,
   context: SessionContext,
-  scope?: SessionScope,
+  scope: SessionScope | undefined,
+  queue: TurnQueue,
 ): Promise<TurnOutcome> {
   let question: MessageRead | null = null
   let partial = ''
   try {
     assertSessionContext(context, scope)
-    const events = postStream(
-      '/tutoring/messages',
-      { client_message_id: pending.clientMessageId, content: pending.content },
-      signal,
-      { scope },
-    )
-    for await (const { event, data } of events) {
+    for await (const { event, data } of openTurn(pending, queue, scope)) {
       if (signal.aborted) return { kind: 'aborted' }
       assertSessionContext(context, scope)
       if (event === 'user_message') {
-        const received = data as MessageRead
+        const received = readStreamMessage(data)
         if (
           scope !== undefined &&
           (received.client_message_id !== pending.clientMessageId ||
@@ -150,15 +203,13 @@ async function readTurn(
         onQuestion(question)
       } else if (event === 'delta') {
         if (scope !== undefined && question === null) continue
-        partial += (data as { text: string }).text
+        partial += readDelta(data)
         onDelta(question, partial)
       } else if (event === 'done') {
-        if (
-          scope !== undefined &&
-          (question === null || (data as MessageRead).reply_to_id !== question.id)
-        )
+        const received = readStreamMessage(data)
+        if (scope !== undefined && (question === null || received.reply_to_id !== question.id))
           continue
-        return { kind: 'done', question, answer: data as MessageRead }
+        return { kind: 'done', question, answer: received }
       } else if (event === 'error') {
         if (scope !== undefined && question === null) continue
         const failure = describeStreamErrorEvent(data)
@@ -169,13 +220,16 @@ async function readTurn(
     if (signal.aborted) {
       return { kind: 'aborted' }
     }
+    if (queue.turn.signal.aborted) {
+      return { kind: 'failed', question, partial, failure: QUEUE_LEFT }
+    }
     // Depois do `user_message`, qualquer queda e resultado desconhecido: a
     // pergunta esta gravada e a resposta pode ter terminado. Antes dele, o
     // `code` diz o que houve -- ou nao diz, e tambem e desconhecido.
     const failure = question === null ? describePreStreamFailure(error) : UNKNOWN_RESULT
     return failure === UNKNOWN_RESULT
       ? { kind: 'unknown', question, partial }
-      : { kind: 'failed', question, partial, failure }
+      : { kind: 'failed', question, partial, failure, error }
   }
   return { kind: 'unknown', question, partial }
 }
@@ -183,9 +237,13 @@ async function readTurn(
 /** Abort encerra a espera de rede; uma finalização IDB já iniciada continua aguardada. */
 async function runTurn(...args: Parameters<typeof readTurn>): Promise<TurnOutcome> {
   const signal = args[1]
+  const { turn } = args[6]
   let onAbort!: () => void
   const aborted = new Promise<TurnOutcome>((resolve) => {
-    onAbort = () => resolve({ kind: 'aborted' })
+    onAbort = () => {
+      turn.abort(signal.reason)
+      resolve({ kind: 'aborted' })
+    }
     signal.addEventListener('abort', onAbort, { once: true })
   })
   try {
@@ -458,7 +516,8 @@ export function useTutorConversation(
     }
     const requested = generation.current
     const updates = beginHistoryRead('reload')
-    requestJson<MessageRead[]>('/tutoring/messages', controller.signal, { scope: runtime.scope })
+    requestJson('/tutoring/messages', controller.signal, { scope: runtime.scope })
+      .then(readHistory)
       .then((messages) => {
         if (requested === generation.current && isLive(controller.signal)) {
           setHistory({ status: 'loaded', messages: reconcileActions(messages, updates) })
@@ -498,9 +557,10 @@ export function useTutorConversation(
     // lista de antes do segundo turno.
     const id = (silentRequest.current += 1)
     const updates = beginHistoryRead('silent')
-    requestJson<MessageRead[]>('/tutoring/messages', lifetime.current!.signal, {
+    requestJson('/tutoring/messages', lifetime.current!.signal, {
       scope: runtime.scope,
     })
+      .then(readHistory)
       .then((messages) => {
         if (
           isLive(lifetime.current!.signal) &&
@@ -516,6 +576,9 @@ export function useTutorConversation(
       .catch(() => undefined)
       .finally(() => finishHistoryRead('silent', updates))
   }, [beginHistoryRead, finishHistoryRead, runtime, isLive])
+
+  /** Presente só enquanto o envio espera a vez na fila. */
+  const leaveQueue = useRef<(() => void) | null>(null)
 
   const run = useCallback(
     (input: PendingQuestion) => {
@@ -538,6 +601,19 @@ export function useTutorConversation(
       const fenceWords = crypto.getRandomValues(new Uint32Array(2))
       const attemptFence = `${fenceWords[0]!.toString(16)}-${fenceWords[1]!.toString(16)}`
       setSend({ status: 'sending', pending })
+      const turn = new AbortController()
+      const queue: TurnQueue = {
+        turn,
+        onWaiting: (ahead) => {
+          leaveQueue.current = () => turn.abort()
+          setSend({ status: 'queued', pending, ahead })
+        },
+        onTurn: () => {
+          if (leaveQueue.current === null) return
+          leaveQueue.current = null
+          setSend({ status: 'sending', pending })
+        },
+      }
       const start = () =>
         runTurn(
           pending,
@@ -555,7 +631,9 @@ export function useTutorConversation(
           },
           runtime.context,
           runtime.scope,
+          queue,
         ).then(async (outcome) => {
+          leaveQueue.current = null
           if (!isLive(signal) || outcome.kind === 'aborted') {
             runtime.finish()
             return
@@ -563,9 +641,16 @@ export function useTutorConversation(
           // Recusar o retry antes do stream não informa o resultado da
           // operação anterior. Só um final correspondente (ou a recusa do
           // primeiro envio, ainda sem resultado anterior) permite encerrá-la.
+          const outOfQueue = outcome.kind === 'failed' && outcome.failure.queue !== undefined
+          if (outOfQueue && runtime.content.trim() === '') setDraft(pending.content)
+          if (outOfQueue) await runtime.tail
+          // Fora da fila, a pergunta precisa continuar guardada em algum lugar:
+          // a operação só sai se o rascunho gravado já é esta mesma pergunta.
+          const kept = !outOfQueue || (runtime.content.trim() === pending.content && !runtime.error)
           const resolved =
             outcome.kind === 'done' ||
-            (outcome.kind === 'failed' && (outcome.question !== null || existing === undefined))
+            (outcome.kind === 'failed' &&
+              (outcome.question !== null || (existing === undefined && kept)))
           if (runtime.scope !== undefined && resolved) {
             try {
               await settleOperation(runtime.scope, pending.clientMessageId, attemptFence)
@@ -577,6 +662,7 @@ export function useTutorConversation(
           // O próximo gesto só é liberado depois do commit (ou falha) local.
           runtime.finish()
           if (!isLive(signal)) return
+          refreshAiQuota()
           if (outcome.kind === 'done') {
             // O `done` e mais novo que todo historico pedido antes dele: esses
             // pedidos deixam de gravar. Com a lista carregada, o turno entra
@@ -640,6 +726,9 @@ export function useTutorConversation(
                   question: outcome.question,
                   partial: outcome.partial,
                   failure: outcome.failure,
+                  resultUnknown:
+                    outcome.error !== undefined &&
+                    resultMayExist(outcome.error, existing !== undefined),
                 }
               : {
                   status: 'unknown',
@@ -749,7 +838,7 @@ export function useTutorConversation(
 
   const retryTarget = retryTargetOf(send, history)
   const length = describeQuestionLength(draft)
-  const busy = send.status === 'sending' || send.status === 'writing'
+  const busy = isInFlight(send)
   const canSubmit = runtime.ready && length.sendable && !busy && history.status === 'loaded'
   const needsNewId = send.status === 'failed' && send.failure.action === 'retry-with-new-id'
 
@@ -770,6 +859,8 @@ export function useTutorConversation(
     }
     run(needsNewId ? { ...retryTarget, clientMessageId: crypto.randomUUID() } : retryTarget)
   }, [needsNewId, retryTarget, run, runtime])
+
+  const cancelWaiting = useCallback(() => leaveQueue.current?.(), [])
 
   const updateAction = useCallback(
     (action: ActionRead) => {
@@ -816,6 +907,7 @@ export function useTutorConversation(
     submit,
     retryTarget,
     retry,
+    cancelWaiting,
     reloadHistory,
     updateAction,
   }

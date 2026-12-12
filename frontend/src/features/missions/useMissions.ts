@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { requestJson } from '../../shared/api/client'
+import { decodeResponse, listOf } from '../../shared/api/decode'
+import { mission } from '../../shared/api/missionDecoders'
 import { loadFailureFor, type LoadFailure } from '../../shared/i18n/failureText'
 import type { Mission } from '../../shared/types/mission'
 
@@ -73,6 +75,10 @@ function nextPagePath(after: Mission): string {
   return `/missions?${params.toString()}`
 }
 
+async function fetchPage(path: string, signal?: AbortSignal): Promise<Mission[]> {
+  return decodeResponse(listOf(mission), await requestJson(path, signal))
+}
+
 /**
  * Carrega as missoes do Quartel-General, uma pagina por vez (#182): a
  * primeira no carregamento e na recarga, as seguintes por `loadMore`. A
@@ -115,7 +121,7 @@ export function useMissions(): UseMissionsResult {
     // `loaded` nunca e vazio: lista vazia e o estado `empty`, nao `loaded`.
     const last = loaded[loaded.length - 1]
     setMore({ status: 'loading' })
-    requestJson<Mission[]>(nextPagePath(last))
+    fetchPage(nextPagePath(last))
       .then((page) => {
         if (requestId.current !== id) {
           return
@@ -141,7 +147,7 @@ export function useMissions(): UseMissionsResult {
     const id = (requestId.current += 1)
     const controller = new AbortController()
 
-    requestJson<Mission[]>('/missions', controller.signal)
+    fetchPage('/missions', controller.signal)
       .then((missions) => {
         if (controller.signal.aborted || requestId.current !== id) {
           return

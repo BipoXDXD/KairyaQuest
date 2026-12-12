@@ -10,6 +10,7 @@ import {
 } from '../../shared/storage/codecs'
 import { readDraft, saveDraft, withLocalDatabase } from '../../shared/storage/draftRepository'
 import { registerLocalWriteFlusher, trackLocalWrite } from '../../shared/storage/localSessionBridge'
+import { useAiTurn } from '../../shared/ai'
 import type { SessionScope } from '../../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../../shared/types/activity'
 import {
@@ -151,6 +152,10 @@ export interface UseFlashcardsResult {
   suggestionDraft: SuggestionDraft
   suggestionWriteStatus: DraftWriteStatus
   generatingSuggestions: boolean
+  /** Quantos estão na frente na fila da Kairya, ou `null` fora da espera. */
+  suggestionWaiting: number | null
+  /** O pedido deste rascunho já saiu, e não se sabe se o servidor tem a resposta. */
+  suggestionResultUnknown: boolean
   savingSuggestions: boolean
   suggestionError: unknown
   suggestionSuccessCount: number | null
@@ -186,6 +191,7 @@ export interface UseFlashcardsResult {
   ) => boolean
   removeCandidate: (id: string) => boolean
   generateSuggestions: () => Promise<boolean>
+  cancelSuggestionWaiting: () => void
   saveSelectedSuggestions: () => Promise<boolean>
   flush: () => Promise<void>
   hasPendingWrites: () => boolean
@@ -1159,6 +1165,13 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
     [runSyncEdit, scheduleSuggestionDraft],
   )
 
+  const {
+    waiting: suggestionWaiting,
+    unknownOperation: unknownSuggestion,
+    run: runAiTurn,
+    cancel: cancelSuggestionWaiting,
+  } = useAiTurn(scope)
+
   const generateSuggestions = useCallback((): Promise<boolean> => {
     setSuggestionError(null)
     setSuggestionSuccessCount(null)
@@ -1185,12 +1198,14 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
 
       setGeneratingSuggestions(true)
       try {
-        const result = await createSuggestions(captured, {
-          operation_id: opId,
-          subject: draft.subject.trim(),
-          source_text: draft.sourceText.trim(),
-          count: draft.count,
-        })
+        const result = await runAiTurn(opId, () =>
+          createSuggestions(captured, {
+            operation_id: opId,
+            subject: draft.subject.trim(),
+            source_text: draft.sourceText.trim(),
+            count: draft.count,
+          }),
+        )
         if (!isCurrent(gen)) return false
         const candidates: EditableCandidate[] = result.candidates.map((candidate, index) => ({
           id: `${result.operation_id}:${String(index)}`,
@@ -1216,7 +1231,7 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
         }
       }
     })
-  }, [isCurrent, scheduleSuggestionDraft, withActivity])
+  }, [isCurrent, runAiTurn, scheduleSuggestionDraft, withActivity])
 
   const saveSelectedSuggestions = useCallback((): Promise<boolean> => {
     setSuggestionError(null)
@@ -1519,6 +1534,9 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
     suggestionDraft,
     suggestionWriteStatus,
     generatingSuggestions,
+    suggestionWaiting,
+    suggestionResultUnknown:
+      unknownSuggestion !== null && unknownSuggestion === suggestionDraft.generateOperationId,
     savingSuggestions,
     suggestionError,
     suggestionSuccessCount,
@@ -1551,6 +1569,7 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
     updateCandidate,
     removeCandidate,
     generateSuggestions,
+    cancelSuggestionWaiting,
     saveSelectedSuggestions,
     flush,
     hasPendingWrites,

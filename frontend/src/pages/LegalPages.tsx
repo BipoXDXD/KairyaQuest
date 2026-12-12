@@ -22,7 +22,11 @@ const PRIVACY_SECTIONS: readonly LegalSection[] = [
   {
     id: 'privacy-data',
     titleKey: 'legal.privacy.section.data.title',
-    paragraphs: ['legal.privacy.section.data.p1', 'legal.privacy.section.data.p2'],
+    paragraphs: [
+      'legal.privacy.section.data.p1',
+      'legal.privacy.section.data.p2',
+      'legal.privacy.section.data.feedback',
+    ],
   },
   {
     id: 'privacy-google',
@@ -53,6 +57,7 @@ const PRIVACY_SECTIONS: readonly LegalSection[] = [
     id: 'privacy-retention',
     titleKey: 'legal.privacy.section.retention.title',
     paragraphs: [
+      'legal.privacy.section.retention.inactivity',
       'legal.privacy.section.retention.p1',
       'legal.privacy.section.retention.p2',
       'legal.privacy.section.retention.p3',

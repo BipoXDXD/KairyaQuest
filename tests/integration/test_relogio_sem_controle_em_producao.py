@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from integration.authenticated_client import authenticated_client
+from integration.ia_do_e2e import ROTA_DA_COTA, ROTA_DO_MINUTO
 from integration.relogio_do_e2e import ROTA_DO_RELOGIO
 from integration.reset_do_e2e import ROTA_DO_RESET
 from kairyaquest.core.clock import get_clock, system_now
@@ -77,6 +78,17 @@ def test_a_rota_do_relogio_responde_404_e_o_relogio_nao_muda(
     depois = datetime.now(UTC).astimezone(fuso).date().isoformat()
     assert hoje in {antes, depois}
     assert hoje != DIA_FORJADO
+
+
+@pytest.mark.parametrize(
+    ("rota", "corpo"),
+    [(ROTA_DO_MINUTO, {"full": True}), (ROTA_DA_COTA, {"user_daily_requests": 6})],
+)
+def test_o_controle_da_ia_responde_404_em_producao(
+    client: TestClient, rota: str, corpo: dict[str, object]
+) -> None:
+    """A cota e o minuto da Kairya tambem: ver `integration/ia_do_e2e.py`."""
+    assert client.put(rota, json=corpo).status_code == 404
 
 
 def test_a_rota_do_reset_do_e2e_responde_404_em_producao(client: TestClient) -> None:

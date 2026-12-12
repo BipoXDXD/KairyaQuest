@@ -99,6 +99,13 @@ export const GALLERY_CASE_IDS = [
   'week-summary-blank-new',
   'week-summary-blank-previous',
   'week-summary-offline',
+  'ai-queue-next',
+  'ai-queue-ahead',
+  'ai-quota-remaining',
+  'ai-quota-exhausted',
+  'ai-quota-service-exhausted',
+  'error-boundary-render',
+  'error-boundary-load',
 ] as const
 
 export type GalleryCaseId = (typeof GALLERY_CASE_IDS)[number]
@@ -116,6 +123,9 @@ export const ENGLISH_CASE_IDS: readonly GalleryCaseId[] = [
   'reminders-ios-install',
   'week-summary-loaded',
   'week-summary-offline',
+  'ai-queue-ahead',
+  'ai-quota-remaining',
+  'error-boundary-load',
 ]
 
 export function isGalleryCaseId(value: string | null): value is GalleryCaseId {

@@ -12,6 +12,12 @@ const HTTP_FAILURE = {
   text: { message: 'shared.apiError.http.message', recovery: 'shared.apiError.http.recovery' },
 } as const
 
+/** O texto do formato inesperado, que a tela de erro já mostra. */
+const FORMAT_FAILURE = {
+  kind: 'api',
+  text: { message: 'shared.apiError.format.message', recovery: 'shared.apiError.format.recovery' },
+} as const
+
 const semPlano: Cycle = {
   today: '2026-09-23',
   mission: null,
@@ -68,6 +74,35 @@ describe('useCycle', () => {
       expect(result.current.state).toEqual({
         status: 'error',
         failure: { kind: 'unexpected' },
+      })
+    })
+  })
+
+  it('resposta sem um campo obrigatorio vira a tela de erro', async () => {
+    routeFetch({ 'GET /api/cycle': () => Response.json({ ...semPlano, late_daily: undefined }) })
+    const { result } = renderHook(() => useCycle())
+    await waitFor(() => {
+      expect(result.current.state).toEqual({ status: 'error', failure: FORMAT_FAILURE })
+    })
+  })
+
+  it('refresh com resposta invalida mantem o ciclo e avisa que pode estar velho', async () => {
+    routeFetch({
+      'GET /api/cycle': (_init, call) =>
+        Response.json(call === 1 ? comSequencia : { ...comSequencia, streak: '1' }),
+    })
+    const { result } = renderHook(() => useCycle())
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('loaded')
+    })
+    act(() => {
+      result.current.refresh()
+    })
+    await waitFor(() => {
+      expect(result.current.state).toEqual({
+        status: 'loaded',
+        cycle: comSequencia,
+        refreshFailed: true,
       })
     })
   })

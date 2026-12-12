@@ -63,6 +63,14 @@ describe('describeEvaluationFailure', () => {
     ],
     ['tempo_esgotado', TIMEOUT],
     [
+      'ai_request_too_large',
+      {
+        message: 'ai.tooLarge.evidence.message',
+        recovery: 'ai.tooLarge.evidence.recovery',
+        action: 'unavailable',
+      },
+    ],
+    [
       'avaliacao_invalida',
       {
         message: 'missions.evaluationFailure.invalidEvaluation.message',

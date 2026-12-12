@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -11,6 +12,9 @@ import unittest
 import uuid
 from pathlib import Path
 from typing import Any
+from unittest import mock
+
+from kairyaquest.core.config import ConfiguracaoDeAuth
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / ".git").exists())
 SCRIPT = ROOT / "scripts" / "docker-build.sh"
@@ -238,7 +242,6 @@ class DockerBuildContractTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         architectures: set[str] = set()
         with tarfile.open(output) as archive:
-            import json
 
             def read(name: str) -> Any:
                 source = archive.extractfile(name)
@@ -287,6 +290,77 @@ class DockerBuildContractTests(unittest.TestCase):
                     PLATFORM_FIXTURE=platforms,
                 )
                 self.assertEqual(result.returncode == 0, expected, result.stderr)
+
+
+class ProductionComposeTests(unittest.TestCase):
+    """A API só confia no X-Forwarded-For do `web`, então o IP dele é fixo."""
+
+    ENVIRONMENT = {
+        "POSTGRES_PASSWORD": "synthetic",
+        "KAIRYAQUEST_API_IMAGE": "api:test",
+        "KAIRYAQUEST_WEB_IMAGE": "web:test",
+        "KAIRYAQUEST_EDGE_SUBNET": "172.30.9.0/24",
+        "KAIRYAQUEST_WEB_IP": "172.30.9.10",
+    }
+
+    def config(self, without: str | None = None) -> subprocess.CompletedProcess[str]:
+        inherited = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith(("KAIRYAQUEST_", "POSTGRES_"))
+        }
+        values = {k: v for k, v in self.ENVIRONMENT.items() if k != without}
+        return subprocess.run(  # noqa: S603 - argumentos controlados pelo teste
+            [
+                DOCKER,
+                "compose",
+                "--env-file",
+                os.devnull,
+                "--file",
+                str(ROOT / "compose.prod.yaml"),
+                "config",
+                "--format",
+                "json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+            env={**inherited, **values},
+        )
+
+    def test_web_has_a_fixed_address_and_the_api_requires_the_proxy(self) -> None:
+        result = self.config()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        document = json.loads(result.stdout)
+        self.assertEqual(
+            document["networks"]["app_edge"]["ipam"]["config"],
+            [{"subnet": "172.30.9.0/24"}],
+        )
+        web = document["services"]["web"]["networks"]["app_edge"]
+        self.assertEqual(web["ipv4_address"], "172.30.9.10")
+        api = document["services"]["api"]["environment"]
+        self.assertEqual(api["KAIRYAQUEST_AUTH_REQUIRE_TRUSTED_PROXY"], "true")
+
+    def test_the_api_trusts_exactly_the_address_of_web(self) -> None:
+        result = self.config()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        api = json.loads(result.stdout)["services"]["api"]["environment"]
+        auth = {name: value for name, value in api.items() if "TRUSTED_PROXY" in name}
+        with mock.patch.dict(os.environ, auth):
+            config = ConfiguracaoDeAuth()
+        self.assertEqual(config.auth_trusted_proxy_ips, ("172.30.9.10",))
+
+    def test_missing_edge_addresses_are_refused(self) -> None:
+        for name in ("KAIRYAQUEST_EDGE_SUBNET", "KAIRYAQUEST_WEB_IP"):
+            with self.subTest(name=name):
+                result = self.config(without=name)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(name, result.stderr)
+
+    def test_the_message_asks_for_a_high_address(self) -> None:
+        result = self.config(without="KAIRYAQUEST_WEB_IP")
+        self.assertIn("high address", result.stderr)
 
 
 if __name__ == "__main__":

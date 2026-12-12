@@ -56,14 +56,8 @@ export async function confirmAccountDeletion(
  * uma promessa sem base.
  */
 export async function requestAccountDeletion(scope: SessionScope): Promise<void> {
-  const answer = await postJson<{ status?: unknown } | null>(
-    '/me/deletion-request',
-    {},
-    { scope, timeoutMs: MUTATION_TIMEOUT_MS },
+  const answer = object(
+    await postJson('/me/deletion-request', {}, { scope, timeoutMs: MUTATION_TIMEOUT_MS }),
   )
-  if (answer?.status !== 'accepted') {
-    throw new ApiError('O pedido de exclusão voltou num formato inesperado.', 200, null, {
-      kind: 'format',
-    })
-  }
+  if (answer.status !== 'accepted') invalid()
 }

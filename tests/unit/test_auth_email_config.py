@@ -30,6 +30,8 @@ def test_defaults_sem_banco_mantem_email_inerte(email_config: ModuleType) -> Non
     assert value.email_max_attempts == 3
     assert value.email_timeout_seconds == 10
     assert value.email_lease_seconds == 60
+    assert value.email_reserved_daily == 0
+    assert value.email_reserved_monthly == 0
 
 
 @pytest.mark.parametrize(
@@ -37,6 +39,8 @@ def test_defaults_sem_banco_mantem_email_inerte(email_config: ModuleType) -> Non
     [
         ("email_daily_limit", -1),
         ("email_monthly_limit", -1),
+        ("email_reserved_daily", -1),
+        ("email_reserved_monthly", True),
         ("email_max_attempts", 0),
         ("email_max_attempts", 4),
         ("email_timeout_seconds", 0),
@@ -77,3 +81,34 @@ def test_settings_aceita_campos_no_env_e_oculta_chave(
     assert value.email_from == "noreply@example.org"
     assert value.email_api_key.get_secret_value() == "re_only_a_test"
     assert "re_only_a_test" not in repr(value)
+
+
+@pytest.mark.parametrize("janela", ["daily", "monthly"])
+@pytest.mark.parametrize("reserva", [50, 51])
+def test_reserva_que_toma_o_limite_inteiro_e_recusada(
+    email_config: ModuleType, janela: str, reserva: int
+) -> None:
+    with pytest.raises(ValidationError, match=f"email_reserved_{janela}"):
+        email_config.ConfiguracaoDeEmail(
+            _env_file=None,
+            **{f"email_{janela}_limit": 50, f"email_reserved_{janela}": reserva},
+        )
+
+
+def test_reserva_menor_que_o_limite_e_aceita(email_config: ModuleType) -> None:
+    value = email_config.ConfiguracaoDeEmail(
+        _env_file=None,
+        email_daily_limit=50,
+        email_reserved_daily=49,
+        email_monthly_limit=1000,
+        email_reserved_monthly=300,
+    )
+    assert (value.email_reserved_daily, value.email_reserved_monthly) == (49, 300)
+
+
+def test_com_limite_zero_a_reserva_nao_e_conferida(email_config: ModuleType) -> None:
+    """Limite zero ja impede todo envio: a reserva nao tem o que tomar."""
+    value = email_config.ConfiguracaoDeEmail(
+        _env_file=None, email_reserved_daily=20, email_reserved_monthly=300
+    )
+    assert value.email_reserved_daily == 20

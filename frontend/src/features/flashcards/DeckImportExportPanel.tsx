@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
+import { limitReachedKey } from '../../shared/i18n/limitText'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
 import { downloadFile } from '../../shared/lib/downloadFile'
@@ -23,6 +24,10 @@ export interface DeckImportExportPanelProps {
 function importErrorKey(error: unknown): MessageKey {
   if (error instanceof SyncBlockedByUpdateError) {
     return 'flashcards.page.frozen'
+  }
+  const limit = limitReachedKey(error)
+  if (limit !== null) {
+    return limit
   }
   if (error instanceof ApiError) {
     if (error.code === 'flashcard_operacao_reutilizada') {

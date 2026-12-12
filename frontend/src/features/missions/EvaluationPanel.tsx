@@ -1,4 +1,6 @@
-import { useCallback, type ReactElement } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, type ReactElement, type Ref } from 'react'
+import { QueueNotice, quotaBlocks, QuotaLine, useAiQuota } from '../../shared/ai'
+import { getSessionContext } from '../../shared/api/sessionContext'
 import type {
   EvaluationSummary,
   Evidence,
@@ -176,15 +178,23 @@ function EvidenceLink({ link }: { link: string }) {
   )
 }
 
-function ConcludedEvaluation({ view }: { view: ConcludedView }) {
+function ConcludedEvaluation({
+  view,
+  verdictRef,
+}: {
+  view: ConcludedView
+  verdictRef: Ref<HTMLParagraphElement>
+}) {
   const t = useT()
   const { label, icon, tone } = VERDICT_DISPLAY[view.verdict]
   return (
     <div className="mt-2 flex flex-col gap-1 text-sm">
       <p
+        ref={verdictRef}
+        tabIndex={-1}
         data-testid="evaluation-verdict"
         data-verdict={view.verdict}
-        className={`inline-flex items-center gap-1 font-bold ${tone}`}
+        className={`inline-flex items-center gap-1 rounded-ui font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${tone}`}
       >
         {icon}
         <span>{t(label)}</span>
@@ -247,14 +257,38 @@ function EvidenceAndEvaluation({
     },
     [dispatchAll, playSfx],
   )
-  const { state: request, request: requestEvaluation } = useRequestEvaluation(
-    mission.id,
-    onRewarded,
-    handleResult,
-  )
+  const scope = getSessionContext().scope ?? undefined
+  const {
+    state: request,
+    request: requestEvaluation,
+    waiting,
+    resultUnknown,
+    cancelWaiting,
+  } = useRequestEvaluation(mission.id, onRewarded, handleResult, scope)
   const view = currentView(mission.evaluation, request)
   const failure = view.kind === 'failed' ? view.failure : null
   const canRequest = view.kind !== 'concluded' && failure?.action !== 'refresh'
+  // Sem botão de pedir não há cota a mostrar, e o cartão não a lê.
+  const { quota } = useAiQuota(canRequest ? scope : undefined)
+  const quotaId = useId()
+  const requestButton = useRef<HTMLButtonElement | null>(null)
+  const verdict = useRef<HTMLParagraphElement>(null)
+  const focusLeftWithButton = useRef(false)
+  // O React solta a ref antes de tirar o botão da página: só aqui ainda se sabe
+  // se o foco estava nele.
+  const trackButton = useCallback((node: HTMLButtonElement | null) => {
+    focusLeftWithButton.current = node === null && requestButton.current === document.activeElement
+    requestButton.current = node
+  }, [])
+  useLayoutEffect(() => {
+    if (!focusLeftWithButton.current) return
+    focusLeftWithButton.current = false
+    verdict.current?.focus({ preventScroll: true })
+  }, [canRequest])
+  const left = failure?.left === true
+  const requesting = view.kind === 'requesting'
+  // A cota segura um pedido novo, e nunca o reenvio que pode só buscar o veredito.
+  const blocked = quotaBlocks(quota) && !requesting && !resultUnknown && view.kind !== 'in_progress'
 
   return (
     <div className="mt-2">
@@ -266,7 +300,7 @@ function EvidenceAndEvaluation({
       </p>
       {evidence.link !== null && <EvidenceLink link={evidence.link} />}
 
-      {view.kind === 'concluded' && <ConcludedEvaluation view={view} />}
+      {view.kind === 'concluded' && <ConcludedEvaluation view={view} verdictRef={verdict} />}
       {view.kind === 'in_progress' && (
         <p data-testid="evaluation-in-progress" className="mt-2 text-sm text-text-muted">
           {t('missions.evaluation.inProgress')}
@@ -274,12 +308,26 @@ function EvidenceAndEvaluation({
       )}
 
       <div className="mt-2 flex flex-wrap items-center gap-3">
+        {waiting !== null && (
+          <div className="w-full">
+            <QueueNotice ahead={waiting} onCancel={cancelWaiting} returnFocusTo={requestButton} />
+          </div>
+        )}
+        {canRequest && quota !== null && (
+          <div className="w-full">
+            <QuotaLine id={quotaId} quota={quota} />
+          </div>
+        )}
         {canRequest && (
           <Button
+            ref={trackButton}
             data-testid="evaluation-request"
-            disabled={view.kind === 'requesting'}
+            loading={requesting}
+            disabled={blocked}
             onClick={requestEvaluation}
-            aria-describedby={describedBy}
+            aria-describedby={
+              quota === null ? describedBy : [describedBy, quotaId].filter(Boolean).join(' ')
+            }
           >
             {t(
               failure?.action === 'retry' ? 'missions.action.retry' : 'missions.evaluation.request',
@@ -295,7 +343,7 @@ function EvidenceAndEvaluation({
           </Button>
         )}
         <div role="status" data-testid="evaluation-status" className="text-sm text-text-primary">
-          <p data-testid="evaluation-status-text">{statusText(view, t)}</p>
+          <p data-testid="evaluation-status-text">{waiting === null ? statusText(view, t) : ''}</p>
           {view.kind === 'concluded' && view.reward !== null && (
             <RewardAnnouncement reward={view.reward} bonus />
           )}
@@ -310,7 +358,7 @@ function EvidenceAndEvaluation({
           <p
             role={view.kind === 'failed' && view.fresh ? 'alert' : undefined}
             data-testid="evaluation-error"
-            className="w-full text-sm text-feedback-danger"
+            className={`w-full text-sm ${left ? 'text-text-primary' : 'text-feedback-danger'}`}
           >
             <FailureMessage failure={failure} />
           </p>

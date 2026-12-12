@@ -641,6 +641,19 @@ def test_concluir_devolve_200_com_o_estado_novo(client: TestClient) -> None:
     assert listadas[0]["state"] == MissionState.CONCLUIDA.value
 
 
+def test_concluir_recusa_campo_desconhecido(client: TestClient) -> None:
+    """Ignorar em silencio faria quem mandou achar que foi gravado."""
+    criada = _criar(client)
+
+    resposta = client.post(
+        f"/api/missions/{criada['id']}/complete",
+        json={"operation_id": "op-abc", "note": "nao existe"},
+    )
+
+    assert resposta.status_code == 422
+    assert client.get("/api/missions").json()[0]["state"] == "pendente"
+
+
 def test_concluir_grava_o_instante_do_relogio_injetado(
     client: TestClient, relogio_fixo: datetime
 ) -> None:

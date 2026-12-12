@@ -123,12 +123,22 @@ const FEATURE_NAMES = readdirSync(sourcePath('src/features'), { withFileTypes: t
  * parse não teria o que achar. Condição necessária, nunca suficiente: quem passa
  * é decidido pela AST. Dentro de uma feature, o nome da própria feature não
  * conta, porque importá-la é permitido.
+ *
+ * Num caminho relativo, o nome de uma pasta vem sempre depois de `/`, ou, nas
+ * alternativas de um glob, de `{` e `,` ou de `(` e `|`. Exigir isso poupa o parse de quem só tem a
+ * palavra solta: `feedback` é feature e também cor (`text-feedback-danger`).
  */
+const BEFORE_FOLDER = ['/', '{', ',', '(', '|']
+
+function mayCiteFolder(text: string, name: string): boolean {
+  return BEFORE_FOLDER.some((before) => mayContainWord(text, before + name))
+}
+
 function mayReferenceOtherFeature(path: string, text: string): boolean {
   const own = featureOf(path)
   return (
-    mayContainWord(text, 'features') ||
-    FEATURE_NAMES.some((name) => name !== own && mayContainWord(text, name))
+    mayCiteFolder(text, 'features') ||
+    FEATURE_NAMES.some((name) => name !== own && mayCiteFolder(text, name))
   )
 }
 
@@ -175,6 +185,9 @@ test.each([
   ['import = require', "import y = require('../kairya/x')"],
   ['require', "const y = require('../kairya/x')"],
   ['import.meta.glob', "const m = import.meta.glob('../kairya/*.ts')"],
+  ['import.meta.glob com alternativas', "import.meta.glob('../{kairya,drafts}/x.ts')"],
+  ['import.meta.glob com grupo', "import.meta.glob('../@(kairya|drafts)/x.ts')"],
+  ['import.meta.glob com o nome depois da barra', "import.meta.glob('../@(drafts|kairya)/x.ts')"],
   ['import.meta.glob com lista', "import.meta.glob(['../kairya/x.ts'])"],
   ['from em outra linha', "import {\n  a,\n} from\n  '../kairya/x'"],
   ['import depois de um apóstrofo em JSX', "const a = <p>don't</p>\nimport('../kairya/x')"],
@@ -289,6 +302,7 @@ describe('o filtro textual que antecede o parse', () => {
     ],
     ['só a própria feature, citada pelo nome', FEATURE_FILE, "import { a } from '../tutoring/a'"],
     ['nenhum import', 'src/pages/a.ts', 'export const a = 1'],
+    ['o nome de uma feature fora de um caminho', FEATURE_FILE, "const c = 'text-feedback-danger'"],
     [
       'escapes que não formam nome de feature',
       FEATURE_FILE,

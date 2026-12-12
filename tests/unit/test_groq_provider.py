@@ -27,6 +27,7 @@ from kairyaquest.modules.tutoring.groq_provider import (
 from kairyaquest.modules.tutoring.leitura import Espera, LeitoresVivos
 from kairyaquest.modules.tutoring.persona import persona_do_idioma
 from kairyaquest.modules.tutoring.provider import (
+    Comecou,
     ConsumoDoProvedor,
     Delta,
     Ferramenta,
@@ -500,6 +501,45 @@ def test_responder_traduz_erros_de_transporte(
         list(provedor.responder(TURNO))
 
 
+@pytest.mark.parametrize(
+    ("transporte", "culpado"),
+    [
+        (_transporte_fixo(b"", status=429), True),
+        (_transporte_fixo(b"", status=500), True),
+        (_transporte_fixo(b"", status=503), True),
+        (_transporte_fixo(b"", status=400), False),
+        (_transporte_fixo(b"", status=413), False),
+        # A conexao fechada antes do `[DONE]`.
+        (_transporte_fixo(b""), True),
+        (_transporte_fixo(b"data: {nao-json"), False),
+    ],
+)
+def test_so_culpa_o_provedor_pela_falha_que_e_dele(
+    transporte: httpx2.MockTransport, culpado: bool
+) -> None:
+    provedor = ProvedorGroq(
+        chave="gsk-teste", max_tokens=256, timeout_segundos=5.0, transporte=transporte
+    )
+    with pytest.raises(ProvedorIndisponivelError) as falha:
+        list(provedor.responder(TURNO))
+    assert falha.value.culpa_do_provedor is culpado
+
+
+def test_conexao_recusada_e_culpa_do_provedor() -> None:
+    def falhar(_: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("recusou")
+
+    provedor = ProvedorGroq(
+        chave="gsk-teste",
+        max_tokens=256,
+        timeout_segundos=5.0,
+        transporte=httpx2.MockTransport(falhar),
+    )
+    with pytest.raises(ProvedorIndisponivelError) as falha:
+        list(provedor.responder(TURNO))
+    assert falha.value.culpa_do_provedor is True
+
+
 def test_responder_fecha_cliente_em_close_antecipado() -> None:
     fechado = threading.Event()
 
@@ -751,9 +791,10 @@ def test_avaliar_corta_stream_lento_no_teto_de_parede_via_ler_com_prazo() -> Non
         espera=espera.injetavel,
     )
 
-    with pytest.raises(TempoEsgotadoError):
+    with pytest.raises(TempoEsgotadoError) as falha:
         provedor.avaliar(TURNO, FERRAMENTA)
 
+    assert falha.value.recebeu is True
     assert espera.decorrido == 54.0
     assert travou.wait(5.0)
     liberar.set()
@@ -1008,3 +1049,67 @@ def test_generate_structured_sem_entrada_ainda_devolve_o_consumo(parada: str) ->
     )
 
     assert saida == SaidaEstruturada(None, CONSUMO)
+
+
+def _fragmento_de_ferramenta(argumentos: str) -> dict[str, Any]:
+    funcao = {"name": FERRAMENTA.nome, "arguments": argumentos}
+    return _chunk(tool_calls=[{"index": 0, "function": funcao}])
+
+
+@pytest.mark.parametrize(
+    ("sse", "recebeu"),
+    [
+        pytest.param(_sse(done=False), False, id="nada"),
+        pytest.param(_sse(_chunk(content=""), done=False), False, id="so-o-papel"),
+        pytest.param(
+            _sse(_chunk(x_groq={"error": "overloaded"}), done=False), False, id="erro"
+        ),
+        pytest.param(_sse(_chunk(content="Oi"), done=False), True, id="texto"),
+        pytest.param(_sse(_chunk(refusal="nao"), done=False), True, id="recusa"),
+        pytest.param(
+            _sse(_fragmento_de_ferramenta('{"ver'), done=False), True, id="ferramenta"
+        ),
+        pytest.param(
+            _sse(_fragmento_de_ferramenta('{"ver'), "data: {quebrado", done=False),
+            True,
+            id="quadro-invalido-no-meio",
+        ),
+        pytest.param(
+            _sse(_fragmento_de_ferramenta('{"ver'), _chunk(finish_reason="tool_calls")),
+            True,
+            id="json-incompleto",
+        ),
+    ],
+)
+def test_o_erro_da_chamada_estruturada_diz_se_algo_chegou(
+    sse: bytes, recebeu: bool
+) -> None:
+    provedor = ProvedorGroq(
+        chave="gsk-teste",
+        max_tokens=256,
+        timeout_segundos=5.0,
+        transporte=_transporte_fixo(sse),
+    )
+    with pytest.raises(ProvedorIndisponivelError) as falha:
+        provedor.avaliar(TURNO, FERRAMENTA)
+    assert falha.value.recebeu is recebeu
+    _esperar_leitores()
+
+
+def test_o_primeiro_fragmento_de_ferramenta_avisa_uma_vez() -> None:
+    sse = _sse(
+        _fragmento_de_ferramenta('{"a"'),
+        _chunk(tool_calls=[{"index": 0, "function": {"arguments": ": 1}"}}]),
+        _chunk(finish_reason="tool_calls"),
+    )
+    provedor = ProvedorGroq(
+        chave="gsk-teste",
+        max_tokens=256,
+        timeout_segundos=5.0,
+        transporte=_transporte_fixo(sse),
+    )
+    assert list(provedor.responder(TURNO)) == [
+        Comecou(),
+        Proposta(FERRAMENTA.nome, {"a": 1}),
+        Fim(Parada.TERMINOU),
+    ]

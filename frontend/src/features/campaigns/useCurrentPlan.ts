@@ -1,8 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { requestJson } from '../../shared/api/client'
+import { decodeResponse, integer, listOf, nullable, object, text } from '../../shared/api/decode'
+import { availability, mission } from '../../shared/api/missionDecoders'
 import { loadFailureFor, type LoadFailure } from '../../shared/i18n/failureText'
 import { useRefreshOnReturn } from '../../shared/hooks/useRefreshOnReturn'
-import type { CurrentPlan, Plan } from './types'
+import type { CurrentPlan, Plan, PlanDay, PlanSpecial } from './types'
+
+const currentPlanDecoder = object<CurrentPlan>({
+  plan: nullable(
+    object<Plan>({
+      week_start: text,
+      days: listOf(object<PlanDay>({ day: text, availability, mission: nullable(mission) })),
+      special: object<PlanSpecial>({
+        availability,
+        progress: integer,
+        mission: nullable(mission),
+      }),
+    }),
+  ),
+  streak: integer,
+  days_to_milestone: integer,
+})
+
+async function fetchCurrentPlan(signal?: AbortSignal): Promise<CurrentPlan> {
+  return decodeResponse(currentPlanDecoder, await requestJson('/plans/current', signal))
+}
 
 /**
  * Os estados da trilha, como uniao discriminada (mesmo desenho de
@@ -77,7 +99,7 @@ export function useCurrentPlan(): UseCurrentPlanResult {
   useEffect(() => {
     const id = (requestId.current += 1)
     const controller = new AbortController()
-    requestJson<CurrentPlan>('/plans/current', controller.signal)
+    fetchCurrentPlan(controller.signal)
       .then((dados) => {
         if (requestId.current !== id) {
           return
@@ -100,7 +122,7 @@ export function useCurrentPlan(): UseCurrentPlanResult {
 
   const refresh = useCallback(() => {
     const id = (requestId.current += 1)
-    requestJson<CurrentPlan>('/plans/current')
+    fetchCurrentPlan()
       .then((dados) => {
         if (requestId.current !== id) {
           return
