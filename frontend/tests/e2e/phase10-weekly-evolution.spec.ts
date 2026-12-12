@@ -589,6 +589,9 @@ for (const { nome, viewport, folha, horaDoLimite } of [
         await expect(page.getByTestId('tutor-input')).toBeEnabled()
         await expect(page.getByTestId('tutor-send')).toBeEnabled()
         await expect(page.getByTestId('tutor-retry')).toHaveText('Enviar pergunta')
+        // Dia novo: a Kairya sauda de novo quando o ciclo chega. Sem esperar por
+        // ela, o axe mediria o balao no meio da animacao de entrada.
+        await expect(page.getByTestId('kairya-announcement')).toContainText('Boa noite.')
         await conferirTela(page)
       } finally {
         await apiDaConta.dispose()
