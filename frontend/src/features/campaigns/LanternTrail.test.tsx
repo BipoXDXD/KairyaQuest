@@ -847,6 +847,9 @@ describe('LanternTrail -- a lanterna de hoje acende', () => {
     renderWithI18n(<LanternTrail />)
     await diasDaTrilha()
     expect(animadas()).toEqual(SO_HOJE)
+    await waitFor(() => {
+      expect(localStorage.getItem(LANTERN_REVEAL_KEY)).toBe(HOJE)
+    })
   })
 
   it('hoje ainda disponivel: nada acende e nada e lembrado', async () => {
