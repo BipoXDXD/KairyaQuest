@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from kairyaquest.core.base import Base
 from kairyaquest.core.clock import Clock
 from kairyaquest.modules.privacy.classification import TABLES, owned_by
+from kairyaquest.modules.quizzes.domain import QuizState, effective_state
 
 SCHEMA_VERSION = 1
 
@@ -64,6 +65,7 @@ def export_account(session: Session, *, user_id: int, clock: Clock) -> ExportFil
         },
         "flashcard_decks": _flashcard_decks(leitor),
         "flashcard_suggestions": _flashcard_suggestions(leitor),
+        "quizzes": _quizzes(leitor, exported_at),
         "tutor_conversation": _tutor_conversation(leitor),
         "feedback": leitor.linhas("user_feedback"),
     }
@@ -179,6 +181,28 @@ def _flashcard_suggestions(leitor: _Leitor) -> list[Linha]:
         for sugestao in leitor.linhas("flashcard_suggestions", "state")
         if sugestao.pop("state") == "ready"
     ]
+
+
+def _quizzes(leitor: _Leitor, agora: datetime) -> list[Linha]:
+    itens = leitor.por_pai("quiz_items", "attempt_id")
+    return [
+        {
+            **simulado,
+            "items": [
+                _sem_gabarito(item)
+                if effective_state(simulado["state"], simulado["deadline_at"], agora)
+                is QuizState.ANSWERING
+                else item
+                for item in itens[simulado["id"]]
+            ],
+        }
+        for simulado in leitor.linhas("quiz_attempts")
+    ]
+
+
+def _sem_gabarito(item: Linha) -> Linha:
+    """O arquivo nao pode servir de cola para um simulado ainda em resposta."""
+    return {**item, "answer": None, "card_id": None}
 
 
 def _tutor_conversation(leitor: _Leitor) -> list[Linha]:

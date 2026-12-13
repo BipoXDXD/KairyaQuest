@@ -16,6 +16,7 @@ export interface SubjectsPageProps {
   scope?: SessionScope
   activity?: ActivityPort
   readOnly?: boolean
+  onStartQuiz?: (subjectId: number) => void
 }
 
 /**
@@ -25,6 +26,7 @@ export function Subjects({
   scope,
   activity,
   readOnly = false,
+  onStartQuiz,
 }: SubjectsPageProps = {}): ReactElement {
   const t = useT()
   const { locale } = useLocale()
@@ -130,6 +132,7 @@ export function Subjects({
             onSetPrerequisites={subjects.setPrerequisites}
             onAddLink={subjects.addLink}
             onRemoveLink={subjects.removeLink}
+            onStartQuiz={onStartQuiz}
           />
         )
     }

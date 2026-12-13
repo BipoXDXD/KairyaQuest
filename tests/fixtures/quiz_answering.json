@@ -1,0 +1,37 @@
+{
+  "id": 7,
+  "state": "answering",
+  "subject_id": 3,
+  "subject_title": "Banco de dados",
+  "question_count": 5,
+  "started_at": "2026-12-12T14:00:00Z",
+  "deadline_at": "2026-12-12T14:05:00Z",
+  "server_now": "2026-12-12T14:02:30Z",
+  "items": [
+    {
+      "position": 1,
+      "question": "O que é uma chave primária?",
+      "response": "Identifica cada linha"
+    },
+    {
+      "position": 2,
+      "question": "Para que serve uma chave estrangeira?",
+      "response": "Liga duas tabelas"
+    },
+    {
+      "position": 3,
+      "question": "O que faz um INNER JOIN?",
+      "response": null
+    },
+    {
+      "position": 4,
+      "question": "O que é uma transação?",
+      "response": "Tudo ou nada"
+    },
+    {
+      "position": 5,
+      "question": "Para que serve um índice?",
+      "response": "Deixa o INSERT mais rápido"
+    }
+  ]
+}

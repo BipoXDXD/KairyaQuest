@@ -4,6 +4,7 @@ A tela le a mesma fixture, entao uma mudanca so deste lado quebra aqui.
 """
 
 import json
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,14 @@ import pytest
 from pydantic import ValidationError
 
 from kairyaquest.modules.progression.schemas import WeeklyProgressRead
+from kairyaquest.modules.progression.weekly import (
+    Atencao,
+    NumerosDaSemana,
+    Periodo,
+    ResultadoDosSimulados,
+    Semana,
+    SemanaLida,
+)
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/weekly_progress.json"
 OBJETOS = (
@@ -23,6 +32,7 @@ OBJETOS = (
     ("attention", 0),
     ("attention", 1),
     ("attention", 2),
+    ("quiz_results",),
 )
 
 
@@ -57,6 +67,8 @@ def test_a_fixture_e_o_contrato_da_rota() -> None:
         (("attention", 2, "title"), "x" * 80),
         (("attention",), []),
         (("week",), "previous"),
+        (("totals", "quizzes_completed"), 0),
+        (("quiz_results",), None),
     ],
 )
 def test_valores_da_borda_sao_aceitos(
@@ -77,6 +89,8 @@ def test_valores_da_borda_sao_aceitos(
         pytest.param(("totals", "retention_percent"), 101, id="retencao-acima"),
         pytest.param(("totals", "retention_percent"), -1, id="retencao-negativa"),
         pytest.param(("totals", "focus_minutes"), -1, id="foco-negativo"),
+        pytest.param(("totals", "quizzes_completed"), -1, id="simulados-negativos"),
+        pytest.param(("quiz_results", "wrong"), -1, id="erradas-negativas"),
         pytest.param(("daily_focus",), [], id="sem-os-sete-dias"),
         pytest.param(("daily_focus",), _dados()["daily_focus"] * 2, id="dias-demais"),
         pytest.param(("attention",), _dados()["attention"] * 2, id="atencao-demais"),
@@ -94,3 +108,21 @@ def test_valor_fora_do_contrato_e_recusado(
 def test_campo_a_mais_e_recusado(objeto: tuple[str | int, ...]) -> None:
     with pytest.raises(ValidationError, match="extra_forbidden"):
         WeeklyProgressRead.model_validate(_com((*objeto, "extra"), 1))
+
+
+def test_as_marcas_da_semana_chegam_a_resposta() -> None:
+    zerados = NumerosDaSemana(0, 0, 0, None)
+    dias = [date(2026, 12, 7) + timedelta(days=n) for n in range(7)]
+    periodo = Periodo(dias[0], dias[-1])
+    lida = SemanaLida(
+        semana=Semana.CURRENT,
+        periodo=periodo,
+        periodo_comparado=periodo,
+        totais=zerados,
+        comparacao=zerados,
+        foco_por_dia=tuple((dia, 0) for dia in dias),
+        atencao=Atencao(0, 0, None),
+        quiz_results=ResultadoDosSimulados(correct=14, partial=4, wrong=2),
+    )
+    resposta = WeeklyProgressRead.da_semana(lida).model_dump(mode="json")
+    assert resposta["quiz_results"] == {"correct": 14, "partial": 4, "wrong": 2}

@@ -62,7 +62,10 @@ porque uma pergunta acima do limite por minuto seria recusada para sempre. Ao
 passar, saem nesta ordem, só até caber:
 
 1. as mensagens mais antigas, menos as 4 últimas, contando com a pergunta;
-2. os textos de `evolution`;
+2. os textos de `evolution`, nesta ordem: o feedback mais antigo, as missões de
+   `recent_missions` da mais antiga para a mais nova, o último feedback e os
+   simulados de `recent_quizzes` do mais antigo para o mais novo (os números de
+   `weeks` e `flashcards` nunca saem);
 3. os textos do plano da próxima semana;
 4. os textos do plano atual;
 5. as matérias (`subjects`);
@@ -72,6 +75,11 @@ passar, saem nesta ordem, só até caber:
    "explique melhor" não diz o quê);
 8. as missões pendentes de prazo mais distante, com a conta das que saíram em
    `pending_missions_omitted`.
+
+Em `evolution`, `recent_quizzes` traz até 3 simulados concluídos nos últimos
+30 dias (`subject` como dado, `completed_on`, `correct`, `partial` e `wrong`,
+marcados pelo próprio aluno) — nunca pergunta, gabarito ou resposta do aluno;
+`quizzes_completed` não entra em `weeks`.
 
 A pergunta e os números nunca saem. No pior caso testado (tudo no tamanho máximo,
 60 pendentes e pergunta de 4.000 caracteres), a reserva fica em 7.621 tokens. Só passa de

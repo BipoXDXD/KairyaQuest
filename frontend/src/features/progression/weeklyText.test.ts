@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { translate } from '../../shared/i18n/catalog'
 import type { Locale } from '../../shared/i18n/locale'
 import type { Translate } from '../../shared/i18n/useT'
+import type { WeeklyQuizResults } from './weeklyApi'
 import {
   attentionText,
   comparisonText,
   dayText,
   differenceText,
+  quizText,
   savedCopyText,
   shortWeekday,
   totalText,
@@ -221,5 +223,54 @@ describe('attentionText', () => {
     ],
   ])('%s: %o vira "%s"', (locale, item, text) => {
     expect(attentionText(translator(locale), locale, item)).toBe(text)
+  })
+})
+
+describe('quizText', () => {
+  it.each<[Locale, number, WeeklyQuizResults, string]>([
+    [
+      'pt-BR',
+      2,
+      { correct: 14, partial: 4, wrong: 2 },
+      '2 simulados: 14 certas, 4 parciais e 2 erradas',
+    ],
+    [
+      'pt-BR',
+      1,
+      { correct: 1, partial: 1, wrong: 3 },
+      '1 simulado: 1 certa, 1 parcial e 3 erradas',
+    ],
+    [
+      'pt-BR',
+      1,
+      { correct: 4, partial: 0, wrong: 1 },
+      '1 simulado: 4 certas, 0 parciais e 1 errada',
+    ],
+    [
+      'pt-BR',
+      60,
+      { correct: 1200, partial: 0, wrong: 0 },
+      '60 simulados: 1.200 certas, 0 parciais e 0 erradas',
+    ],
+    [
+      'pt-BR',
+      1,
+      { correct: 0, partial: 0, wrong: 5 },
+      '1 simulado: 0 certas, 0 parciais e 5 erradas',
+    ],
+    [
+      'en',
+      2,
+      { correct: 14, partial: 4, wrong: 2 },
+      '2 practice tests: 14 correct, 4 partial and 2 wrong',
+    ],
+    [
+      'en',
+      1,
+      { correct: 1, partial: 1, wrong: 3 },
+      '1 practice test: 1 correct, 1 partial and 3 wrong',
+    ],
+  ])('%s, %i', (locale, count, results, text) => {
+    expect(quizText(translator(locale), locale, count, results)).toBe(text)
   })
 })

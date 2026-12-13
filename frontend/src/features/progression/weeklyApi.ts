@@ -1,4 +1,14 @@
 import { ApiError, requestJson } from '../../shared/api/client'
+import {
+  decodeResponse,
+  integer,
+  listOf,
+  nullable,
+  object,
+  oneOf,
+  text,
+  type Decoder,
+} from '../../shared/api/decode'
 
 export type WeekChoice = 'current' | 'previous'
 
@@ -13,6 +23,14 @@ export interface WeeklyTotals {
   readonly flashcards_reviewed: number
   /** `null` sem revisão na semana: nunca é zero. */
   readonly retention_percent: number | null
+  readonly quizzes_completed: number
+}
+
+/** As marcas somadas dos simulados concluídos na semana. */
+export interface WeeklyQuizResults {
+  readonly correct: number
+  readonly partial: number
+  readonly wrong: number
 }
 
 export interface DailyFocus {
@@ -39,6 +57,8 @@ export interface WeeklyProgress {
   /** Segunda a domingo, sempre sete dias. */
   readonly daily_focus: readonly DailyFocus[]
   readonly attention: readonly WeeklyAttention[]
+  /** `null` sem simulado concluído na semana. */
+  readonly quiz_results: WeeklyQuizResults | null
 }
 
 const SUCCESS_STATUS = 200
@@ -54,130 +74,90 @@ function formatError(): ApiError {
   })
 }
 
-/** O objeto com exatamente estas chaves: faltar ou sobrar uma é contrato quebrado. */
-function exactRecord(value: unknown, keys: readonly string[]): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw formatError()
-  const data = value as Record<string, unknown>
-  if (Object.keys(data).length !== keys.length || !keys.every((key) => Object.hasOwn(data, key))) {
-    throw formatError()
-  }
-  return data
-}
-
-function parseList(value: unknown): readonly unknown[] {
-  if (!Array.isArray(value)) throw formatError()
-  return value as readonly unknown[]
-}
-
-function parseInteger(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
-    throw formatError()
-  }
-  return value
-}
-
-function parseText(value: unknown): string {
-  if (typeof value !== 'string' || value.trim().length === 0) throw formatError()
-  return value
-}
-
-function parseOneOf<T extends string>(value: unknown, options: readonly T[]): T {
-  const found = options.find((option) => option === value)
-  if (found === undefined) throw formatError()
-  return found
-}
-
-function parseDate(value: unknown): string {
-  if (typeof value !== 'string' || !ISO_DATE_RE.test(value) || Number.isNaN(Date.parse(value))) {
-    throw formatError()
-  }
-  return value
-}
-
-function parsePeriod(raw: unknown): WeeklyPeriod {
-  const data = exactRecord(raw, ['start', 'end'])
-  const start = parseDate(data.start)
-  const end = parseDate(data.end)
-  // Datas ISO ordenam como texto.
-  if (end < start) throw formatError()
-  return { start, end }
-}
-
-function parseTotals(raw: unknown): WeeklyTotals {
-  const data = exactRecord(raw, [
-    'focus_minutes',
-    'missions_completed',
-    'flashcards_reviewed',
-    'retention_percent',
-  ])
-  return {
-    focus_minutes: parseInteger(data.focus_minutes, 0),
-    missions_completed: parseInteger(data.missions_completed, 0),
-    flashcards_reviewed: parseInteger(data.flashcards_reviewed, 0),
-    retention_percent:
-      data.retention_percent === null ? null : parseInteger(data.retention_percent, 0, MAX_PERCENT),
+/** O formato de `inner` e mais a regra deste contrato. */
+function checked<T>(inner: Decoder<T>, isValid: (value: T) => boolean): Decoder<T> {
+  return (value) => {
+    const decoded = inner(value)
+    if (!isValid(decoded)) throw formatError()
+    return decoded
   }
 }
+
+const count = checked(integer, (value) => value >= 0)
+const positive = checked(integer, (value) => value >= 1)
+const percent = checked(count, (value) => value <= MAX_PERCENT)
+const filledText = checked(text, (value) => value.trim().length > 0)
+const civilDate = checked(
+  text,
+  (value) => ISO_DATE_RE.test(value) && !Number.isNaN(Date.parse(value)),
+)
+
+// Datas ISO ordenam como texto.
+const period = checked(
+  object<WeeklyPeriod>({ start: civilDate, end: civilDate }),
+  ({ start, end }) => start <= end,
+)
+
+const totals = object<WeeklyTotals>({
+  focus_minutes: count,
+  missions_completed: count,
+  flashcards_reviewed: count,
+  retention_percent: nullable(percent),
+  quizzes_completed: count,
+})
+
+const evaluationAttention = object<Extract<WeeklyAttention, { mission_id: number }>>({
+  code: oneOf('evaluation_needs_work'),
+  mission_id: positive,
+  title: filledText,
+  verdict: oneOf('parcial', 'nao_atende'),
+})
+
+const countAttention = object<Extract<WeeklyAttention, { count: number }>>({
+  code: oneOf('overdue_missions', 'due_flashcards'),
+  count: positive,
+})
+
+const attentionCode = object<Pick<WeeklyAttention, 'code'>>({
+  code: oneOf('overdue_missions', 'due_flashcards', 'evaluation_needs_work'),
+})
+
+/** Quem decide o formato é o código: um campo a mais não muda o tipo do item. */
+const attention: Decoder<WeeklyAttention> = (value) =>
+  attentionCode(value).code === 'evaluation_needs_work'
+    ? evaluationAttention(value)
+    : countAttention(value)
 
 /** Sete dias seguidos a partir do começo do período; a tela conta com a ordem. */
-function parseDailyFocus(raw: unknown, period: WeeklyPeriod): readonly DailyFocus[] {
-  const days = parseList(raw).map((item) => {
-    const data = exactRecord(item, ['date', 'focus_minutes'])
-    return { date: parseDate(data.date), focus_minutes: parseInteger(data.focus_minutes, 0) }
-  })
-  const first = Date.parse(period.start)
-  if (
-    days.length !== DAYS_IN_WEEK ||
-    days.some((day, index) => Date.parse(day.date) !== first + index * DAY_MS) ||
-    Date.parse(period.end) >= first + DAYS_IN_WEEK * DAY_MS
-  ) {
-    throw formatError()
-  }
-  return days
+function coversTheWeek({ period: { start, end }, daily_focus: days }: WeeklyProgress): boolean {
+  const first = Date.parse(start)
+  return (
+    days.length === DAYS_IN_WEEK &&
+    days.every((day, index) => Date.parse(day.date) === first + index * DAY_MS) &&
+    Date.parse(end) < first + DAYS_IN_WEEK * DAY_MS
+  )
 }
 
-function parseAttention(raw: unknown): WeeklyAttention {
-  if (typeof raw === 'object' && raw !== null && 'mission_id' in raw) {
-    const data = exactRecord(raw, ['code', 'mission_id', 'title', 'verdict'])
-    return {
-      code: parseOneOf(data.code, ['evaluation_needs_work']),
-      mission_id: parseInteger(data.mission_id, 1),
-      title: parseText(data.title),
-      verdict: parseOneOf(data.verdict, ['parcial', 'nao_atende']),
-    }
-  }
-  const data = exactRecord(raw, ['code', 'count'])
-  return {
-    code: parseOneOf(data.code, ['overdue_missions', 'due_flashcards']),
-    count: parseInteger(data.count, 1),
-  }
-}
-
-/** Valida na fronteira o contrato de `GET /api/progress/weekly`. */
-export function parseWeeklyProgress(raw: unknown): WeeklyProgress {
-  const data = exactRecord(raw, [
-    'timezone',
-    'week',
-    'period',
-    'comparison_period',
-    'totals',
-    'comparison',
-    'daily_focus',
-    'attention',
-  ])
-  const period = parsePeriod(data.period)
-  const attention = parseList(data.attention).map(parseAttention)
-  if (attention.length > MAX_ATTENTION_ITEMS) throw formatError()
-  return {
-    timezone: parseText(data.timezone),
-    week: parseOneOf(data.week, ['current', 'previous']),
+const weeklyProgress = checked(
+  object<WeeklyProgress>({
+    timezone: filledText,
+    week: oneOf('current', 'previous'),
     period,
-    comparison_period: parsePeriod(data.comparison_period),
-    totals: parseTotals(data.totals),
-    comparison: parseTotals(data.comparison),
-    daily_focus: parseDailyFocus(data.daily_focus, period),
-    attention,
-  }
+    comparison_period: period,
+    totals,
+    comparison: totals,
+    daily_focus: listOf(object<DailyFocus>({ date: civilDate, focus_minutes: count })),
+    attention: checked(listOf(attention), (items) => items.length <= MAX_ATTENTION_ITEMS),
+    quiz_results: nullable(
+      object<WeeklyQuizResults>({ correct: count, partial: count, wrong: count }),
+    ),
+  }),
+  coversTheWeek,
+)
+
+/** Valida na fronteira o contrato de `GET /api/progress/weekly`; campo a mais é ignorado. */
+export function parseWeeklyProgress(raw: unknown): WeeklyProgress {
+  return decodeResponse(weeklyProgress, raw)
 }
 
 /** Busca o resumo da semana; sem `week`, quem escolhe é o servidor. */

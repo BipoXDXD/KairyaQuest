@@ -1,12 +1,14 @@
 """Mapeamento SQLAlchemy da progressao: o livro-razao e as conquistas (D2, D5)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     PrimaryKeyConstraint,
@@ -14,12 +16,15 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import Mapped, mapped_column
 
+# Registra o alvo da chave estrangeira do XP de simulado.
+import kairyaquest.modules.quizzes.models  # noqa: F401
 from kairyaquest.core.base import Base
-from kairyaquest.modules.progression.domain import Codigo
+from kairyaquest.modules.progression.domain import FONTE_SIMULADO, Codigo
 
 # A fonte de XP do D. O E trouxe a segunda (o bonus da avaliacao), e a
 # unicidade passou a ser (mission_id, source) -- spec, "Modelo de dados".
@@ -55,15 +60,21 @@ class CodigoText(TypeDecorator[Codigo]):
 
 
 class XpEntry(Base):
-    """Um lancamento de XP: o valor CONGELADO no instante do credito."""
+    """Um lancamento de XP: o valor CONGELADO no instante do credito.
+
+    Vem de uma missao ou de um simulado. `credited_on` e o dia de Brasilia em que o
+    simulado valeu XP, e o banco aceita um por dia.
+    """
 
     __tablename__ = "xp_entries"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    mission_id: Mapped[int] = mapped_column(
-        ForeignKey("missions.id", ondelete="CASCADE")
+    mission_id: Mapped[int | None] = mapped_column(
+        ForeignKey("missions.id", ondelete="CASCADE"), default=None
     )
+    quiz_attempt_id: Mapped[int | None] = mapped_column(Integer, default=None)
+    credited_on: Mapped[date | None] = mapped_column(Date, default=None)
     amount: Mapped[int] = mapped_column(Integer)
     source: Mapped[str] = mapped_column(Text)
     credited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -74,8 +85,36 @@ class XpEntry(Base):
         ),
         CheckConstraint("amount > 0", name="ck_xp_entries_amount"),
         CheckConstraint(
-            f"source IN ('{FONTE_CONCLUSAO}', '{FONTE_BONUS}')",
+            f"source IN ('{FONTE_CONCLUSAO}', '{FONTE_BONUS}', '{FONTE_SIMULADO}')",
             name="ck_xp_entries_source",
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "quiz_attempt_id"],
+            ["quiz_attempts.user_id", "quiz_attempts.id"],
+            name="fk_xp_entries_quiz_attempt_owner",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            f"CASE WHEN source = '{FONTE_SIMULADO}' "
+            "THEN quiz_attempt_id IS NOT NULL AND credited_on IS NOT NULL "
+            "AND mission_id IS NULL "
+            "ELSE mission_id IS NOT NULL AND quiz_attempt_id IS NULL "
+            "AND credited_on IS NULL END",
+            name="ck_xp_entries_origin",
+        ),
+        Index(
+            "uq_xp_entries_quiz_day",
+            "user_id",
+            "credited_on",
+            unique=True,
+            postgresql_where=text(f"source = '{FONTE_SIMULADO}'"),
+        ),
+        Index(
+            "uq_xp_entries_quiz_attempt",
+            "user_id",
+            "quiz_attempt_id",
+            unique=True,
+            postgresql_where=text("quiz_attempt_id IS NOT NULL"),
         ),
         Index("ix_xp_entries_user_id_id", "user_id", "id"),
     )

@@ -9,13 +9,19 @@ so comando passaria do `statement_timeout` e nunca terminaria.
 
 from collections.abc import Callable
 
-from sqlalchemy import ColumnElement, delete, select, tuple_
+from sqlalchemy import ColumnElement, delete, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from kairyaquest.core.base import Base
 from kairyaquest.core.clock import Clock
 from kairyaquest.modules.privacy.deletion_service import DELETION_RECORD_RETENTION
 from kairyaquest.modules.privacy.models import AccountDeletion
+from kairyaquest.modules.quizzes.domain import (
+    STALE_AFTER,
+    TEXT_RETENTION,
+    QuizState,
+)
+from kairyaquest.modules.quizzes.models import QuizAttempt, QuizItem
 from kairyaquest.modules.reminders.domain import DEVICE_LIFETIME
 from kairyaquest.modules.reminders.models import PushSubscription
 from kairyaquest.modules.users.auth_models import AuthRateBucket
@@ -52,6 +58,66 @@ def purge_stale_subscriptions(
     """
     expired = PushSubscription.last_opened_at <= clock() - DEVICE_LIFETIME
     return _purge(factory, PushSubscription.__tablename__, expired, batch_size)
+
+
+def purge_quiz_texts(
+    factory: Callable[[], Session], *, clock: Clock, batch_size: int = BATCH_SIZE
+) -> int:
+    """Apaga os textos dos simulados concluidos ha mais de 30 dias.
+
+    O simulado e as contagens ficam: a semana continua a soma-los.
+    """
+    expired = QuizItem.attempt_id.in_(
+        select(QuizAttempt.id).where(
+            QuizAttempt.state == QuizState.COMPLETED,
+            QuizAttempt.completed_at < clock() - TEXT_RETENTION,
+        )
+    )
+    return _purge(factory, QuizItem.__tablename__, expired, batch_size)
+
+
+def abandon_stale_quizzes(
+    factory: Callable[[], Session], *, clock: Clock, batch_size: int = BATCH_SIZE
+) -> int:
+    """Descarta os simulados abertos ha mais de 7 dias e devolve quantos.
+
+    Os textos somem na mesma transacao, como quando o aluno descarta.
+    """
+    now = clock()
+    batch = (
+        select(QuizAttempt.id)
+        .where(
+            QuizAttempt.state.in_((QuizState.ANSWERING, QuizState.GRADING)),
+            QuizAttempt.started_at < now - STALE_AFTER,
+        )
+        .limit(batch_size)
+        .with_for_update(skip_locked=True)
+        .cte("batch")
+    )
+    abandon = (
+        update(QuizAttempt)
+        .where(QuizAttempt.id.in_(select(batch.c.id)))
+        .values(state=QuizState.ABANDONED, abandoned_at=now)
+        .returning(QuizAttempt.id)
+        .execution_options(synchronize_session=False)
+    )
+    total = 0
+    while True:
+        with factory() as session:
+            abandoned = session.scalars(abandon).all()
+            session.execute(delete(QuizItem).where(QuizItem.attempt_id.in_(abandoned)))
+            session.commit()
+        total += len(abandoned)
+        if len(abandoned) < batch_size:
+            return total
+
+
+def purge_abandoned_quizzes(
+    factory: Callable[[], Session], *, clock: Clock, batch_size: int = BATCH_SIZE
+) -> int:
+    """Apaga os simulados descartados ha mais de 30 dias e devolve quantos."""
+    expired = QuizAttempt.abandoned_at < clock() - TEXT_RETENTION
+    return _purge(factory, QuizAttempt.__tablename__, expired, batch_size)
 
 
 def _purge(

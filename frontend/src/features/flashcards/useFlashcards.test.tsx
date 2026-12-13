@@ -2112,4 +2112,149 @@ describe('flashcards/useFlashcards', () => {
       () => relImport(Response.json({ detail: 'e' }, { status: 500 })),
     )
   })
+
+  describe('applyRequeuedCards', () => {
+    const NOW = '2026-12-12T14:09:00Z'
+    const later = '2026-12-30T09:00:00Z'
+
+    function deckList(due: () => number) {
+      return () =>
+        Response.json({
+          items: [{ ...makeSnapshot().deck, card_count: 1, due_count: due() }],
+          next_cursor: null,
+          total_decks: 1,
+        })
+    }
+
+    async function mountHook(activity = makeActivityPort(), readOnly = false) {
+      const view = renderHook(() =>
+        useFlashcards({
+          scope: scopeA,
+          activity: activity.port,
+          initialDeckId: 1,
+          readOnly,
+          now: () => NOW,
+        }),
+      )
+      await waitFor(() => expect(view.result.current.ready).toBe(true))
+      await waitFor(() => expect(view.result.current.loadingDecks).toBe(false))
+      return view
+    }
+
+    it('traz o cartao para hoje no baralho baixado e rele a contagem do servidor', async () => {
+      const card = makeCard({ review_version: 4, step: 3, due_at: later })
+      await saveDownload(scopeA, makeSnapshot(scopeA.accountId, [card]))
+      let due = 0
+      routeFetch({ 'GET /api/flashcards/decks': deckList(() => due) })
+      const activity = makeActivityPort()
+      const { result } = await mountHook(activity)
+      expect(result.current.dueCards).toEqual([])
+
+      due = 1
+      await act(() =>
+        result.current.applyRequeuedCards({
+          generated_at: NOW,
+          cards: [{ ...card, due_at: NOW }],
+        }),
+      )
+
+      expect(result.current.dueCards).toEqual([{ ...card, due_at: NOW }])
+      expect((await readDownloadedDeck(scopeA, 1))?.authoritative.cards[0].due_at).toBe(NOW)
+      expect(result.current.decks[0].due_count).toBe(1)
+      expect(activity.port.getSnapshot().busy).toBe(false)
+    })
+
+    it('cartao com revisao local mais nova nao volta atras', async () => {
+      const newer = makeCard({ review_version: 5, step: 4, due_at: later })
+      await saveDownload(scopeA, makeSnapshot(scopeA.accountId, [newer]))
+      routeFetch({ 'GET /api/flashcards/decks': deckList(() => 0) })
+      const { result } = await mountHook()
+
+      await act(() =>
+        result.current.applyRequeuedCards({
+          generated_at: NOW,
+          cards: [{ ...newer, review_version: 4, step: 3, due_at: NOW }],
+        }),
+      )
+
+      expect(result.current.dueCards).toEqual([])
+      expect((await readDownloadedDeck(scopeA, 1))?.authoritative.cards).toEqual([newer])
+    })
+
+    it('revisao feita enquanto o pedido estava no ar continua na fila, sem conflito', async () => {
+      const card = makeCard({ due_at: '2026-12-12T09:00:00Z' })
+      await saveDownload(scopeA, makeSnapshot(scopeA.accountId, [card]))
+      const event = await recordReview(scopeA, card.id, 'remembered', '2026-12-12T14:08:00Z')
+      routeFetch({ 'GET /api/flashcards/decks': deckList(() => 1) })
+      const { result } = await mountHook()
+
+      await act(() =>
+        result.current.applyRequeuedCards({ generated_at: NOW, cards: [{ ...card }] }),
+      )
+
+      expect(result.current.outbox).toEqual([event])
+      expect(result.current.conflicts).toEqual([])
+      expect(result.current.dueCards).toEqual([])
+      expect((await readDownloadedDeck(scopeA, 1))?.projected.cards[0].review_version).toBe(1)
+    })
+
+    it('cartao de baralho nao baixado nao cria baralho e a contagem do servidor e relida', async () => {
+      let due = 0
+      routeFetch({ 'GET /api/flashcards/decks': deckList(() => due) })
+      const { result } = await mountHook()
+
+      due = 1
+      await act(() =>
+        result.current.applyRequeuedCards({
+          generated_at: NOW,
+          cards: [makeCard({ due_at: NOW })],
+        }),
+      )
+
+      expect(result.current.downloadedDecks).toEqual([])
+      expect(result.current.decks[0].due_count).toBe(1)
+    })
+
+    it('falha ao gravar no aparelho chega a quem chamou, e a contagem e relida assim mesmo', async () => {
+      let due = 0
+      routeFetch({ 'GET /api/flashcards/decks': deckList(() => due) })
+      const activity = makeActivityPort()
+      const { result } = await mountHook(activity)
+      const failure = new LocalStorageError('transaction_aborted', 'disco cheio')
+      vi.spyOn(flashcardsStorage, 'applySync').mockRejectedValueOnce(failure)
+
+      due = 1
+      await act(async () => {
+        await expect(
+          result.current.applyRequeuedCards({ generated_at: NOW, cards: [] }),
+        ).rejects.toBe(failure)
+      })
+
+      expect(result.current.decks[0].due_count).toBe(1)
+      expect(activity.port.getSnapshot().busy).toBe(false)
+    })
+
+    it.each([
+      ['atualizacao em curso', true, false],
+      ['somente leitura', false, true],
+    ])('com %s nao grava nada e avisa quem chamou', async (_case, frozen, readOnly) => {
+      const card = makeCard({ due_at: later })
+      await saveDownload(scopeA, makeSnapshot(scopeA.accountId, [card]))
+      routeFetch({ 'GET /api/flashcards/decks': deckList(() => 0) })
+      const activity = makeActivityPort()
+      const { result } = await mountHook(activity, readOnly)
+      if (frozen) act(() => activity.freeze())
+
+      await act(async () => {
+        await expect(
+          result.current.applyRequeuedCards({
+            generated_at: NOW,
+            cards: [{ ...card, due_at: NOW }],
+          }),
+        ).rejects.toBeInstanceOf(outboxStorage.SyncBlockedByUpdateError)
+      })
+
+      expect((await readDownloadedDeck(scopeA, 1))?.authoritative.cards[0].due_at).toBe(later)
+    })
+  })
 })

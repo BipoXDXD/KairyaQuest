@@ -35,7 +35,7 @@ export const phase7LegalPtBR = {
   'legal.privacy.section.rights.p1':
     'Nos termos da Lei Geral de Proteção de Dados (Lei nº 13.709/2018), você tem direito de confirmar a existência de tratamento, acessar seus dados, corrigir informações incompletas ou desatualizadas, solicitar a exclusão da conta e dos dados associados e pedir a portabilidade do seu histórico de estudo. Você pode baixar seus dados e excluir a conta pelo aplicativo, como descrito abaixo, ou escrever para avisos@kairyaquest.io.',
   'legal.privacy.section.rights.p2':
-    'Baixar seus dados: em Conta → Seus dados, você pode baixar um arquivo JSON com perfil, missões, matérias, flashcards, progresso e conversas com a Kairya. Rascunhos e revisões ainda não enviados do aparelho não entram no arquivo.',
+    'Baixar seus dados: em Conta → Seus dados, você pode baixar um arquivo JSON com perfil, missões, matérias, flashcards, simulados, progresso e conversas com a Kairya. Rascunhos e revisões ainda não enviados do aparelho não entram no arquivo.',
   'legal.privacy.section.rights.p3':
     'Excluir conta: em Conta → Seus dados, você pode pedir a exclusão. Enviamos um link para o e-mail da conta, válido por 30 minutos, e a conta continua ativa até você abrir o link e confirmar. Ao confirmar, a conta e o histórico de estudo são apagados na hora do banco de dados em uso. As cópias de segurança seguem os prazos da seção 5. A exclusão é definitiva e não tem período de carência.',
   'legal.privacy.section.retention.title': '5. Prazos e o que permanece após a exclusão',

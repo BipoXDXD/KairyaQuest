@@ -23,6 +23,11 @@ from kairyaquest.modules.progression.weekly import (
     Periodo,
     SemanaLida,
 )
+from kairyaquest.modules.quizzes.schemas import (
+    QuizCompletedRead,
+    QuizCountsRead,
+    QuizSchema,
+)
 
 
 class AchievementRead(BaseModel):
@@ -93,6 +98,13 @@ class RewardRead(BaseModel):
                 for c in recompensa.achievements_unlocked
             ],
         )
+
+
+class QuizCompletionRead(QuizSchema):
+    """O simulado concluido e o XP dele; sem XP quando nao foi o primeiro do dia."""
+
+    quiz: QuizCompletedRead
+    reward: RewardRead | None
 
 
 class ProgressSummaryRead(BaseModel):
@@ -209,6 +221,7 @@ class WeeklyTotalsRead(_ContratoDaSemana):
     missions_completed: int = Field(ge=0)
     flashcards_reviewed: int = Field(ge=0)
     retention_percent: int | None = Field(ge=0, le=100)
+    quizzes_completed: int = Field(ge=0)
 
     @classmethod
     def dos_numeros(cls, numeros: NumerosDaSemana) -> WeeklyTotalsRead:
@@ -217,6 +230,7 @@ class WeeklyTotalsRead(_ContratoDaSemana):
             missions_completed=numeros.missions_completed,
             flashcards_reviewed=numeros.flashcards_reviewed,
             retention_percent=numeros.retention_percent,
+            quizzes_completed=numeros.quizzes_completed,
         )
 
 
@@ -276,7 +290,8 @@ class WeeklyProgressRead(_ContratoDaSemana):
 
     `daily_focus` vai de segunda a domingo: dia futuro vem com zero, e a tela o
     reconhece por `period.end`. `attention` e o que esta aberto agora e nao
-    depende de `week`. As diferencas sao calculadas na tela.
+    depende de `week`. As diferencas sao calculadas na tela. `quiz_results` e nulo
+    sem simulado concluido na semana.
     """
 
     timezone: str
@@ -287,6 +302,7 @@ class WeeklyProgressRead(_ContratoDaSemana):
     comparison: WeeklyTotalsRead
     daily_focus: list[DailyFocusRead] = Field(min_length=7, max_length=7)
     attention: list[AttentionRead] = Field(max_length=3)
+    quiz_results: QuizCountsRead | None
 
     @classmethod
     def da_semana(cls, lida: SemanaLida) -> WeeklyProgressRead:
@@ -302,4 +318,11 @@ class WeeklyProgressRead(_ContratoDaSemana):
                 for dia, minutos in lida.foco_por_dia
             ],
             attention=_itens_de_atencao(lida.atencao),
+            quiz_results=None
+            if lida.quiz_results is None
+            else QuizCountsRead(
+                correct=lida.quiz_results.correct,
+                partial=lida.quiz_results.partial,
+                wrong=lida.quiz_results.wrong,
+            ),
         )

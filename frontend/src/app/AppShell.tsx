@@ -161,6 +161,7 @@ export function AppShell({
   const [flashcardsSection, setFlashcardsSection] = useState<FlashcardsSection | undefined>(
     undefined,
   )
+  const [quizSubjectId, setQuizSubjectId] = useState<number | null>(null)
   const [planResourceKey, setPlanResourceKey] = useState<string | undefined>(undefined)
   const [accountTab, setAccountTab] = useState<AccountTabId>('profile')
   const [dueFlashcardsCount, setDueFlashcardsCount] = useState(0)
@@ -257,6 +258,7 @@ export function AppShell({
       flushSync(() => {
         if (options?.clearDraftRouting !== false) {
           setFlashcardsSection(undefined)
+          setQuizSubjectId(null)
           setPlanResourceKey(undefined)
         }
         setAccountTab(options?.accountTab ?? 'profile')
@@ -295,12 +297,14 @@ export function AppShell({
           flushSync(() => {
             setPlanResourceKey(resourceKey)
             setFlashcardsSection(undefined)
+            setQuizSubjectId(null)
           })
           navigateArea('campaigns', { clearDraftRouting: false })
         },
         'card-editor': () => {
           flushSync(() => {
             setFlashcardsSection('editor')
+            setQuizSubjectId(null)
             setPlanResourceKey(undefined)
           })
           navigateArea('flashcards', { clearDraftRouting: false })
@@ -308,6 +312,7 @@ export function AppShell({
         'card-suggestion': () => {
           flushSync(() => {
             setFlashcardsSection('suggestions')
+            setQuizSubjectId(null)
             setPlanResourceKey(undefined)
           })
           navigateArea('flashcards', { clearDraftRouting: false })
@@ -325,6 +330,18 @@ export function AppShell({
     headquarters.current?.refresh()
     campaigns.current?.refresh()
   }, [])
+
+  const handleStartQuiz = useCallback(
+    (subjectId: number) => {
+      flushSync(() => {
+        setFlashcardsSection('quiz')
+        setQuizSubjectId(subjectId)
+        setPlanResourceKey(undefined)
+      })
+      navigateArea('flashcards', { clearDraftRouting: false })
+    },
+    [navigateArea],
+  )
 
   const handleRetrySync = useCallback(async () => {
     setSyncingOffline(true)
@@ -435,6 +452,7 @@ export function AppShell({
                   scope={scope}
                   activity={activity}
                   readOnly={activitySnapshot.frozen}
+                  onStartQuiz={handleStartQuiz}
                 />
                 <LazyRouteFocus
                   targetId={SUBJECTS_HEADING_ID}
@@ -479,8 +497,11 @@ export function AppShell({
                   activity={activity}
                   initialDeckId={route.deckId}
                   initialSection={flashcardsSection}
+                  initialQuizSubjectId={quizSubjectId}
                   readOnly={activitySnapshot.frozen}
                   onDueCountChange={setDueFlashcardsCount}
+                  onReward={() => headquarters.current?.refresh()}
+                  onOpenSubjects={() => navigateArea('subjects')}
                 />
                 <LazyRouteFocus
                   targetId={FLASHCARDS_HEADING_ID}

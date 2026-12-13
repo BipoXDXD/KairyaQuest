@@ -1705,9 +1705,17 @@ def test_migracao_aditiva_preserva_legado_e_contrato_f1(
                 ),
                 {"u": user, "now": NOW, "xp": xp},
             )
+            # As colunas de antes: as que uma migracao posterior acrescenta nao sao
+            # perda do legado.
+            columns = {
+                table: ", ".join(
+                    c["name"] for c in inspect(connection).get_columns(table)
+                )
+                for table in tables
+            }
             before = {
                 table: connection.execute(
-                    text(f"SELECT * FROM {table} ORDER BY 1,2")
+                    text(f"SELECT {columns[table]} FROM {table} ORDER BY 1,2")
                 ).all()
                 for table in tables
             }
@@ -1716,7 +1724,7 @@ def test_migracao_aditiva_preserva_legado_e_contrato_f1(
         with banco_migrado.connect() as connection:
             after = {
                 table: connection.execute(
-                    text(f"SELECT * FROM {table} ORDER BY 1,2")
+                    text(f"SELECT {columns[table]} FROM {table} ORDER BY 1,2")
                 ).all()
                 for table in tables
             }

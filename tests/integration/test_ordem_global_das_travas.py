@@ -426,7 +426,7 @@ def _conferir_avaliacao_concluida(resultado: ResultadoDaAvaliacao) -> None:
     assert resultado.recompensa.xp_awarded == XP_DO_BONUS
 
 
-def _creditos(engine: Engine, cenario: Cenario) -> list[tuple[int, str, int]]:
+def _creditos(engine: Engine, cenario: Cenario) -> list[tuple[int | None, str, int]]:
     """(missao, fonte, valor) das duas missoes, na ordem em que foram gravados."""
     with Session(bind=engine) as leitura:
         linhas = leitura.execute(

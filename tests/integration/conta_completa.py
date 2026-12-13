@@ -49,13 +49,19 @@ from kairyaquest.modules.missions.models import (
 from kairyaquest.modules.operations.domain import NotificationKind, Screen
 from kairyaquest.modules.operations.models import NotificationEmail, UserFeedback
 from kairyaquest.modules.privacy.classification import TABLES, Erase
-from kairyaquest.modules.progression.domain import Codigo
+from kairyaquest.modules.progression.domain import (
+    FONTE_SIMULADO,
+    XP_DO_SIMULADO,
+    Codigo,
+)
 from kairyaquest.modules.progression.models import (
     FONTE_CONCLUSAO,
     UserAchievement,
     UserCosmeticLoadout,
     XpEntry,
 )
+from kairyaquest.modules.quizzes.domain import QuizMark, QuizState
+from kairyaquest.modules.quizzes.models import QuizAttempt, QuizItem
 from kairyaquest.modules.reminders.domain import Platform
 from kairyaquest.modules.reminders.models import PushSubscription, ReminderSettings
 from kairyaquest.modules.subjects.models import (
@@ -150,7 +156,8 @@ def criar_conta_completa(
     _gravar_lembretes(session, conta, agora)
     missao, plano = _gravar_missoes(session, conta, agora)
     baralho = _gravar_flashcards(session, conta, missao, agora)
-    _gravar_materias(session, conta, missao, baralho, agora)
+    materia = _gravar_materias(session, conta, missao, baralho, agora)
+    _gravar_simulado(session, conta, materia, baralho, agora)
     _gravar_tutoria(session, conta, missao, plano, agora)
     _gravar_opiniao(session, conta, agora)
     return conta
@@ -538,7 +545,7 @@ def _gravar_materias(
     missao: Mission,
     baralho: FlashcardDeck,
     agora: datetime,
-) -> None:
+) -> Subject:
     base = Subject(
         user_id=conta.id,
         title="Lógica",
@@ -576,6 +583,62 @@ def _gravar_materias(
                 subject_id=materia.id,
                 deck_id=baralho.id,
                 created_at=agora,
+            ),
+        ]
+    )
+    session.flush()
+    return materia
+
+
+def _gravar_simulado(
+    session: Session,
+    conta: ContaDeTeste,
+    materia: Subject,
+    baralho: FlashcardDeck,
+    agora: datetime,
+) -> None:
+    """Um simulado concluido, com um item e o XP do dia."""
+    cartao = session.scalars(
+        select(Flashcard).where(Flashcard.deck_id == baralho.id)
+    ).one()
+    simulado = QuizAttempt(
+        user_id=conta.id,
+        subject_id=materia.id,
+        subject_title=materia.title,
+        operation_id=uuid4(),
+        fingerprint=_digest(conta.email, "simulado"),
+        requested_count=10,
+        question_count=5,
+        state=QuizState.COMPLETED,
+        started_at=agora - timedelta(minutes=6),
+        deadline_at=agora - timedelta(minutes=1),
+        answers_closed_at=agora - timedelta(minutes=1),
+        completed_at=agora,
+        correct_count=2,
+        partial_count=2,
+        wrong_count=1,
+    )
+    session.add(simulado)
+    session.flush()
+    session.add_all(
+        [
+            QuizItem(
+                user_id=conta.id,
+                attempt_id=simulado.id,
+                position=1,
+                card_id=cartao.id,
+                question=cartao.question,
+                answer=cartao.answer,
+                response=TEXTO,
+                mark=QuizMark.PARTIAL,
+            ),
+            XpEntry(
+                user_id=conta.id,
+                quiz_attempt_id=simulado.id,
+                credited_on=agora.date(),
+                amount=XP_DO_SIMULADO,
+                source=FONTE_SIMULADO,
+                credited_at=agora,
             ),
         ]
     )

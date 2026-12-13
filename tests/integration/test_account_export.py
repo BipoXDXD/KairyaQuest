@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -17,11 +17,13 @@ from integration.conta_completa import (
     conta_gravada,
     contar_linhas,
 )
+from integration.dados_de_estudo import criar_simulado
 from kairyaquest.core.base import Base
 from kairyaquest.modules.missions.domain import MissionState, MissionType
 from kairyaquest.modules.missions.models import Mission
 from kairyaquest.modules.privacy.classification import TABLES, Erase
 from kairyaquest.modules.privacy.export_service import ExportFile, export_account
+from kairyaquest.modules.quizzes.domain import QuizState
 
 AGORA = datetime(2026, 12, 11, 12, tzinfo=UTC)
 Fabrica = sessionmaker[Session]
@@ -75,6 +77,7 @@ def test_exporta_tudo_do_aluno_e_nada_do_outro(
         "progress",
         "flashcard_decks",
         "flashcard_suggestions",
+        "quizzes",
         "tutor_conversation",
         "feedback",
     ]
@@ -94,7 +97,9 @@ def test_exporta_tudo_do_aluno_e_nada_do_outro(
     assert len(dados["flashcard_suggestions"]) == 1
     assert len(dados["tutor_conversation"]) == 2
     assert len(dados["feedback"]) == 1
-    assert len(dados["progress"]["xp_entries"]) == 1
+    assert len(dados["quizzes"]) == 1
+    assert len(dados["quizzes"][0]["items"]) == 1
+    assert len(dados["progress"]["xp_entries"]) == 2
 
 
 def test_valores_e_ligacoes_entre_os_itens(
@@ -125,8 +130,14 @@ def test_valores_e_ligacoes_entre_os_itens(
     ]
     assert baralho["cards"][0]["reviews"][0]["result"] == "remembered"
 
-    [lancamento] = dados["progress"]["xp_entries"]
+    lancamento, do_simulado = dados["progress"]["xp_entries"]
     assert lancamento["mission_id"] == concluida["id"]
+    assert lancamento["quiz_attempt_id"] is lancamento["credited_on"] is None
+    [simulado] = dados["quizzes"]
+    assert simulado["subject_id"] == materia["id"]
+    assert do_simulado["quiz_attempt_id"] == simulado["id"]
+    assert do_simulado["credited_on"] == "2026-12-11"
+    assert do_simulado["mission_id"] is None
     assert dados["progress"]["achievements"] == [
         {
             "code": "first_steps",
@@ -169,6 +180,8 @@ DESTINOS: dict[str, Callable[[Dados], Dados]] = {
     "flashcards": lambda d: d["flashcard_decks"][0]["cards"][0],
     "flashcard_reviews": lambda d: d["flashcard_decks"][0]["cards"][0]["reviews"][0],
     "flashcard_suggestions": lambda d: d["flashcard_suggestions"][0],
+    "quiz_attempts": lambda d: d["quizzes"][0],
+    "quiz_items": lambda d: d["quizzes"][0]["items"][0],
     "tutor_messages": lambda d: d["tutor_conversation"][1],
     "tutor_actions": lambda d: d["tutor_conversation"][1]["actions"][0],
     "user_feedback": lambda d: d["feedback"][0],
@@ -187,6 +200,7 @@ ANINHADAS = {
     "missions": {"evidence", "evaluation", "reschedules", "focus_sessions"},
     "flashcard_decks": {"cards"},
     "flashcards": {"reviews"},
+    "quiz_attempts": {"items"},
     "tutor_messages": {"actions"},
 }
 
@@ -227,6 +241,7 @@ def test_conta_vazia_exporta_listas_vazias(
         "missions",
         "flashcard_decks",
         "flashcard_suggestions",
+        "quizzes",
         "tutor_conversation",
         "feedback",
     ):
@@ -258,6 +273,52 @@ def test_opiniao_entra_e_o_aviso_por_email_nao(
     assert "aviso-de-teste" not in texto
 
 
+def test_exporta_o_simulado_com_os_itens(conta: ContaDeTeste, fabrica: Fabrica) -> None:
+    _, _, dados = _exportar(fabrica, conta)
+    [simulado] = dados["quizzes"]
+    assert (simulado["state"], simulado["completed_at"]) == (
+        "completed",
+        "2026-12-11T12:00:00Z",
+    )
+    [item] = simulado["items"]
+    assert item["response"] == TEXTO
+    assert (item["question"], item["answer"]) == (PERGUNTA, "Um emoji")
+    assert item["mark"] == "partial"
+    assert item["card_id"] == dados["flashcard_decks"][0]["cards"][0]["id"]
+
+
+def test_simulado_em_resposta_sai_sem_gabarito_nem_cartao(
+    conta: ContaDeTeste, banco_migrado: Engine, fabrica: Fabrica
+) -> None:
+    with Session(banco_migrado) as s:
+        criar_simulado(s, conta.id, estado=QuizState.ANSWERING)
+        s.commit()
+    _, _, dados = _exportar(fabrica, conta)
+    concluido, aberto = dados["quizzes"]
+    assert concluido["items"][0]["answer"] == "Um emoji"
+    assert [i["question"] for i in aberto["items"]] == [
+        f"Pergunta {n}" for n in range(1, 6)
+    ]
+    assert {(i["answer"], i["card_id"]) for i in aberto["items"]} == {(None, None)}
+
+
+def test_simulado_com_o_tempo_esgotado_sai_com_gabarito(
+    conta: ContaDeTeste, banco_migrado: Engine, fabrica: Fabrica
+) -> None:
+    """Ninguem gravou a entrega ainda, mas na tela ele ja esta em correcao."""
+    with Session(banco_migrado) as s:
+        simulado = criar_simulado(s, conta.id, estado=QuizState.ANSWERING)
+        simulado.started_at = AGORA - timedelta(minutes=6)
+        simulado.deadline_at = AGORA - timedelta(minutes=1)
+        s.commit()
+    _, _, dados = _exportar(fabrica, conta)
+    vencido = dados["quizzes"][1]
+    assert [i["answer"] for i in vencido["items"]] == [
+        f"Gabarito {n}" for n in range(1, 6)
+    ]
+    assert None not in {i["card_id"] for i in vencido["items"]}
+
+
 def test_arquivados_entram(conta: ContaDeTeste, fabrica: Fabrica) -> None:
     _, _, dados = _exportar(fabrica, conta)
     arquivado = "2026-12-11T12:00:00Z"
@@ -285,8 +346,8 @@ def test_segredos_nao_aparecem(
                     assert valores and all(valores), f"{tabela.name}.{coluna.name}"
                     segredos.update(valores)
     # Senha, identidade externa, sessao (2), token, endereco do aparelho e
-    # os sete `fingerprint`.
-    assert len(segredos) >= 13
+    # os oito `fingerprint`.
+    assert len(segredos) >= 14
     _, texto, _ = _exportar(fabrica, conta)
     assert not {s for s in segredos if s in texto}
 

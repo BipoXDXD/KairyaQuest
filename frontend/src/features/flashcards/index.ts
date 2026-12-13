@@ -26,6 +26,7 @@ export {
   type ListDecksOptions,
 } from './api'
 export {
+  decodeCardRead,
   hasBlockingReviewRecords,
   type LocalConflictReason,
   type StoredDeckRecord,

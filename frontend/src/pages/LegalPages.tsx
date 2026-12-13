@@ -25,6 +25,7 @@ const PRIVACY_SECTIONS: readonly LegalSection[] = [
     paragraphs: [
       'legal.privacy.section.data.p1',
       'legal.privacy.section.data.p2',
+      'legal.privacy.section.data.quizzes',
       'legal.privacy.section.data.feedback',
     ],
   },

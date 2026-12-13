@@ -55,6 +55,9 @@ Identidade mantida: **Dojo-biblioteca ao anoitecer** (`Alegreya` display + `Aleg
     - **Fila:** a faixa diz a posição e tem Cancelar. A pergunta fica no campo até ser atendida. O leitor de tela só ouve quando a posição muda.
     - **Opinião:** até 1.000 caracteres, com o aviso de que vão junto a tela e o número da conta. Um erro nunca apaga o texto.
     - **Falha ao carregar:** a página só recarrega por clique, depois de gravar os rascunhos.
+15. **Fase 12 — Simulado com os cartões do aluno (`QuizPanel`, `QuizSetup`, `QuizAnswering`, `QuizGrading`, `QuizResult`):**
+    - **Referências do Mobbin:** [Quizlet, montar o teste](https://mobbin.com/screens/efe8989b-a374-46fc-af31-94a5dd70a5c3), [Coursera, aviso de entrega no fim do tempo](https://mobbin.com/screens/668297ec-2f33-4b3b-b75c-5062c721315a), [Uxcel, tempo discreto ao lado da barra](https://mobbin.com/screens/57f30d08-7ba2-45d9-a676-eb59df77c3dd), [Quizlet, resposta e gabarito juntos](https://mobbin.com/screens/609a3ede-102a-42c0-bf90-c216edda5713) e [Udemy, três contagens](https://mobbin.com/screens/070d07c9-c7ef-4cdf-a553-d6818a3bd132). Ficam de fora percentual, confete e vermelho de alarme.
+    - **Visual, fluxo e acessibilidade:** pergunta na fonte `font-display`, lanterna apenas na ação principal, marcas com rádios nativos e atalhos `1`/`2`/`3` na correção, alvos `>= 44px` e zero rolagem lateral em `390x844` e `1440x900`.
 
 ## 2. Regras Invioláveis de `designLint.test.ts` & WCAG 2.2 AA
 

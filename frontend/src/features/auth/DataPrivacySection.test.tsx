@@ -76,7 +76,7 @@ describe('DataPrivacySection', () => {
     )
     expect(
       screen.getByText(
-        'Um arquivo JSON com perfil, missões, matérias, flashcards, progresso e conversas com a Kairya.',
+        'Um arquivo JSON com perfil, missões, matérias, flashcards, simulados, progresso e conversas com a Kairya.',
       ),
     ).toBeVisible()
     expect(
@@ -84,6 +84,15 @@ describe('DataPrivacySection', () => {
     ).toBeVisible()
     expect(downloadButton()).toBeEnabled()
     expect((await axe.run(view.container)).violations).toEqual([])
+  })
+
+  it('em inglês, explica que os simulados entram na exportação', () => {
+    renderSection({ locale: 'en' })
+    expect(
+      screen.getByText(
+        'A JSON file with your profile, missions, subjects, flashcards, practice tests, progress, and conversations with Kairya.',
+      ),
+    ).toBeVisible()
   })
 
   it('baixa o arquivo, anuncia o nome e libera o botão', async () => {

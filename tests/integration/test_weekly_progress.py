@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from integration.authenticated_client import authenticated_client
@@ -19,6 +20,7 @@ from integration.dados_de_estudo import (
     criar_foco,
     criar_missao_direta,
     criar_revisao,
+    criar_simulado,
 )
 from integration.test_missions_listagem_consultas import contando_consultas
 from kairyaquest.core.clock import get_clock
@@ -42,6 +44,8 @@ from kairyaquest.modules.progression.weekly import (
     ler_numeros,
     ler_semana,
 )
+from kairyaquest.modules.quizzes.domain import QuizMark, QuizState
+from kairyaquest.modules.quizzes.models import QuizItem
 from kairyaquest.modules.tutoring.checkin_service import ler_checkin
 
 ZERADOS = {
@@ -49,6 +53,7 @@ ZERADOS = {
     "missions_completed": 0,
     "flashcards_reviewed": 0,
     "retention_percent": None,
+    "quizzes_completed": 0,
 }
 
 
@@ -199,6 +204,7 @@ def test_aluno_vazio_tem_totais_zerados_e_nenhuma_atencao(client: TestClient) ->
             {"date": f"2026-12-{dia:02d}", "focus_minutes": 0} for dia in range(7, 14)
         ],
         "attention": [],
+        "quiz_results": None,
     }
 
 
@@ -445,3 +451,150 @@ def test_vale_a_avaliacao_mais_recente_e_o_titulo_cabe_em_80(
     assert item["title"].startswith("Ler o capítulo muito longo")
     assert item["title"].endswith("…")
     assert len(item["title"]) <= 80
+
+
+# --- Simulados na semana (Task 8) --------------------------------------------
+
+SETE_DOIS_UM = (QuizMark.CORRECT,) * 7 + (QuizMark.PARTIAL,) * 2 + (QuizMark.WRONG,)
+
+
+def test_semana_soma_os_simulados_concluidos(
+    client: TestClient, session: Session
+) -> None:
+    criar_simulado(
+        session,
+        USUARIO_UNICO,
+        estado=QuizState.COMPLETED,
+        concluido_em=SEXTA - timedelta(hours=1),
+        marcas=SETE_DOIS_UM,
+    )
+    criar_simulado(
+        session,
+        USUARIO_UNICO,
+        estado=QuizState.COMPLETED,
+        concluido_em=SEGUNDA,
+        marcas=SETE_DOIS_UM,
+    )
+
+    corpo = _corpo(client, week="current")
+
+    assert corpo["totals"] == ZERADOS | {"quizzes_completed": 2}
+    assert corpo["quiz_results"] == {"correct": 14, "partial": 4, "wrong": 2}
+
+
+def test_simulado_aberto_abandonado_e_alheio_nao_contam(
+    client: TestClient, session: Session, ana: int
+) -> None:
+    quando = SEXTA - timedelta(hours=2)
+    criar_simulado(
+        session, USUARIO_UNICO, estado=QuizState.GRADING, concluido_em=quando
+    )
+    criar_simulado(
+        session, USUARIO_UNICO, estado=QuizState.ABANDONED, concluido_em=quando
+    )
+    criar_simulado(
+        session,
+        ana,
+        estado=QuizState.COMPLETED,
+        concluido_em=quando,
+        marcas=SETE_DOIS_UM,
+    )
+    criar_simulado(session, ana, estado=QuizState.ANSWERING, concluido_em=quando)
+
+    corpo = _corpo(client, week="current")
+
+    assert corpo["totals"]["quizzes_completed"] == 0
+    assert corpo["quiz_results"] is None
+
+
+def test_simulado_em_resposta_nao_conta(client: TestClient, session: Session) -> None:
+    criar_simulado(
+        session,
+        USUARIO_UNICO,
+        estado=QuizState.ANSWERING,
+        concluido_em=SEXTA - timedelta(hours=1),
+    )
+
+    corpo = _corpo(client, week="current")
+
+    assert corpo["totals"]["quizzes_completed"] == 0
+    assert corpo["quiz_results"] is None
+
+
+def test_simulado_sem_textos_e_no_fim_do_domingo_conta_na_semana_certa(
+    client: TestClient, session: Session
+) -> None:
+    domingo_fim = datetime(2026, 12, 6, 23, 59, tzinfo=FUSO_DO_CICLO)
+    passado = criar_simulado(
+        session,
+        USUARIO_UNICO,
+        estado=QuizState.COMPLETED,
+        concluido_em=domingo_fim,
+        marcas=SETE_DOIS_UM,
+    )
+    session.execute(delete(QuizItem).where(QuizItem.attempt_id == passado.id))
+    ha_uma_semana = SEXTA - timedelta(days=7)
+    criar_simulado(
+        session,
+        USUARIO_UNICO,
+        estado=QuizState.COMPLETED,
+        concluido_em=ha_uma_semana - timedelta(minutes=1),
+        marcas=(QuizMark.CORRECT,) * 5,
+    )
+    criar_simulado(
+        session,
+        USUARIO_UNICO,
+        estado=QuizState.COMPLETED,
+        concluido_em=ha_uma_semana + timedelta(minutes=1),
+        marcas=(QuizMark.WRONG,) * 5,
+    )
+
+    atual = _corpo(client, week="current")
+    anterior = _corpo(client, week="previous")
+
+    assert atual["totals"]["quizzes_completed"] == 0
+    assert atual["quiz_results"] is None
+    assert atual["comparison"]["quizzes_completed"] == 1
+    assert anterior["totals"]["quizzes_completed"] == 3
+    assert anterior["quiz_results"] == {"correct": 12, "partial": 2, "wrong": 6}
+
+
+def test_a_janela_dos_simulados_inclui_o_inicio_e_exclui_o_fim(
+    session: Session, ana: int
+) -> None:
+    janela = Janela(SEGUNDA, SEGUNDA + timedelta(days=7))
+    um_instante = timedelta(microseconds=1)
+    for quando in (
+        janela.inicio - um_instante,
+        janela.inicio,
+        janela.fim - um_instante,
+        janela.fim,
+    ):
+        criar_simulado(session, ana, estado=QuizState.COMPLETED, concluido_em=quando)
+
+    assert ler_numeros(session, ana, janela).quizzes_completed == 2
+
+
+def test_o_numero_de_consultas_nao_cresce_com_os_simulados(
+    client: TestClient, session: Session
+) -> None:
+    def popular(quantidade: int) -> None:
+        for _ in range(quantidade):
+            criar_simulado(
+                session,
+                USUARIO_UNICO,
+                estado=QuizState.COMPLETED,
+                concluido_em=SEXTA - timedelta(hours=2),
+                marcas=SETE_DOIS_UM,
+            )
+
+    def custo() -> int:
+        session.expire_all()
+        with contando_consultas(session.connection()) as consultas:
+            _corpo(client, week="current")
+        return len(consultas)
+
+    popular(1)
+    com_um = custo()
+    popular(10)
+    assert custo() == com_um

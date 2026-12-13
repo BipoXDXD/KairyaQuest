@@ -4,6 +4,7 @@ import json
 from datetime import date, datetime, timedelta
 
 import pytest
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from integration.dados_de_estudo import (
@@ -16,6 +17,7 @@ from integration.dados_de_estudo import (
     criar_foco,
     criar_missao_direta,
     criar_revisao,
+    criar_simulado,
 )
 from integration.provedor_falso import (
     Roteiro,
@@ -33,6 +35,7 @@ from kairyaquest.modules.progression.evolution import (
     Evolucao,
     FeedbackRecente,
     MissaoRecente,
+    SimuladoRecente,
     ler_evolucao,
 )
 from kairyaquest.modules.progression.weekly import (
@@ -40,6 +43,8 @@ from kairyaquest.modules.progression.weekly import (
     Semana,
     ler_semana,
 )
+from kairyaquest.modules.quizzes.domain import QuizMark, QuizState
+from kairyaquest.modules.quizzes.models import QuizItem
 from kairyaquest.modules.tutoring.service import ParaGerar, Tutoria, preparar_turno
 from kairyaquest.modules.users.auth_models import UserCredential
 
@@ -286,3 +291,135 @@ def test_a_janela_do_dia_usa_o_relogio_do_turno(
     assert isinstance(preparo, ParaGerar)
     contexto = dados_do_contexto(preparo.turno.contexto)
     assert contexto["evolution"]["weeks"]["current"]["missions_completed"] == 1
+
+
+# --- Simulados no contexto da Kairya (Task 9) --------------------------------
+
+
+def test_aluno_so_com_simulado_recebe_evolucao(session: Session, ana: int) -> None:
+    simulado = criar_simulado(
+        session,
+        ana,
+        estado=QuizState.COMPLETED,
+        concluido_em=ONTEM,
+        marcas=(
+            QuizMark.CORRECT,
+            QuizMark.PARTIAL,
+            QuizMark.WRONG,
+            QuizMark.WRONG,
+            QuizMark.CORRECT,
+        ),
+    )
+    simulado.subject_title = "Banco de dados"
+    session.flush()
+
+    evolucao = _ler(session, ana)
+
+    assert evolucao.quizzes == (
+        SimuladoRecente(
+            subject="Banco de dados",
+            completed_on=date(2026, 12, 10),
+            correct=2,
+            partial=1,
+            wrong=2,
+        ),
+    )
+
+
+def test_os_tres_simulados_mais_recentes_e_exclusoes(
+    session: Session, ana: int
+) -> None:
+    bia = criar_aluno(session, "Bia")
+    for dias in range(4):
+        s = criar_simulado(
+            session,
+            ana,
+            estado=QuizState.COMPLETED,
+            concluido_em=SEXTA - timedelta(days=dias, hours=1),
+        )
+        s.subject_title = f"Matéria {dias}"
+    noite = criar_simulado(
+        session,
+        ana,
+        estado=QuizState.COMPLETED,
+        concluido_em=datetime(2026, 12, 9, 23, 30, tzinfo=SEXTA.tzinfo),
+    )
+    noite.subject_title = "Redes " + "🔥" * 114
+    antigo = criar_simulado(
+        session,
+        ana,
+        estado=QuizState.COMPLETED,
+        concluido_em=SEXTA - timedelta(days=31),
+    )
+    antigo.subject_title = "Antigo"
+    criar_simulado(session, ana, estado=QuizState.GRADING, concluido_em=ONTEM)
+    criar_simulado(session, ana, estado=QuizState.ABANDONED, concluido_em=ONTEM)
+    outro = criar_simulado(session, bia, estado=QuizState.COMPLETED, concluido_em=ONTEM)
+    outro.subject_title = "Alheio"
+    session.flush()
+
+    # Garante que `noite` (dia 09) e os dois mais novos (`dias=0` e `dias=1`)
+    # formam os 3 mais recentes, testando o corte de emoji e o dia em SP.
+    quizzes = _ler(session, ana).quizzes
+    assert len(quizzes) == 3
+    assert [q.subject for q in quizzes[:2]] == ["Matéria 0", "Matéria 1"]
+    assert quizzes[2].completed_on == date(2026, 12, 9)
+    assert quizzes[2].subject.startswith("Redes 🔥")
+    assert quizzes[2].subject.endswith("…")
+    assert len(quizzes[2].subject) <= 80
+
+
+def test_contexto_leva_recent_quizzes_e_nunca_textos_do_simulado(
+    session: Session, ana: int, tutoria: Tutoria, falso: ServidorGroqFalso
+) -> None:
+    simulado = criar_simulado(
+        session,
+        ana,
+        estado=QuizState.COMPLETED,
+        concluido_em=ONTEM,
+        marcas=(
+            QuizMark.CORRECT,
+            QuizMark.CORRECT,
+            QuizMark.PARTIAL,
+            QuizMark.WRONG,
+            QuizMark.WRONG,
+        ),
+    )
+    primeiro = session.scalars(
+        select(QuizItem)
+        .where(QuizItem.attempt_id == simulado.id)
+        .order_by(QuizItem.position)
+        .limit(1)
+    ).one()
+    primeiro.question = "P-SECRETA-SIMULADO"
+    primeiro.answer = "G-SECRETO-SIMULADO"
+    primeiro.response = "R-SECRETA-SIMULADO"
+    session.flush()
+
+    corpo = _perguntar(session, tutoria, ana, falso)
+
+    evolucao = falso.recebidas[-1].dados_do_contexto["evolution"]
+    assert evolucao["recent_quizzes"] == [
+        {
+            "subject": "Banco de dados",
+            "completed_on": "2026-12-10",
+            "correct": 2,
+            "partial": 1,
+            "wrong": 2,
+        }
+    ]
+    assert "quizzes_completed" not in evolucao["weeks"]["current"]
+    for marca in ("P-SECRETA-SIMULADO", "G-SECRETO-SIMULADO", "R-SECRETA-SIMULADO"):
+        assert marca not in corpo
+
+
+def test_simulado_sem_itens_continua_em_recent_quizzes(
+    session: Session, ana: int
+) -> None:
+    simulado = criar_simulado(
+        session, ana, estado=QuizState.COMPLETED, concluido_em=ONTEM
+    )
+    session.execute(delete(QuizItem).where(QuizItem.attempt_id == simulado.id))
+    session.flush()
+
+    assert len(_ler(session, ana).quizzes) == 1

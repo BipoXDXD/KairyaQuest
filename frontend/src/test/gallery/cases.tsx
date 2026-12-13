@@ -26,6 +26,7 @@ import {
   WeekSummaryOfflineCase,
 } from './caseComponents'
 import type { GalleryCaseId } from './caseIds'
+import { QuizCase } from './quizCase'
 import { RemindersCase } from './remindersCase'
 import { AreaLoadError } from '../../shared/ui/areaLoad'
 
@@ -147,4 +148,22 @@ export const GALLERY_CASES: Record<GalleryCaseId, () => JSX.Element> = {
   'ai-quota-service-exhausted': () => <AiQuotaCase used={1} serviceExhausted />,
   'error-boundary-render': () => <ErrorBoundaryCase error={new Error('galeria')} />,
   'error-boundary-load': () => <ErrorBoundaryCase error={new AreaLoadError('galeria')} />,
+  'quiz-loading': () => <QuizCase state="loading" />,
+  'quiz-load-failed': () => <QuizCase state="load-failed" />,
+  'quiz-setup': () => <QuizCase state="setup" />,
+  'quiz-setup-few-cards': () => <QuizCase state="setup-few-cards" />,
+  'quiz-setup-no-deck': () => <QuizCase state="setup-no-deck" />,
+  'quiz-setup-no-subject': () => <QuizCase state="setup-no-subject" />,
+  'quiz-open': () => <QuizCase state="open" />,
+  'quiz-offline': () => <QuizCase state="offline" />,
+  'quiz-answering': () => <QuizCase state="answering" />,
+  'quiz-answering-retrying': () => <QuizCase state="answering-retrying" />,
+  'quiz-time-up': () => <QuizCase state="time-up" />,
+  'quiz-grading': () => <QuizCase state="grading" />,
+  'quiz-grading-missing': () => <QuizCase state="grading-missing" />,
+  'quiz-grading-long-text': () => <QuizCase state="grading-long-text" />,
+  'quiz-result': () => <QuizCase state="result" />,
+  'quiz-result-requeued': () => <QuizCase state="result-requeued" />,
+  'quiz-result-device-failed': () => <QuizCase state="result-device-failed" />,
+  'quiz-result-expired': () => <QuizCase state="result-expired" />,
 }

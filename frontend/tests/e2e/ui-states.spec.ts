@@ -425,6 +425,86 @@ const SETUP: Partial<Record<GalleryCaseId, (page: Page, locale: Locale) => Promi
       page.getByRole('button', { name: locale === 'en' ? 'Reload page' : 'Recarregar página' }),
     ).toBeVisible()
   },
+  'quiz-loading': (page) => expect(simulado(page).getByRole('status').last()).toBeAttached(),
+  'quiz-load-failed': (page) => expect(simulado(page).getByRole('alert')).toBeVisible(),
+  'quiz-setup': (page) => expect(simulado(page).getByRole('radio')).toHaveCount(3),
+  'quiz-setup-few-cards': (page) =>
+    expect(simulado(page).getByRole('heading', { level: 3 })).toBeVisible(),
+  'quiz-setup-no-deck': (page) =>
+    expect(simulado(page).getByRole('heading', { level: 3 })).toBeVisible(),
+  'quiz-setup-no-subject': (page) =>
+    expect(simulado(page).getByRole('heading', { level: 3 })).toBeVisible(),
+  'quiz-open': (page) => expect(acaoPrincipal(page)).toBeVisible(),
+  'quiz-offline': async (page) => {
+    await page.getByTestId('quiz-go-offline').click()
+    await expect(acaoPrincipal(page)).toHaveAttribute('aria-disabled', 'true')
+  },
+  'quiz-answering': async (page) => {
+    await abrirSimulado(page)
+    await expect(page.getByRole('timer')).toBeVisible()
+  },
+  'quiz-answering-retrying': async (page) => {
+    await abrirSimulado(page)
+    await page.getByRole('textbox').fill('Junta as linhas que têm par')
+    await acaoPrincipal(page).click()
+    await expect(simulado(page).getByRole('status').filter({ hasText: /\S/ })).toBeVisible()
+  },
+  'quiz-time-up': async (page) => {
+    await abrirSimulado(page)
+    await expect(simulado(page).getByRole('group')).toHaveCount(5)
+    await expect(simulado(page).getByRole('status').first()).toHaveText(/\S/)
+  },
+  'quiz-grading': abrirSimulado,
+  'quiz-grading-missing': async (page) => {
+    await abrirSimulado(page)
+    await acaoPrincipal(page).click()
+    await expect(simulado(page).getByRole('alert')).toBeVisible()
+    await expect(simulado(page).getByRole('group').nth(2).getByRole('radio').first()).toBeFocused()
+  },
+  'quiz-grading-long-text': async (page) => {
+    await abrirSimulado(page)
+    await expect(simulado(page).locator('b')).toHaveCount(0)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const sobra = () =>
+      page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(await sobra()).toBeLessThanOrEqual(0)
+  },
+  'quiz-result': async (page) => {
+    await abrirSimulado(page)
+    await simulado(page).locator('[aria-expanded]').click()
+    await expect(simulado(page).getByRole('listitem')).toHaveCount(8)
+  },
+  'quiz-result-requeued': async (page) => {
+    await abrirSimulado(page)
+    await acaoPrincipal(page).click()
+    await expect(simulado(page).locator('p[tabindex="-1"]')).toBeFocused()
+  },
+  'quiz-result-device-failed': async (page, locale) => {
+    await abrirSimulado(page)
+    await acaoPrincipal(page).click()
+    const alert = simulado(page).getByRole('alert')
+    await expect(alert).toBeVisible()
+    await expect(alert).toContainText(
+      locale === 'en'
+        ? "The cards are back in today's review, but this device couldn't update."
+        : 'Os cartões já voltaram para hoje, mas este aparelho não conseguiu se atualizar.',
+    )
+    await expect(
+      simulado(page).getByRole('button', {
+        name: locale === 'en' ? 'Update this device' : 'Atualizar este aparelho',
+      }),
+    ).toBeVisible()
+  },
+  'quiz-result-expired': abrirSimulado,
+}
+
+const simulado = (page: Page) => page.getByTestId('quiz-panel')
+const acaoPrincipal = (page: Page) => simulado(page).locator('[data-variant="primary"]')
+
+/** "Continuar" abre o simulado do caso, e o título da etapa recebe o foco. */
+async function abrirSimulado(page: Page): Promise<void> {
+  await acaoPrincipal(page).click()
+  await expect(simulado(page).locator('h2')).toBeFocused()
 }
 
 async function lembretesProntos(page: Page, testId: string, texto = ''): Promise<void> {
@@ -497,6 +577,7 @@ const SEMANA_EM_BRANCO = {
     missions_completed: 0,
     flashcards_reviewed: 0,
     retention_percent: null,
+    quizzes_completed: 0,
   },
   daily_focus: SEMANA.daily_focus.map(({ date }) => ({ date, focus_minutes: 0 })),
 }

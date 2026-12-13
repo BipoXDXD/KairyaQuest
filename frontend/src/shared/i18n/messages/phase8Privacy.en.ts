@@ -2,7 +2,7 @@ export const phase8PrivacyEn = {
   'auth.sessions.tabs.data': 'Your data',
   'auth.data.export.title': 'Download your data',
   'auth.data.export.contents':
-    'A JSON file with your profile, missions, subjects, flashcards, progress, and conversations with Kairya.',
+    'A JSON file with your profile, missions, subjects, flashcards, practice tests, progress, and conversations with Kairya.',
   'auth.data.export.notIncluded': 'Unsent drafts and reviews on this device are not included.',
   'auth.data.export.download': 'Download my data',
   'auth.data.export.downloading': 'Downloading your data…',

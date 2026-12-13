@@ -79,6 +79,7 @@ KairyaQuest/
 │       ├── privacy/           # exportação dos dados e exclusão da conta
 │       ├── reminders/         # lembrete diário por Web Push
 │       ├── operations/        # opiniões, alertas e contas sem uso
+│       ├── quizzes/           # simulados com os cartões do aluno
 │       └── users/             # idioma do usuário e /api/me
 ├── alembic/                   # migrações; versões 0001 a 0012
 ├── tests/                     # testes Python unitários e de integração
@@ -363,8 +364,36 @@ sumiu com a conta, o erro de domínio delas responde `404` sem passar pela troca
 (`tests/integration/test_ai_consumers.py`).
 
 Arestas: `privacy` importa os modelos de `users`, `missions`, `progression`,
-`subjects`, `flashcards`, `tutoring`, `ai_usage` e `reminders`, além das dependências de
+`subjects`, `flashcards`, `quizzes`, `tutoring`, `ai_usage` e `reminders`, além das dependências de
 autenticação de `users`. Só `main.py` o importa, e por isso não forma par nos dois sentidos.
+
+**O módulo `quizzes` (Fase 12).** Simulado de 10, 20 ou 30 perguntas sorteadas dos
+cartões ativos ligados a uma matéria, sem revelar gabarito nem `card_id` antes
+da entrega. Tabelas: `quiz_attempts` e `quiz_items` (migração `0026_phase12_quizzes`):
+
+- `domain.py` fixa estados (`answering`, `grading`, `completed`, `abandoned`),
+  marcas (`correct`, `partial`, `wrong`), mínimo de 5 cartões, 60 s por
+  pergunta no total, 10 s de tolerância de rede, abandono automático após
+  7 dias parado e expiração dos textos após 30 dias da conclusão;
+- `state.py` (`lock_attempt`), `service.py` (`read_options`, `create_quiz`,
+  `read_quiz`, `save_response`, `close_quiz`, `set_marks`, `discard_quiz`),
+  `requeue.py` (`requeue_wrong`) e `conclusion.py` (`conclude_attempt`,
+  `read_completed`) executam os fluxos com trava `FOR UPDATE` e idempotência;
+- `router.py` expõe `/api/quizzes/{options,}`, `/api/quizzes/{id}`,
+  `responses/{position}`, `close`, `marks`, `requeue` e `discard`. O desfecho
+  `POST /api/quizzes/{id}/complete` mora em `progression/quiz_router.py`
+  (`progression/quiz_rewards.py`), que credita 20 XP no primeiro simulado
+  concluído do dia civil em `America/Sao_Paulo` via índice único em
+  `xp_entries(user_id, credited_on)`.
+
+Fronteira e ordem global das travas: `quizzes` importa apenas `core`, `users`,
+`subjects.models` e `flashcards` — **nunca** `progression`, `tutoring` nem
+`missions`. A dependência é estritamente unidirecional **`progression -> quizzes`**
+(`progression/{quiz_rewards,quiz_router,weekly,evolution}.py`), preservando zero
+novos pares mútuos em `tests/unit/test_fronteira_dos_modulos.py`. Em
+`privacy/deletion_service.py`, `LOCK_ORDER` trava `quiz_attempts` logo antes de
+`subjects` (`tutor_actions`, `weekly_plans`, `quiz_attempts`, `subjects`, ...),
+alinhado à ordem das travas dos fluxos do simulado e da exclusão de conta.
 
 **O módulo `reminders` (Fase 9).** Avisa uma vez por dia, por Web Push, o aluno
 que ligou um aparelho e tem algo pendente no check-in. Tabelas: `reminder_settings`

@@ -35,7 +35,7 @@ export const phase7LegalEn = {
   'legal.privacy.section.rights.p1':
     'Under Brazil’s General Data Protection Law (LGPD, Law No. 13.709/2018) and applicable privacy laws, you have the right to confirm processing, access your data, request correction of incomplete or inaccurate records, request deletion of your account and associated data, and request portability of your study history. You can download your data and delete your account in the app, as described below, or email avisos@kairyaquest.io.',
   'legal.privacy.section.rights.p2':
-    'Download your data: in Account → Your data, you can download a JSON file with your profile, missions, subjects, flashcards, progress, and conversations with Kairya. Unsent drafts and reviews on the device are not included in the file.',
+    'Download your data: in Account → Your data, you can download a JSON file with your profile, missions, subjects, flashcards, practice tests, progress, and conversations with Kairya. Unsent drafts and reviews on the device are not included in the file.',
   'legal.privacy.section.rights.p3':
     'Delete account: in Account → Your data, you can request deletion. We send a link to your account email, valid for 30 minutes, and your account stays active until you open the link and confirm. Once you confirm, your account and study history are erased immediately from the live database. Backups follow the retention periods in section 5. Deletion is permanent and has no grace period.',
   'legal.privacy.section.retention.title': '5. Retention periods and what remains after deletion',
