@@ -1790,3 +1790,74 @@ def test_abertas_nao_incluem_o_ciclo_nem_outro_aluno(session: Session) -> None:
     session.add(alheia)
     _diaria_iniciada(session, _QUARTA, _QUARTA_23H50)
     assert [m.id for m in ler_avulsas_abertas(session, ESTUDANTE)] == [minha]
+
+
+@pytest.mark.parametrize(
+    ("locale", "esperado"),
+    [
+        ("pt-BR", "Deixei uma proposta de missão para você revisar."),
+        ("en", "I've left a mission proposal for you to review."),
+    ],
+)
+@pytest.mark.parametrize("pedacos", [(), ("   \n",)], ids=["sem-texto", "so-espacos"])
+def test_proposta_valida_sem_texto_grava_e_emite_frase_pronta(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    falso: ServidorGroqFalso,
+    conversa: Conversa,
+    locale: str,
+    esperado: str,
+    pedacos: tuple[str, ...],
+) -> None:
+    with fabrica() as s:
+        user = s.get(User, ESTUDANTE)
+        assert user is not None
+        user.locale = locale
+        s.commit()
+
+    blocos: list[Any] = [ChamadaDeFerramenta(PROPOSTA_VALIDA)]
+    if pedacos:
+        blocos.insert(0, Texto(pedacos))
+    falso.roteiro = Roteiro(blocos=tuple(blocos))
+
+    preparo = _para_gerar(_preparar(fabrica, tutoria, conversa.id(f"vazia-{locale}")))
+    *_, final = _transmitir(fabrica, tutoria, preparo)
+    assert isinstance(final, RespostaConcluida)
+    assert final.mensagem.content == esperado
+    assert _resposta(fabrica, preparo.resposta_id).content == esperado
+
+
+def test_proposta_cortada_ou_recusada_sem_texto_nao_ganha_frase_pronta(
+    fabrica: sessionmaker[Session],
+    tutoria: Tutoria,
+    falso: ServidorGroqFalso,
+    conversa: Conversa,
+) -> None:
+    falso.roteiro = Roteiro(
+        blocos=(ChamadaDeFerramenta(PROPOSTA_VALIDA),),
+        stop_reason="length",
+    )
+    preparo_cortada = _para_gerar(_preparar(fabrica, tutoria, conversa.id("cortada")))
+    *_, final_cortada = _transmitir(fabrica, tutoria, preparo_cortada)
+    assert isinstance(final_cortada, RespostaConcluida)
+    assert final_cortada.mensagem.status is StatusDaMensagem.INTERROMPIDA
+    assert final_cortada.mensagem.content == ""
+
+    falso.roteiro = Roteiro(
+        blocos=(
+            ChamadaDeFerramenta(
+                {
+                    "mission_id": 999999,
+                    "new_deadline": "2026-09-25T12:00:00+00:00",
+                    "reason": "dificuldade",
+                },
+                nome="reschedule_mission",
+            ),
+        )
+    )
+    preparo_falhou = _para_gerar(_preparar(fabrica, tutoria, conversa.id("falhou")))
+    *_, final_falhou = _transmitir(fabrica, tutoria, preparo_falhou)
+    assert final_falhou == RespostaFalhou(CodigoDoStream.PROPOSTA_INVALIDA)
+    vista = _resposta(fabrica, preparo_falhou.resposta_id)
+    assert vista.status is StatusDaMensagem.FALHOU
+    assert vista.content == ""

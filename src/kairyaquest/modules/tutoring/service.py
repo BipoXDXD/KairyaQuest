@@ -54,6 +54,7 @@ from kairyaquest.core.errors import (
     SemanaDistanteError,
     SemanaEncerradaError,
 )
+from kairyaquest.core.idioma import Idioma
 from kairyaquest.core.validation import rejeitar_nul
 from kairyaquest.modules.ai_usage.domain import (
     AIObservedUsage,
@@ -258,6 +259,7 @@ class ParaGerar:
     turno: Turno
     user_id: int
     reservation_id: UUID
+    idioma: Idioma
 
 
 @dataclass(frozen=True)
@@ -304,6 +306,43 @@ _ESQUEMA_DA_FERRAMENTA: dict[str, type[DadosDaProposta]] = {
     TipoDeAcao.ENVIAR_ATIVIDADE: SubmitActivityProposal,
     TipoDeAcao.PEDIR_AVALIACAO: RequestEvaluationProposal,
 }
+
+
+_FRASES_DA_PROPOSTA: dict[TipoDeAcao, dict[Idioma, str]] = {
+    TipoDeAcao.CRIAR_MISSAO: {
+        Idioma.PT_BR: "Deixei uma proposta de missão para você revisar.",
+        Idioma.EN: "I've left a mission proposal for you to review.",
+    },
+    TipoDeAcao.REAGENDAR_MISSAO: {
+        Idioma.PT_BR: "Deixei uma proposta de novo prazo para você revisar.",
+        Idioma.EN: "I've left a new deadline proposal for you to review.",
+    },
+    TipoDeAcao.PROPOR_PLANO: {
+        Idioma.PT_BR: "Deixei uma proposta de plano semanal para você revisar.",
+        Idioma.EN: "I've left a weekly plan proposal for you to review.",
+    },
+    TipoDeAcao.DIVIDIR_MISSAO: {
+        Idioma.PT_BR: "Deixei uma proposta para dividir esta missão em partes menores.",
+        Idioma.EN: "I've left a proposal to split this mission into smaller parts.",
+    },
+    TipoDeAcao.ENVIAR_ATIVIDADE: {
+        Idioma.PT_BR: "Deixei uma proposta de envio de atividade para você revisar.",
+        Idioma.EN: "I've left an activity submission proposal for you to review.",
+    },
+    TipoDeAcao.PEDIR_AVALIACAO: {
+        Idioma.PT_BR: (
+            "Deixei uma proposta para avaliar sua evidência e liberar o bônus."
+        ),
+        Idioma.EN: (
+            "I've left a proposal to evaluate your evidence and unlock the bonus."
+        ),
+    },
+}
+
+
+def _frase_da_proposta(tipo: TipoDeAcao, idioma: Idioma) -> str:
+    """Frase curta de apoio quando a Kairya chama uma ferramenta sem texto."""
+    return _FRASES_DA_PROPOSTA[tipo][idioma]
 
 
 @dataclass(frozen=True)
@@ -448,6 +487,7 @@ def preparar_turno(
         turno=turno,
         user_id=user_id,
         reservation_id=reserva.id,
+        idioma=idioma,
     )
 
 
@@ -789,6 +829,7 @@ def _gravar_o_final(
         user_id=preparo.user_id,
         reservation_id=preparo.reservation_id,
         observado=observado,
+        idioma=preparo.idioma,
     )
     if isinstance(desfecho, _Recolhida):
         # Recolhida como orfa enquanto gerava (ja esta `interrompida`), ou
@@ -1780,6 +1821,7 @@ def _completar(
     user_id: int,
     reservation_id: UUID,
     observado: AIObservedUsage | None,
+    idioma: Idioma,
 ) -> TutorMessage | _Recolhida | _PreCondicaoRecusada:
     """Grava a resposta que chegou ao `Fim` e a acao proposta, na MESMA transacao.
 
@@ -1858,6 +1900,12 @@ def _completar(
                     created_at=agora,
                 )
             )
+        if (
+            status is StatusDaMensagem.COMPLETA
+            and kind_proposto is not None
+            and not texto.strip()
+        ):
+            resposta.content = _frase_da_proposta(kind_proposto, idioma)
         resposta.status = status
         resposta.error_code = motivo
         resposta.fallback_model = substituto

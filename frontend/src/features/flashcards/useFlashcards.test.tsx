@@ -680,6 +680,197 @@ describe('flashcards/useFlashcards', () => {
     expect(sent.cards).toEqual([{ question: 'Editada 1', answer: 'Resp 1', subject: 'Algoritmos' }])
   })
 
+  it('P-fase11-4: falha definitiva ou saida da fila renova operation_id sem editar texto; timeout preserva ate confirmar falha', async () => {
+    let suggestCalls = 0
+    let mode: 'unavailable' | 'no-provider' | 'limit' | 'timeout' | 'ok' = 'unavailable'
+    let pushQueue!: (frame: string) => void
+
+    const fetchMock = routeFetch({
+      'GET /api/flashcards/decks': () =>
+        Response.json({ items: [makeSnapshot().deck], next_cursor: null, total: 1 }),
+      'GET /api/flashcards/decks/1': () => Response.json(makeSnapshot()),
+      'GET /api/ai/quota': () =>
+        Response.json({
+          requests_used_today: 0,
+          requests_daily_limit: 6,
+          remaining_requests_today: 6,
+        }),
+      'POST /api/ai/queue': () => {
+        const encoder = new TextEncoder()
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            pushQueue = (frame: string) => controller.enqueue(encoder.encode(frame))
+          },
+        })
+        return new Response(body, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      },
+      'POST /api/flashcards/suggestions': async (init) => {
+        suggestCalls++
+        const parsed = jsonBody(init!) as { operation_id: string }
+        if (mode === 'unavailable') {
+          return Response.json(
+            { detail: 'use outro operation_id', code: 'flashcard_sugestao_indisponivel' },
+            { status: 503 },
+          )
+        }
+        if (mode === 'no-provider') {
+          return Response.json(
+            { detail: 'sem provedor', code: 'provedor_nao_configurado' },
+            { status: 503 },
+          )
+        }
+        if (mode === 'limit') {
+          return Response.json(
+            { detail: 'limite', code: 'ai_limit_exceeded' },
+            { status: 429, headers: { 'Retry-After': '10' } },
+          )
+        }
+        if (mode === 'timeout') {
+          throw new DOMException('timeout', 'TimeoutError')
+        }
+        return Response.json({
+          operation_id: parsed.operation_id,
+          status: 'ready',
+          candidates: [{ question: 'P1', answer: 'R1', subject: 'Algoritmos' }],
+        })
+      },
+    })
+
+    const { result } = renderHook(() =>
+      useFlashcards({ scope: scopeA, initialDeckId: 1, now: () => '2026-12-05T12:00:00Z' }),
+    )
+    await waitFor(() => expect(result.current.ready).toBe(true))
+
+    act(() => {
+      result.current.updateSuggestionDraft({
+        deckId: 1,
+        subject: 'Algoritmos',
+        sourceText: 'Mesmo texto sem editar.',
+        count: 1,
+      })
+    })
+
+    // 1. 503 flashcard_sugestao_indisponivel limpa generateOperationId; repetir gera novo id e passa
+    await act(async () => {
+      expect(await result.current.generateSuggestions()).toBe(false)
+    })
+    expect(result.current.suggestionDraft.generateOperationId).toBeNull()
+
+    mode = 'no-provider'
+    await act(async () => {
+      expect(await result.current.generateSuggestions()).toBe(false)
+    })
+    expect(result.current.suggestionDraft.generateOperationId).toBeNull()
+
+    mode = 'ok'
+    await act(async () => {
+      expect(await result.current.generateSuggestions()).toBe(true)
+    })
+    expect(result.current.suggestionDraft.candidates).toHaveLength(1)
+
+    const suggestBodies = requestsTo(fetchMock, 'POST /api/flashcards/suggestions').map(
+      (r) => (jsonBody(r) as { operation_id: string }).operation_id,
+    )
+    expect(suggestCalls).toBe(3)
+    expect(new Set(suggestBodies).size).toBe(3)
+
+    // 2. Timeout preserva operation_id (resultado pode existir); 503 definitivo depois limpa e renova
+    mode = 'timeout'
+    await act(async () => {
+      expect(await result.current.generateSuggestions()).toBe(false)
+    })
+    const afterTimeoutOpId = result.current.suggestionDraft.generateOperationId
+    expect(afterTimeoutOpId).toBeTruthy()
+    expect(result.current.suggestionResultUnknown).toBe(true)
+
+    mode = 'unavailable'
+    await act(async () => {
+      expect(await result.current.generateSuggestions()).toBe(false)
+    })
+    expect(result.current.suggestionDraft.generateOperationId).toBeNull()
+    expect(result.current.suggestionResultUnknown).toBe(false)
+
+    mode = 'ok'
+    await act(async () => {
+      expect(await result.current.generateSuggestions()).toBe(true)
+    })
+    const bodiesAfterTimeout = requestsTo(fetchMock, 'POST /api/flashcards/suggestions').map(
+      (r) => (jsonBody(r) as { operation_id: string }).operation_id,
+    )
+    // Chamadas [3] (timeout) e [4] (503) usaram o mesmo operation_id; [5] (ok) usou um novo
+    expect(bodiesAfterTimeout[3]).toBe(afterTimeoutOpId)
+    expect(bodiesAfterTimeout[4]).toBe(afterTimeoutOpId)
+    expect(bodiesAfterTimeout[5]).not.toBe(afterTimeoutOpId)
+
+    // 3. Cancelar espera na fila (AiQueueLeftError) limpa operation_id
+    mode = 'limit'
+    let pendingQueue!: Promise<boolean>
+    act(() => {
+      pendingQueue = result.current.generateSuggestions()
+    })
+    await waitFor(() => expect(typeof pushQueue).toBe('function'))
+    act(() => {
+      pushQueue('event: queued\ndata: {"ahead":1}\n\n')
+    })
+    await waitFor(() => expect(result.current.suggestionWaiting).toBe(1))
+    act(() => {
+      result.current.cancelSuggestionWaiting()
+    })
+    await act(async () => {
+      expect(await pendingQueue).toBe(false)
+    })
+    expect(result.current.suggestionDraft.generateOperationId).toBeNull()
+
+    mode = 'ok'
+    await act(async () => {
+      expect(await result.current.generateSuggestions()).toBe(true)
+    })
+    const allOpIds = requestsTo(fetchMock, 'POST /api/flashcards/suggestions').map(
+      (r) => (jsonBody(r) as { operation_id: string }).operation_id,
+    )
+    expect(allOpIds[7]).not.toBe(allOpIds[6])
+
+    // 4. Editar fonte em voo enquanto falha definitiva chega nao regrava null nem falha
+    let holdSuggest!: (res: Response) => void
+    routeFetch({
+      'GET /api/flashcards/decks': () =>
+        Response.json({ items: [makeSnapshot().deck], next_cursor: null, total: 1 }),
+      'GET /api/flashcards/decks/1': () => Response.json(makeSnapshot()),
+      'GET /api/ai/quota': () =>
+        Response.json({
+          requests_used_today: 0,
+          requests_daily_limit: 6,
+          remaining_requests_today: 6,
+        }),
+      'POST /api/flashcards/suggestions': () =>
+        new Promise<Response>((resolve) => {
+          holdSuggest = resolve
+        }),
+    })
+    let inFlightGen!: Promise<boolean>
+    act(() => {
+      inFlightGen = result.current.generateSuggestions()
+    })
+    await waitFor(() => expect(typeof holdSuggest).toBe('function'))
+    act(() => {
+      result.current.updateSuggestionDraft({ sourceText: 'Texto alterado em voo.' })
+    })
+    await act(async () => {
+      holdSuggest(
+        Response.json(
+          { detail: 'indisponivel', code: 'flashcard_sugestao_indisponivel' },
+          { status: 503 },
+        ),
+      )
+      expect(await inFlightGen).toBe(false)
+    })
+    expect(result.current.suggestionDraft.generateOperationId).toBeNull()
+    expect(result.current.suggestionDraft.sourceText).toBe('Texto alterado em voo.')
+  })
+
   it('cobre paginacao, remocao offline, descarte de conflito, erros e eventos online/offline', async () => {
     await saveDownload(scopeA, makeSnapshot())
     const ev = await recordReview(scopeA, 10, 'remembered', '2026-12-04T11:00:00Z')

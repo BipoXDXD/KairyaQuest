@@ -99,6 +99,7 @@ function ScopedDraftsHub({ scope, onOpen, readOnly = false, tryStartAction }: Dr
   const selectionTrigger = useRef<HTMLButtonElement | null>(null)
   const active = useRef(true)
   const inFlight = useRef(false)
+  const loaded = useRef(false)
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState<MessageKey | null>(null)
   const [message, setMessage] = useState<MessageKey | null>(null)
@@ -130,6 +131,7 @@ function ScopedDraftsHub({ scope, onOpen, readOnly = false, tryStartAction }: Dr
       if (inFlight.current) return
       const release = acquire()
       if (release === null) {
+        setSelection(null)
         setError('drafts.error.busy')
         return
       }
@@ -155,6 +157,7 @@ function ScopedDraftsHub({ scope, onOpen, readOnly = false, tryStartAction }: Dr
     const operations = operationsResult.value
     const summary = summaryResult.value
     if (active.current) {
+      loaded.current = true
       setError(null)
       setData({
         drafts,
@@ -173,7 +176,7 @@ function ScopedDraftsHub({ scope, onOpen, readOnly = false, tryStartAction }: Dr
 
   useEffect(() => {
     active.current = true
-    if (!inFlight.current) {
+    if (!loaded.current && !inFlight.current) {
       const release = acquire()
       if (release === null) {
         void execute(async () => {

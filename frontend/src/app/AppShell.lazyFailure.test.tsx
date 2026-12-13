@@ -94,9 +94,18 @@ it('com um rascunho por gravar, só recarrega depois dele, uma vez por clique', 
     hasPendingWrites: () => pending,
   })
   const reload = vi.fn()
-  vi.stubGlobal('location', { reload })
+  vi.stubGlobal('location', {
+    pathname: APP_PATHS.flashcards,
+    search: '',
+    hash: '',
+    reload,
+  })
   fireEvent.click(screen.getByRole('button', { name: 'Recarregar página' }))
   expect(await screen.findByText('Salvando seu trabalho antes de atualizar…')).toBeVisible()
+  // Qualquer atualização de rota ou leitura de `window.location` durante o
+  // reload pendente não pode quebrar por ausência de `pathname`.
+  window.dispatchEvent(new PopStateEvent('popstate'))
+  expect(window.location.pathname).toBe(APP_PATHS.flashcards)
   await waitFor(() => expect(finishSaving).not.toBeNull())
   expect(reload).not.toHaveBeenCalled()
 
