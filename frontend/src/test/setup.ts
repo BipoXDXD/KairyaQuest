@@ -25,18 +25,6 @@ declare global {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-// Desmonta o que cada teste renderizou.
-//
-// O @testing-library/react registra este afterEach por conta propria APENAS
-// quando o `afterEach` global existe -- e o Vitest daqui roda com
-// `globals: false` (nao ha `test.globals: true` no vite.config.ts), entao o
-// registro automatico nao acontece. Sem esta linha o DOM ACUMULA entre os
-// testes do mesmo arquivo, e a falha nao aparece como "vazou": aparece como
-// getByTestId encontrando varios elementos, ou findByTestId estourando o
-// tempo enquanto o elemento certo esta na tela -- medido nesta tarefa, com
-// oito testes reprovando por este motivo.
-afterEach(cleanup)
-
 // O idioma do navegador fixado em `pt-BR`: o `I18nProvider` sem
 // `initialLocale` (o de main.tsx) detecta o idioma por ele, e os testes
 // existentes estao todos escritos em PT. No jsdom a propriedade vem do
@@ -44,17 +32,22 @@ afterEach(cleanup)
 // `vi.spyOn(navigator, 'language', 'get')` para simular outro idioma.
 Object.defineProperty(navigator, 'language', { configurable: true, get: () => 'pt-BR' })
 
-// Nenhum teste vaza para o seguinte o idioma que simulou (spy do
-// `navigator.language`), o que gravou no cache nem o `<html lang>`.
+// Desmonta o que cada teste renderizou e so depois limpa o ambiente global
+// (`vi.restoreAllMocks`, `<html lang>`, `localStorage`).
 //
-// O `restoreAllMocks` e global de proposito: um spy que vaza de um teste para
-// o seguinte faz o resultado depender da ordem. O custo: TODO `vi.spyOn` volta
-// ao original apos cada teste, entao um spy criado em `beforeAll` (ou no topo
-// de um `describe`) vale so para o primeiro teste do arquivo, e os demais
-// rodam contra a implementacao real -- a falha aparece como "o mock nao
-// pegou" a partir do segundo teste. Crie spies em `beforeEach` ou no proprio
-// teste. (`vi.fn()` solto nao e afetado.)
+// 1. O @testing-library/react so registra `afterEach(cleanup)` por conta
+//    propria quando `afterEach` global existe -- e o Vitest daqui roda com
+//    `globals: false`, entao o registro automatico nao acontece. Sem `cleanup`,
+//    o DOM acumula entre os testes do mesmo arquivo.
+// 2. No Vitest 5 (`sequence.hooks = 'stack'`), dois `afterEach` separados
+//    rodam em ordem inversa de registro: registrar `cleanup` antes fazia
+//    `localStorage.clear()` correr primeiro e um efeito passivo descarregado no
+//    unmount vazar estado para o teste seguinte.
+// 3. O `restoreAllMocks` e global de proposito: um spy que vaza de um teste
+//    para o seguinte faz o resultado depender da ordem. Crie spies em
+//    `beforeEach` ou no proprio teste (`vi.fn()` solto nao e afetado).
 afterEach(() => {
+  cleanup()
   vi.restoreAllMocks()
   // Mesma guarda do localStorage abaixo: sem DOM no ambiente node.
   if (typeof document !== 'undefined') {

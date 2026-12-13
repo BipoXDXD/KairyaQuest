@@ -91,7 +91,7 @@ describe('FeedbackDialog', () => {
       screen: 'flashcards',
     })
     expect(field()).toHaveValue('')
-    expect(screen.getByRole('button', { name: 'Fechar' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fechar' })).toHaveFocus())
     write('Mais uma')
     expect(status).not.toHaveTextContent(SENT)
   })
