@@ -100,6 +100,9 @@ export function authErrorKey(error: unknown, context: 'login' | 'token' | 'gener
     if (error.status === 429) {
       return 'auth.error.rateLimited'
     }
+    if (error.code === 'turnstile_failed') {
+      return 'auth.error.turnstileFailed'
+    }
     if (context === 'login' && (error.status === 401 || error.status === 403)) {
       return error.code === 'email_not_verified'
         ? 'auth.error.emailNotVerified'

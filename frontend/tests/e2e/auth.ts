@@ -241,6 +241,26 @@ export async function resetFakeGoogleOAuth(): Promise<void> {
   expect(response.status, await response.text()).toBe(204)
 }
 
+/** O Turnstile de mentira da API do E2E. `reiniciar()` e `resetFakeTurnstile` o desligam. */
+export async function configureFakeTurnstile(options: {
+  enabled: boolean
+  site_key?: string
+  accept_tokens?: string[]
+  fail?: boolean
+}): Promise<void> {
+  const response = await fetch(`${API_URL}/_e2e/turnstile`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(options),
+  })
+  expect(response.status, await response.text()).toBe(204)
+}
+
+export async function resetFakeTurnstile(): Promise<void> {
+  const response = await fetch(`${API_URL}/_e2e/turnstile`, { method: 'DELETE' })
+  expect(response.status, await response.text()).toBe(204)
+}
+
 /**
  * Entra com a conta de `configureFakeGoogleOAuth`. A ida ao Google vira a volta
  * dele: o navegador nunca sai do loopback. O contexto precisa de

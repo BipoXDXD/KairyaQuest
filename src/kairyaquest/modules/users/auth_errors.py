@@ -51,3 +51,7 @@ class GoogleOAuthError(DomainError):
 
 class PasswordNotConfiguredError(DomainError):
     """Conta criada sem senha local (ex.: Google OAuth)."""
+
+
+class TurnstileVerificationError(DomainError):
+    """Verificação anti-robô ausente, recusada ou indisponível (fail-closed)."""

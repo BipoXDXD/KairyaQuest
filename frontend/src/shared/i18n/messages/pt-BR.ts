@@ -1136,6 +1136,8 @@ export const ptBR = {
   'auth.error.offline': 'Sem conexão com o servidor. Verifique sua internet e tente novamente.',
   'auth.error.emailNotVerified': 'Confirme seu e-mail antes de entrar.',
   'auth.error.invalidToken': 'Este link expirou ou já foi utilizado. Solicite um novo.',
+  'auth.error.turnstileFailed':
+    'Não foi possível confirmar a verificação de segurança. Tente novamente.',
   'auth.error.generic': 'Não foi possível concluir a solicitação agora. Tente novamente.',
   'auth.gate.checking': 'Verificando sua sessão…',
   'auth.gate.offlineExpired':
@@ -1157,6 +1159,13 @@ export const ptBR = {
   'auth.register.submitting': 'Enviando cadastro…',
   'auth.register.accepted':
     'Se os dados estiverem disponíveis, enviaremos um link de confirmação para o e-mail informado.',
+  'auth.register.turnstileLabel': 'Verificação de segurança',
+  'auth.register.turnstileLoading': 'Carregando verificação de segurança…',
+  'auth.register.turnstileRequired': 'Conclua a verificação de segurança antes de criar a conta.',
+  'auth.register.turnstileExpired':
+    'A verificação de segurança expirou. Conclua novamente para continuar.',
+  'auth.register.turnstileLoadError': 'Não foi possível carregar a verificação de segurança.',
+  'auth.register.turnstileRetry': 'Recarregar verificação',
   'auth.register.toLogin': 'Já tenho conta — entrar',
   'auth.verify.title': 'Confirmar e-mail',
   'auth.verify.confirmPrompt': 'Confirme seu endereço de e-mail para liberar o acesso.',

@@ -1,4 +1,5 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type SyntheticEvent } from 'react'
+import { useLocale } from '../../shared/i18n/useLocale'
 import type { MessageKey } from '../../shared/i18n/catalog'
 import { useT } from '../../shared/i18n/useT'
 import { Button, Field, Panel, StatusLine } from '../../shared/ui'
@@ -16,6 +17,7 @@ import {
 import { GoogleSignInButton } from './GoogleSignInButton'
 import { PasswordField } from './PasswordField'
 import { PasswordRequirements } from './PasswordRequirements'
+import { TurnstileWidget } from './TurnstileWidget'
 
 export interface RegisterFormProps {
   returnPath?: string
@@ -25,14 +27,36 @@ export interface RegisterFormProps {
 
 export function RegisterForm({ returnPath, loginHref, onNavigate }: RegisterFormProps) {
   const t = useT()
+  const { locale } = useLocale()
   const titleId = useId()
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [providers, setProviders] = useState<api.AuthProvidersRead>({
+    google: false,
+    turnstile_site_key: null,
+  })
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0)
   const [attempted, setAttempted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [accepted, setAccepted] = useState(false)
   const [errorKey, setErrorKey] = useState<MessageKey | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void api
+      .getAuthProviders()
+      .then((data) => {
+        if (active) setProviders(data)
+      })
+      .catch(() => {
+        if (active) setProviders({ google: false, turnstile_site_key: null })
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const trimmedName = displayName.trim()
   const trimmedEmail = email.trim()
@@ -44,7 +68,18 @@ export function RegisterForm({ returnPath, loginHref, onNavigate }: RegisterForm
   const emailError = attempted && emailIssue !== null ? t(emailIssue) : undefined
   const passwordError = attempted && passwordIssue !== null ? t(passwordIssue) : undefined
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleTurnstileToken(token: string | null) {
+    setTurnstileToken(token)
+    if (token !== null) {
+      setErrorKey((prev) =>
+        prev === 'auth.register.turnstileRequired' || prev === 'auth.error.turnstileFailed'
+          ? null
+          : prev,
+      )
+    }
+  }
+
+  async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submitting) return
     setAttempted(true)
@@ -53,17 +88,33 @@ export function RegisterForm({ returnPath, loginHref, onNavigate }: RegisterForm
     if (nameIssue !== null || emailIssue !== null || passwordIssue !== null) {
       return
     }
+    if (providers.turnstile_site_key !== null && turnstileToken === null) {
+      setErrorKey('auth.register.turnstileRequired')
+      return
+    }
 
     setSubmitting(true)
     try {
       const csrf = await api.getCsrf()
-      await api.register({ display_name: trimmedName, email: trimmedEmail, password }, csrf)
+      await api.register(
+        {
+          display_name: trimmedName,
+          email: trimmedEmail,
+          password,
+          ...(turnstileToken !== null ? { turnstile_token: turnstileToken } : {}),
+        },
+        csrf,
+      )
       setPassword('')
       setAttempted(false)
       setAccepted(true)
     } catch (error) {
       setErrorKey(authErrorKey(error, 'generic'))
     } finally {
+      if (providers.turnstile_site_key !== null) {
+        setTurnstileToken(null)
+        setTurnstileResetSignal((count) => count + 1)
+      }
       setSubmitting(false)
     }
   }
@@ -117,6 +168,15 @@ export function RegisterForm({ returnPath, loginHref, onNavigate }: RegisterForm
             <PasswordRequirements password={password} />
           </div>
 
+          {providers.turnstile_site_key !== null && (
+            <TurnstileWidget
+              key={`${providers.turnstile_site_key}:${locale}`}
+              siteKey={providers.turnstile_site_key}
+              resetSignal={turnstileResetSignal}
+              onToken={handleTurnstileToken}
+            />
+          )}
+
           {errorKey !== null && (
             <p role="alert" className="text-sm text-feedback-danger">
               {t(errorKey)}
@@ -136,7 +196,11 @@ export function RegisterForm({ returnPath, loginHref, onNavigate }: RegisterForm
           </div>
         </form>
 
-        <GoogleSignInButton returnPath={returnPath} disabled={submitting} />
+        <GoogleSignInButton
+          returnPath={returnPath}
+          disabled={submitting}
+          enabled={providers.google}
+        />
 
         <AuthLinks
           items={loginHref ? [{ href: loginHref, labelKey: 'auth.register.toLogin' }] : []}

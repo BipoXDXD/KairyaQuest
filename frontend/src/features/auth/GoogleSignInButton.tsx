@@ -6,31 +6,38 @@ import { buildGoogleStartHref } from './authUi'
 export interface GoogleSignInButtonProps {
   returnPath?: string
   disabled?: boolean
+  enabled?: boolean
 }
 
 /**
  * Botão server-side de acesso via Google OAuth 2.0 + PKCE.
  * Só exibe quando `GET /api/auth/providers` confirma `{ google: true }`.
  */
-export function GoogleSignInButton({ returnPath, disabled = false }: GoogleSignInButtonProps) {
+export function GoogleSignInButton({
+  returnPath,
+  disabled = false,
+  enabled,
+}: GoogleSignInButtonProps) {
   const t = useT()
-  const [googleEnabled, setGoogleEnabled] = useState(false)
+  const [fetchedEnabled, setFetchedEnabled] = useState(false)
 
   useEffect(() => {
+    if (enabled !== undefined) return
     let active = true
     void api
       .getAuthProviders()
       .then((providers) => {
-        if (active) setGoogleEnabled(providers.google)
+        if (active) setFetchedEnabled(providers.google)
       })
       .catch(() => {
-        if (active) setGoogleEnabled(false)
+        if (active) setFetchedEnabled(false)
       })
     return () => {
       active = false
     }
-  }, [])
+  }, [enabled])
 
+  const googleEnabled = enabled ?? fetchedEnabled
   if (!googleEnabled) {
     return null
   }

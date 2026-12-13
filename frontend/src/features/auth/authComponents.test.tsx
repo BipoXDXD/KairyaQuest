@@ -1064,7 +1064,7 @@ describe('features/auth componentes', () => {
   it('PasswordField alterna visibilidade, GoogleSignInButton reflete /providers e LoginForm trata ?oauth_error= e ASCII', async () => {
     window.history.replaceState(null, '', '/account/login?oauth_error=cancelled&tab=keep')
     routeFetch({
-      'GET /api/auth/providers': () => Response.json({ google: true }),
+      'GET /api/auth/providers': () => Response.json({ google: true, turnstile_site_key: null }),
       'GET /api/auth/csrf': () => Response.json({ csrf_token: 'csrf-g' }),
       'POST /api/auth/login': () => Response.json({ detail: 'bad' }, { status: 401 }),
     })
@@ -1104,7 +1104,7 @@ describe('features/auth componentes', () => {
     loginView.unmount()
     window.history.replaceState(null, '', '/account/login?oauth_error=unavailable')
     routeFetch({
-      'GET /api/auth/providers': () => Response.json({ google: false }),
+      'GET /api/auth/providers': () => Response.json({ google: false, turnstile_site_key: null }),
     })
     const unavailableView = renderWithI18n(<LoginForm />)
     expect(screen.getByRole('alert')).toHaveTextContent(/Login com Google indisponível/)
@@ -1118,7 +1118,7 @@ describe('features/auth componentes', () => {
     failedView.unmount()
 
     routeFetch({
-      'GET /api/auth/providers': () => Response.json({ google: true }),
+      'GET /api/auth/providers': () => Response.json({ google: true, turnstile_site_key: null }),
     })
     const disabledGoogleView = renderWithI18n(
       <GoogleSignInButton returnPath="/subjects" disabled />,
@@ -1132,6 +1132,157 @@ describe('features/auth componentes', () => {
     const noLinkReg = renderWithI18n(<RegisterForm />)
     expect(screen.queryByRole('link', { name: 'Já tenho conta — entrar' })).toBeNull()
     noLinkReg.unmount()
+  })
+
+  it('RegisterForm exige Turnstile quando ativo, trata recusa turnstile_failed e reseta token', async () => {
+    let latestCallback: ((token: string) => void) | null = null
+    let latestExpired: (() => void) | null = null
+    const render = vi.fn(
+      (
+        _el: HTMLElement,
+        opts: { callback: (token: string) => void; 'expired-callback': () => void },
+      ) => {
+        latestCallback = opts.callback
+        latestExpired = opts['expired-callback']
+        return 'w-reg'
+      },
+    )
+    const reset = vi.fn()
+    const remove = vi.fn()
+    window.turnstile = { render, reset, remove }
+
+    let serverMode: '403' | '500' | '202' = '403'
+    const fetchMock = routeFetch({
+      'GET /api/auth/providers': () =>
+        Response.json({ google: true, turnstile_site_key: 'sitekey-reg' }),
+      'GET /api/auth/csrf': () => Response.json({ csrf_token: 'csrf-turnstile' }),
+      'POST /api/auth/register': () => {
+        if (serverMode === '403') {
+          return Response.json({ detail: 'failed', code: 'turnstile_failed' }, { status: 403 })
+        }
+        if (serverMode === '500') {
+          return Response.json({ detail: 'boom' }, { status: 500 })
+        }
+        return Response.json({ status: 'accepted' }, { status: 202 })
+      },
+    })
+
+    const view = renderWithI18n(<RegisterForm loginHref="/account/login" onNavigate={vi.fn()} />)
+    expect(await screen.findByTestId('auth-google-button')).toBeInTheDocument()
+    expect(await screen.findByTestId('auth-turnstile-widget')).toBeInTheDocument()
+    expect(requestsTo(fetchMock, 'GET /api/auth/providers')).toHaveLength(1)
+
+    fireEvent.change(screen.getByLabelText('Nome de exibição'), { target: { value: 'Ana' } })
+    fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'ana@example.com' } })
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'SenhaForte!1' } })
+
+    // Sem concluir desafio: nao envia POST
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Conclua a verificação de segurança antes de criar a conta.',
+    )
+    expect(requestsTo(fetchMock, 'POST /api/auth/register')).toHaveLength(0)
+
+    // Token expira -> onToken(null) invalida token e volta a exigir desafio antes de enviar
+    act(() => {
+      latestCallback!('tok-expira')
+    })
+    act(() => {
+      latestExpired!()
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Conclua a verificação de segurança antes de criar a conta.',
+    )
+
+    // Conclui desafio -> alerta de desafio obrigatorio some na hora; backend recusa fail-closed -> mostra erro e reseta desafio
+    act(() => {
+      latestCallback!('tok-turnstile-1')
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível confirmar a verificação de segurança. Tente novamente.',
+    )
+    expect(reset).toHaveBeenCalledWith('w-reg')
+
+    // Novo token apos recusa -> limpa alerta de recusa do Turnstile antes de enviar
+    serverMode = '500'
+    act(() => {
+      latestCallback!('tok-turnstile-2')
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    // Erro generico nao relacionado a Turnstile nao e apagado por onToken
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível concluir a solicitação agora.',
+    )
+    act(() => {
+      latestCallback!('tok-turnstile-3')
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Não foi possível concluir a solicitação agora.',
+    )
+
+    // Novo token -> aceito 202
+    serverMode = '202'
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }))
+    })
+    expect(await screen.findByText(/Se os dados estiverem disponíveis/)).toBeVisible()
+    const bodies = requestsTo(fetchMock, 'POST /api/auth/register').map(jsonBody)
+    expect(bodies).toHaveLength(3)
+    expect(bodies[2]).toMatchObject({ turnstile_token: 'tok-turnstile-3' })
+    expect(reset).toHaveBeenCalledTimes(3)
+    expect((await axe.run(view.container)).violations).toEqual([])
+    view.unmount()
+    delete window.turnstile
+
+    // Providers rejeitando com formulario montado e resolvendo apos desmontar
+    routeFetch({
+      'GET /api/auth/providers': () => new Response('fail', { status: 500 }),
+    })
+    const failedProviders = renderWithI18n(<RegisterForm />)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByTestId('auth-turnstile-widget')).toBeNull()
+    failedProviders.unmount()
+
+    let resolveLateProviders!: (res: Response) => void
+    routeFetch({
+      'GET /api/auth/providers': () =>
+        new Promise<Response>((resolve) => {
+          resolveLateProviders = resolve
+        }),
+    })
+    const lateProviders = renderWithI18n(<RegisterForm />)
+    lateProviders.unmount()
+    await act(async () => {
+      resolveLateProviders(Response.json({ google: true, turnstile_site_key: 'late' }))
+    })
+
+    let rejectLateProviders!: (err: Error) => void
+    routeFetch({
+      'GET /api/auth/providers': () =>
+        new Promise<Response>((_resolve, reject) => {
+          rejectLateProviders = reject
+        }),
+    })
+    const lateRejectProviders = renderWithI18n(<RegisterForm />)
+    lateRejectProviders.unmount()
+    await act(async () => {
+      rejectLateProviders(new Error('late network error'))
+    })
   })
 })
 

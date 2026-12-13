@@ -16,10 +16,10 @@ import type {
   SessionScope,
 } from '../../shared/types/account'
 export type LoginInput = { email: string; password: string }
-export type RegisterInput = LoginInput & { display_name: string }
+export type RegisterInput = LoginInput & { display_name: string; turnstile_token?: string }
 export type ProfileRead = { display_name: string; locale: 'pt-BR' | 'en' | null }
 export type PasswordChangeInput = { current_password: string; new_password: string }
-export type AuthProvidersRead = { google: boolean }
+export type AuthProvidersRead = { google: boolean; turnstile_site_key: string | null }
 export type PasswordChangeRead = { status: 'ok'; revoked_sessions: number; csrf_token: string }
 type AcceptedRead = { status: 'accepted' }
 type OkRead = { status: 'ok' }
@@ -99,7 +99,11 @@ export async function getCsrf(): Promise<string> {
 export async function getAuthProviders(): Promise<AuthProvidersRead> {
   const data = object(await requestJson('/auth/providers', undefined, { auth: 'bootstrap' }))
   if (typeof data.google !== 'boolean') return invalid()
-  return { google: data.google }
+  const siteKey = data.turnstile_site_key
+  if (siteKey !== null && (typeof siteKey !== 'string' || siteKey.length === 0)) {
+    return invalid()
+  }
+  return { google: data.google, turnstile_site_key: siteKey }
 }
 /** Somente o bootstrap explícito descobre a identidade sem X-Session-ID. */
 export async function getMe(): Promise<MeRead> {
@@ -119,14 +123,15 @@ export async function login(input: LoginInput, csrfToken: string): Promise<Login
   return { account, csrf_token: text(data.csrf_token), pending_revocation }
 }
 export async function register(input: RegisterInput, csrfToken: string): Promise<AcceptedRead> {
-  return status(
-    await postJson(
-      '/auth/register',
-      { email: input.email, password: input.password, display_name: input.display_name },
-      publicOptions(csrfToken),
-    ),
-    'accepted',
-  )
+  const payload: Record<string, string> = {
+    email: input.email,
+    password: input.password,
+    display_name: input.display_name,
+  }
+  if (input.turnstile_token !== undefined) {
+    payload.turnstile_token = input.turnstile_token
+  }
+  return status(await postJson('/auth/register', payload, publicOptions(csrfToken)), 'accepted')
 }
 export async function requestEmailVerification(
   email: string,

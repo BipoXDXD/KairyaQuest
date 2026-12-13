@@ -233,6 +233,12 @@ def trusted_client_origin(request: Request, config: ConfiguracaoDeAuth) -> str:
     return client_network(_client_address(request, config))
 
 
+def trusted_client_ip(request: Request, config: ConfiguracaoDeAuth) -> str | None:
+    """Endereço do cliente após proxies confiáveis, ou `None` se indisponível."""
+    address = _client_address(request, config)
+    return None if address == "unknown" else address
+
+
 def _client_address(request: Request, config: ConfiguracaoDeAuth) -> str:
     peer = request.client.host if request.client is not None else "unknown"
     forwarded = request.headers.get("x-forwarded-for")
@@ -300,6 +306,7 @@ def enforce_auth_limits(
     *,
     purpose: str,
     email: str | None = None,
+    include_origin: bool = True,
 ) -> None:
     login = purpose == "login"
     window = timedelta(minutes=1) if login else timedelta(hours=1)
@@ -314,16 +321,17 @@ def enforce_auth_limits(
         else config.auth_request_email_per_hour
     )
     with _durable_attempt(session):
-        consume_auth_limit(
-            session,
-            scope=purpose + ".origin",
-            key_hash=pseudonymize_identifier(
-                trusted_client_origin(request, config), secret=_abuse_key(config)
-            ),
-            limit=origin_limit,
-            window=window,
-            clock=clock,
-        )
+        if include_origin:
+            consume_auth_limit(
+                session,
+                scope=purpose + ".origin",
+                key_hash=pseudonymize_identifier(
+                    trusted_client_origin(request, config), secret=_abuse_key(config)
+                ),
+                limit=origin_limit,
+                window=window,
+                clock=clock,
+            )
         if email is not None:
             _consume_identifier_limit(
                 session,

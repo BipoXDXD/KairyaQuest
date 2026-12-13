@@ -255,14 +255,64 @@ it('updateProfileDisplayName e changePassword validam contrato de resposta', asy
   ).rejects.toMatchObject({ kind: 'format' })
 })
 
-it('getAuthProviders valida resposta booleana do Google', async () => {
+it('getAuthProviders valida resposta booleana do Google e turnstile_site_key', async () => {
   vi.stubGlobal(
     'fetch',
     vi
       .fn()
-      .mockResolvedValueOnce(Response.json({ google: true }))
-      .mockResolvedValueOnce(Response.json({ google: 'yes' })),
+      .mockResolvedValueOnce(Response.json({ google: true, turnstile_site_key: 'sitekey-1' }))
+      .mockResolvedValueOnce(Response.json({ google: false, turnstile_site_key: null }))
+      .mockResolvedValueOnce(Response.json({ google: 'yes', turnstile_site_key: null }))
+      .mockResolvedValueOnce(Response.json({ google: true, turnstile_site_key: '' }))
+      .mockResolvedValueOnce(Response.json({ google: true, turnstile_site_key: 123 })),
   )
-  await expect(api.getAuthProviders()).resolves.toEqual({ google: true })
+  await expect(api.getAuthProviders()).resolves.toEqual({
+    google: true,
+    turnstile_site_key: 'sitekey-1',
+  })
+  await expect(api.getAuthProviders()).resolves.toEqual({
+    google: false,
+    turnstile_site_key: null,
+  })
   await expect(api.getAuthProviders()).rejects.toMatchObject({ kind: 'format' })
+  await expect(api.getAuthProviders()).rejects.toMatchObject({ kind: 'format' })
+  await expect(api.getAuthProviders()).rejects.toMatchObject({ kind: 'format' })
+})
+
+it('register envia turnstile_token somente quando informado', async () => {
+  const fetcher = vi
+    .fn()
+    .mockImplementation(() => Response.json({ status: 'accepted' }, { status: 202 }))
+  vi.stubGlobal('fetch', fetcher)
+
+  await api.register(
+    { email: 'a@example.org', password: 'Password!1', display_name: 'Ana' },
+    'csrf-1',
+  )
+  await api.register(
+    {
+      email: 'b@example.org',
+      password: 'Password!1',
+      display_name: 'Bia',
+      turnstile_token: 'tok-abc',
+    },
+    'csrf-2',
+  )
+
+  const bodyWithout = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as Record<
+    string,
+    unknown
+  >
+  const bodyWith = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body)) as Record<string, unknown>
+  expect(bodyWithout).toEqual({
+    email: 'a@example.org',
+    password: 'Password!1',
+    display_name: 'Ana',
+  })
+  expect(bodyWith).toEqual({
+    email: 'b@example.org',
+    password: 'Password!1',
+    display_name: 'Bia',
+    turnstile_token: 'tok-abc',
+  })
 })
