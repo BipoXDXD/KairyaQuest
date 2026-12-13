@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../shared/api/client'
-import answering from '../../../../tests/fixtures/quiz_answering.json'
-import completed from '../../../../tests/fixtures/quiz_completed.json'
-import completion from '../../../../tests/fixtures/quiz_completion.json'
-import grading from '../../../../tests/fixtures/quiz_grading.json'
-import options from '../../../../tests/fixtures/quiz_options.json'
-import requeue from '../../../../tests/fixtures/quiz_requeue.json'
+import { ANSWERING, COMPLETED, COMPLETION, GRADING, OPTIONS, REQUEUE } from '../../test/quizServer'
+import { readSource } from '../../test/readSource'
 import {
   parseQuiz,
   parseQuizCompletion,
@@ -15,6 +11,25 @@ import {
   parseQuizRequeue,
   parseQuizResponseSaved,
 } from './parsers'
+import type {
+  QuizAnswering,
+  QuizCompleted,
+  QuizCompletion,
+  QuizGrading,
+  QuizOptions,
+  QuizRequeue,
+} from './types'
+
+function readFixture<T>(name: string): T {
+  return JSON.parse(readSource(`../tests/fixtures/${name}.json`)) as T
+}
+
+const answering = readFixture<QuizAnswering>('quiz_answering')
+const completed = readFixture<QuizCompleted>('quiz_completed')
+const completion = readFixture<QuizCompletion>('quiz_completion')
+const grading = readFixture<QuizGrading>('quiz_grading')
+const options = readFixture<QuizOptions>('quiz_options')
+const requeue = readFixture<QuizRequeue>('quiz_requeue')
 
 const READERS = [
   ['quiz_options', parseQuizOptions, options],
@@ -77,6 +92,17 @@ it('não guarda um gabarito que viesse antes da entrega', () => {
 it('lê o cartão trazido e descarta chave a mais nele', () => {
   const cards = requeue.cards.map((card) => ({ ...card, nova: true }))
   expect(parseQuizRequeue({ ...requeue, cards })).toEqual(requeue)
+})
+
+it.each([
+  ['ANSWERING', ANSWERING, answering],
+  ['GRADING', GRADING, grading],
+  ['COMPLETED', COMPLETED, completed],
+  ['COMPLETION', COMPLETION, completion],
+  ['OPTIONS', OPTIONS, options],
+  ['REQUEUE', REQUEUE, requeue],
+])('quizServer.%s mantém paridade integral com a fixture JSON', (_name, served, fixture) => {
+  expect(served).toEqual(fixture)
 })
 
 it.each([{ cards: [null] }, { cards: [{ ...requeue.cards[0], id: -1 }] }])(
