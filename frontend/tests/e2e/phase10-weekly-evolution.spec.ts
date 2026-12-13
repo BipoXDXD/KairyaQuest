@@ -41,18 +41,21 @@ const EVIDENCIA = `Evidencia entregue que nao sai daqui ${EXECUCAO}`
 const COMENTARIO = `Faltou justificar o segundo passo ${EXECUCAO}`
 const FRASE = 'Com base na minha semana, o que devo estudar agora?'
 
-const TOTAIS_DA_SEMANA = {
+// O contexto da Kairya omite `quizzes_completed` em `weeks` (usa `recent_quizzes`).
+const CONTEXTO_DA_SEMANA = {
   focus_minutes: 100,
   missions_completed: 2,
   flashcards_reviewed: 1,
   retention_percent: 100,
 }
-const TOTAIS_DA_PASSADA = {
+const CONTEXTO_DA_PASSADA = {
   focus_minutes: 40,
   missions_completed: 1,
   flashcards_reviewed: 2,
   retention_percent: 50,
 }
+const TOTAIS_DA_SEMANA = { ...CONTEXTO_DA_SEMANA, quizzes_completed: 0 }
+const TOTAIS_DA_PASSADA = { ...CONTEXTO_DA_PASSADA, quizzes_completed: 0 }
 
 interface PedidoAoFalso {
   messages: { role: string; content: string }[]
@@ -421,9 +424,9 @@ for (const { nome, viewport, folha, horaDoLimite } of [
       }
       expect(contexto.evolution).toMatchObject({
         weeks: {
-          current: TOTAIS_DA_SEMANA,
-          previous_same_span: TOTAIS_DA_PASSADA,
-          previous: TOTAIS_DA_PASSADA,
+          current: CONTEXTO_DA_SEMANA,
+          previous_same_span: CONTEXTO_DA_PASSADA,
+          previous: CONTEXTO_DA_PASSADA,
         },
         flashcards: { due_now: 2 },
         feedback: [{ title: REVISTA, verdict: 'parcial', text: COMENTARIO }],

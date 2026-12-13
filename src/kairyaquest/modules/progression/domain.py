@@ -20,6 +20,10 @@ from kairyaquest.modules.missions.domain import Veredito
 # no nivel L e a soma 100*(1 + 2 + ... + (L-1)) = 50*L*(L-1).
 CUSTO_POR_NIVEL = 100
 
+# So o primeiro simulado concluido no dia vale XP.
+XP_DO_SIMULADO = 20
+FONTE_SIMULADO = "quiz_completed"
+
 
 def xp_para_o_nivel(nivel: int) -> int:
     """XP acumulado para ESTAR no nivel `nivel` (o piso do nivel)."""

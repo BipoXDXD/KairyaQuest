@@ -619,13 +619,14 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
    - Se a imagem anterior não conhece a exclusão de conta (anterior à migração `0022`), cancele antes os e-mails de exclusão ainda não enviados, como descrito abaixo.
    - Se a imagem anterior não conhece o estado `expired` (anterior à migração `0024`), execute antes "Voltar da `0024`", no fim desta seção. Sem isso, a API quebra ao ler uma reserva vencida.
    - A imagem anterior à migração `0025` ignora as tabelas novas: opiniões, alertas e retenção param, e excluir uma conta continua apagando as linhas dela.
+   - A imagem anterior à migração `0026` ignora `quiz_attempts` e `quiz_items`. As entradas de `xp_entries` com `source = 'quiz_completed'` (`mission_id` nulo) seguem somadas no saldo, e excluir uma conta na imagem anterior apaga simulados, itens e XP associado via `ON DELETE CASCADE`.
    - Restaure os digests anteriores em `.env.prod`.
    - Execute `docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait api web`.
 3. **Rollback com reversão de schema (somente se necessário e validado):**
    - Pare `api` e `web`.
    - Execute `alembic downgrade <revisao_anterior>` com a imagem atual, ou restaure o dump pré-deploy.
    - Restaurar um dump, mesmo o pré-deploy, segue a seção 7 inteira, com a imagem atual da API. Depois do passo 6, prepare a imagem anterior como no item 2, mas reabra pelo passo 7, nunca só com o `up`; o esquema fica na versão atual.
-   - A `0022`, a `0023`, a `0024` e a `0025` têm regra própria, descrita abaixo.
+   - A `0022`, a `0023`, a `0024`, a `0025` e a `0026` têm regra própria, descrita abaixo.
    - Suba os digests anteriores e valide `/ready`.
 
 ### Cancelar os e-mails de exclusão antes de voltar a imagem
@@ -711,4 +712,15 @@ docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
   -c 'DELETE FROM notification_emails' \
   -c 'DELETE FROM user_feedback'
 docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic downgrade 0024
+```
+
+### Downgrade da `0026`
+
+Prefira voltar só a aplicação (item 2). A migração trava `quiz_attempts`, `quiz_items` e `xp_entries` e recusa o downgrade se `quiz_attempts` tiver linhas (itens e XP de simulado não existem sem a tentativa pai). Apagá-las perde todos os simulados e o XP de simulado dos alunos (via `ON DELETE CASCADE`), e exige autorização própria. Com `api` e `web` parados:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
+  psql -U kairyaquest -d kairyaquest -v ON_ERROR_STOP=1 --single-transaction \
+  -c 'DELETE FROM quiz_attempts'
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps api alembic downgrade 0025
 ```

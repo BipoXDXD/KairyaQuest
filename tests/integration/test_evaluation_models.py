@@ -282,7 +282,7 @@ def test_o_modelo_descreve_os_mesmos_checks_que_a_migracao(
     `mission_operations` entra tambem como alvo: o historico de prazos tem FK
     para ela."""
     metadados = MetaData()
-    for alvo in ("users", "missions", "mission_operations"):
+    for alvo in ("users", "missions", "mission_operations", "quiz_attempts"):
         Mission.metadata.tables[alvo].to_metadata(metadados)
     espelho = Mission.metadata.tables[tabela].to_metadata(
         metadados, name=f"espelho_{tabela}"

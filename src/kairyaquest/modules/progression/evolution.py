@@ -7,6 +7,7 @@ avaliacao; a evidencia entregue, os cartoes e a conta nao sao nem consultados.
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,12 +32,15 @@ from kairyaquest.modules.progression.weekly import (
     ler_numeros,
     ler_retencao,
 )
+from kairyaquest.modules.quizzes.domain import QuizState
+from kairyaquest.modules.quizzes.models import QuizAttempt
 
 _TRINTA_DIAS = timedelta(days=30)
 _MAX_MISSOES = 6
 _MAX_FEEDBACKS = 2
+_MAX_SIMULADOS = 3
 _TEXTO_MAX = 350
-_SEM_ATIVIDADE = NumerosDaSemana(0, 0, 0, None)
+_SEM_ATIVIDADE = NumerosDaSemana(0, 0, 0, None, 0)
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,15 @@ class FeedbackRecente:
 
 
 @dataclass(frozen=True)
+class SimuladoRecente:
+    subject: str
+    completed_on: date
+    correct: int
+    partial: int
+    wrong: int
+
+
+@dataclass(frozen=True)
 class Evolucao:
     """As listas vao do mais novo para o mais antigo."""
 
@@ -65,6 +78,7 @@ class Evolucao:
     retention_30d_percent: int | None
     missions: tuple[MissaoRecente, ...]
     feedback: tuple[FeedbackRecente, ...]
+    quizzes: tuple[SimuladoRecente, ...] = ()
 
 
 def ler_evolucao(session: Session, user_id: int, *, clock: Clock) -> Evolucao | None:
@@ -81,6 +95,7 @@ def ler_evolucao(session: Session, user_id: int, *, clock: Clock) -> Evolucao | 
         retention_30d_percent=ler_retencao(session, user_id, trinta_dias),
         missions=_ler_missoes(session, user_id, trinta_dias),
         feedback=_ler_feedback(session, user_id, agora),
+        quizzes=_ler_simulados(session, user_id, trinta_dias),
     )
     vazia = Evolucao(
         current=_SEM_ATIVIDADE,
@@ -90,6 +105,7 @@ def ler_evolucao(session: Session, user_id: int, *, clock: Clock) -> Evolucao | 
         retention_30d_percent=None,
         missions=(),
         feedback=(),
+        quizzes=(),
     )
     return None if evolucao == vazia else evolucao
 
@@ -149,6 +165,39 @@ def _ler_feedback(
             verdict=linha.verdict,
             # O banco exige texto onde ha veredito.
             text=trecho(linha.feedback, _TEXTO_MAX),
+        )
+        for linha in linhas
+    )
+
+
+def _ler_simulados(
+    session: Session, user_id: int, janela: Janela
+) -> tuple[SimuladoRecente, ...]:
+    linhas = session.execute(
+        select(
+            QuizAttempt.subject_title,
+            QuizAttempt.completed_at,
+            QuizAttempt.correct_count,
+            QuizAttempt.partial_count,
+            QuizAttempt.wrong_count,
+        )
+        .where(
+            QuizAttempt.user_id == user_id,
+            QuizAttempt.state == QuizState.COMPLETED,
+            QuizAttempt.completed_at >= janela.inicio,
+            QuizAttempt.completed_at <= janela.fim,
+        )
+        .order_by(QuizAttempt.completed_at.desc(), QuizAttempt.id.desc())
+        .limit(_MAX_SIMULADOS)
+    ).all()
+    return tuple(
+        SimuladoRecente(
+            subject=trecho(linha.subject_title, TITULO_MAX),
+            # O CHECK `ck_quiz_attempts_state_data` garante estes quatro campos.
+            completed_on=dia_de(cast(datetime, linha.completed_at)),
+            correct=cast(int, linha.correct_count),
+            partial=cast(int, linha.partial_count),
+            wrong=cast(int, linha.wrong_count),
         )
         for linha in linhas
     )

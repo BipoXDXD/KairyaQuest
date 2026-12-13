@@ -39,19 +39,47 @@ describe('parseWeeklyProgress', () => {
     ['retenção sem revisão', ['totals', 'retention_percent'], null],
     ['retenção zero', ['comparison', 'retention_percent'], 0],
     ['nada merece atenção', ['attention'], []],
+    ['semana sem simulado', ['quiz_results'], null],
     ['avaliação que não atendeu', ['attention', 2, 'verdict'], 'nao_atende'],
   ])('aceita: %s', (_case, path, value) => {
     const changed = withField(path, value)
     expect(parseWeeklyProgress(changed)).toEqual(changed)
   })
 
+  // Uma aba aberta antes do deploy lê a resposta nova: o que ela não conhece fica de fora.
+  it.each<[string, Path]>([
+    ['na raiz', ['extra']],
+    ['no período', ['period', 'extra']],
+    ['nos totais', ['totals', 'extra']],
+    ['num dia', ['daily_focus', 0, 'extra']],
+    ['na contagem', ['attention', 0, 'extra']],
+    ['na contagem, com o nome de um campo da avaliação', ['attention', 0, 'mission_id']],
+    ['na avaliação', ['attention', 2, 'extra']],
+    ['nos simulados', ['quiz_results', 'extra']],
+  ])('ignora o campo desconhecido %s', (_case, path) => {
+    expect(parseWeeklyProgress(withField(path, 1))).toEqual(raw)
+  })
+
+  it.each<[string, Path]>([
+    ['a semana', ['week']],
+    ['o fim do período', ['period', 'end']],
+    ['a comparação', ['comparison']],
+    ['o foco de um dia', ['daily_focus', 0, 'focus_minutes']],
+    ['a contagem', ['attention', 0, 'count']],
+    ['o código', ['attention', 0, 'code']],
+    ['o veredito', ['attention', 2, 'verdict']],
+    ['as marcas erradas', ['quiz_results', 'wrong']],
+  ])('recusa com erro de formato quando falta %s', (_case, path) => {
+    expect(() => parseWeeklyProgress(withField(path, undefined))).toThrow(
+      expect.objectContaining({ kind: 'format' }),
+    )
+  })
+
   it.each<[string, Path, unknown]>([
-    ['chave a mais na raiz', ['extra'], 1],
-    ['chave a mais no período', ['period', 'extra'], 1],
-    ['chave a mais nos totais', ['totals', 'extra'], 1],
-    ['chave a mais num dia', ['daily_focus', 0, 'extra'], 1],
-    ['chave a mais na contagem', ['attention', 0, 'extra'], 1],
-    ['chave a mais na avaliação', ['attention', 2, 'extra'], 1],
+    ['simulados faltando nos totais', ['totals', 'quizzes_completed'], undefined],
+    ['simulados negativos', ['comparison', 'quizzes_completed'], -1],
+    ['resultado dos simulados faltando', ['quiz_results'], undefined],
+    ['marcas quebradas', ['quiz_results', 'partial'], 1.5],
     ['chave faltando na raiz', ['timezone'], undefined],
     ['fuso vazio', ['timezone'], ' '],
     ['semana desconhecida', ['week'], 'next'],

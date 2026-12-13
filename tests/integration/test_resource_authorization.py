@@ -79,6 +79,15 @@ ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/api/tutoring/actions/999999/confirm", {"operation_id": OPERATION}),
     ("POST", "/api/tutoring/actions/999999/reject", {}),
     ("POST", "/api/missions/999999/evaluation", {}),
+    ("GET", "/api/quizzes/options", None),
+    ("GET", "/api/quizzes/999999", None),
+    ("POST", "/api/quizzes", {}),
+    ("PUT", "/api/quizzes/999999/responses/1", {"response": "x"}),
+    ("PUT", "/api/quizzes/999999/marks", {}),
+    ("POST", "/api/quizzes/999999/close", {}),
+    ("POST", "/api/quizzes/999999/complete", {}),
+    ("POST", "/api/quizzes/999999/requeue", {}),
+    ("POST", "/api/quizzes/999999/discard", {}),
 ]
 
 

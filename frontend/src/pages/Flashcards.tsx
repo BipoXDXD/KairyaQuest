@@ -1,4 +1,5 @@
-import { useEffect, useImperativeHandle, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { flushSync } from 'react-dom'
 import {
   CardEditor,
   DeckImportExportPanel,
@@ -11,6 +12,7 @@ import {
   type FlashcardsStudyStatus,
   type FlashcardsSyncStatus,
 } from '../features/flashcards'
+import { QuizPanel, type QuizPanelHandle } from '../features/quizzes'
 import { useAiQuota } from '../shared/ai'
 import { useT } from '../shared/i18n/useT'
 import type { SessionScope } from '../shared/types/account'
@@ -19,16 +21,20 @@ import { Button } from '../shared/ui'
 import { AreaHero } from './AreaHero'
 import { FLASHCARDS_HEADING_ID } from './headings'
 
-export type FlashcardsSection = 'library' | 'study' | 'editor' | 'suggestions'
+export type FlashcardsSection = 'library' | 'study' | 'editor' | 'suggestions' | 'quiz'
 
 export interface FlashcardsPageProps {
   scope: SessionScope
   activity?: ActivityPort
   initialDeckId?: number | null
   initialSection?: FlashcardsSection
+  /** A matéria já escolhida na aba Simulado. */
+  initialQuizSubjectId?: number | null
   readOnly?: boolean
   now?: () => string
   onDueCountChange?: (count: number) => void
+  onReward?: () => void
+  onOpenSubjects?: () => void
   ref?: Ref<{
     flush: () => Promise<void>
     hasPendingWrites: () => boolean
@@ -40,6 +46,14 @@ export interface FlashcardsPageProps {
   }>
 }
 
+const SECTION_TABS = [
+  ['library', 'flashcards.page.tabs.library'],
+  ['study', 'flashcards.page.tabs.study'],
+  ['editor', 'flashcards.page.tabs.editor'],
+  ['suggestions', 'flashcards.page.tabs.suggestions'],
+  ['quiz', 'flashcards.page.tabs.quiz'],
+] as const
+
 /**
  * Flashcards — biblioteca, edicao manual/assistida e estudo offline no celular.
  */
@@ -48,9 +62,12 @@ export function Flashcards({
   activity,
   initialDeckId = null,
   initialSection,
+  initialQuizSubjectId = null,
   readOnly = false,
   now,
   onDueCountChange,
+  onReward,
+  onOpenSubjects,
   ref,
 }: FlashcardsPageProps) {
   const t = useT()
@@ -81,18 +98,73 @@ export function Flashcards({
     onDueCountChange(total)
   }, [now, onDueCountChange, state.decks, state.downloadedDecks, state.ready])
 
+  const quizPanel = useRef<QuizPanelHandle>(null)
+  const tabList = useRef<HTMLElement>(null)
+  /** Muda a cada troca de aba: um salvamento de uma saída já desfeita não leva a lugar nenhum. */
+  const leaveAttempt = useRef(0)
+  const [leavingQuiz, setLeavingQuiz] = useState<{ to: FlashcardsSection; failed: boolean } | null>(
+    null,
+  )
+  const [requeueBlocked, setRequeueBlocked] = useState(false)
+
+  const goTo = (next: FlashcardsSection) => {
+    leaveAttempt.current += 1
+    flushSync(() => {
+      setLeavingQuiz(null)
+      setRequeueBlocked(false)
+      setSection(next)
+    })
+    // O botão que trouxe até aqui pode ter saído da tela; o foco não pode cair no `body`.
+    if (document.activeElement === document.body) {
+      tabList.current!.querySelector<HTMLElement>('[aria-pressed="true"]')!.focus()
+    }
+  }
+
+  /** Sai do simulado só depois de salvar a resposta em andamento, ou se o aluno desistir dela. */
+  const openSection = (next: FlashcardsSection) => {
+    const quiz = quizPanel.current
+    if (next === 'quiz' || quiz === null || !quiz.hasPendingWrites()) {
+      goTo(next)
+      return
+    }
+    leaveAttempt.current += 1
+    const attempt = leaveAttempt.current
+    const settle = (saved: boolean) => {
+      if (attempt !== leaveAttempt.current) return
+      if (saved) goTo(next)
+      else setLeavingQuiz({ to: next, failed: true })
+    }
+    setLeavingQuiz({ to: next, failed: false })
+    quiz.flush().then(
+      () => settle(!quiz.hasPendingWrites()),
+      () => settle(false),
+    )
+  }
+
+  /** A revisão feita offline chega ao servidor antes de ele mexer no vencimento do cartão. */
+  const sendReviewsBeforeRequeue = async (): Promise<boolean> => {
+    setRequeueBlocked(false)
+    const summary = await state.syncNow()
+    const sent = summary !== null && summary.pending === 0 && summary.conflicts === 0
+    setRequeueBlocked(!sent)
+    return sent
+  }
+
+  const { flush: flushCards, hasPendingWrites: hasPendingCards } = state
   useImperativeHandle(
     ref,
     () => ({
-      flush: state.flush,
-      hasPendingWrites: state.hasPendingWrites,
+      flush: async () => {
+        await Promise.all([flushCards(), quizPanel.current?.flush()])
+      },
+      hasPendingWrites: () => hasPendingCards() || quizPanel.current?.hasPendingWrites() === true,
       getStatus: () => ({
         study: state.studyStatus,
         sync: state.syncStatus,
         editor: state.editorStatus,
       }),
     }),
-    [state.editorStatus, state.flush, state.hasPendingWrites, state.studyStatus, state.syncStatus],
+    [flushCards, hasPendingCards, state.editorStatus, state.studyStatus, state.syncStatus],
   )
 
   const deckOptions = [
@@ -133,27 +205,27 @@ export function Flashcards({
           syncError={state.syncError}
           lastSummary={state.lastSyncSummary}
           frozen={state.frozen}
-          onSync={() => void state.syncNow()}
-          onDiscardConflict={(opId) => void state.discardConflict(opId)}
+          onSync={() => {
+            setRequeueBlocked(false)
+            void state.syncNow()
+          }}
+          onDiscardConflict={(opId) => {
+            setRequeueBlocked(false)
+            void state.discardConflict(opId)
+          }}
         />
 
         <nav
+          ref={tabList}
           aria-label={t('flashcards.page.tabs.label')}
           className="grid grid-cols-2 gap-2 rounded-ui border border-border-subtle bg-bg-surface p-2 sm:flex sm:flex-wrap"
         >
-          {(
-            [
-              ['library', 'flashcards.page.tabs.library'],
-              ['study', 'flashcards.page.tabs.study'],
-              ['editor', 'flashcards.page.tabs.editor'],
-              ['suggestions', 'flashcards.page.tabs.suggestions'],
-            ] as const
-          ).map(([id, key]) => (
+          {SECTION_TABS.map(([id, key]) => (
             <Button
               key={id}
               variant={section === id ? 'primary' : 'secondary'}
               aria-pressed={section === id}
-              onClick={() => setSection(id)}
+              onClick={() => openSection(id)}
             >
               {t(key)}
             </Button>
@@ -275,6 +347,47 @@ export function Flashcards({
               onGenerate={state.generateSuggestions}
               onCancelWaiting={state.cancelSuggestionWaiting}
               onSaveSelected={state.saveSelectedSuggestions}
+            />
+          </div>
+        )}
+
+        {section === 'quiz' && (
+          <div className="min-w-0">
+            {/* Sempre montada: uma região que já nasce com texto pode não ser anunciada. */}
+            <div role="status" className="text-sm text-text-muted">
+              {leavingQuiz?.failed === false && (
+                <p className="mb-3">{t('flashcards.page.quiz.leave.saving')}</p>
+              )}
+            </div>
+            {leavingQuiz?.failed === true && (
+              <p role="alert" className="mb-3 text-sm text-feedback-danger">
+                {t('flashcards.page.quiz.leave.failed')}
+              </p>
+            )}
+            {leavingQuiz !== null && (
+              <div className="mb-6 flex flex-wrap gap-3">
+                <Button onClick={() => goTo('quiz')}>{t('flashcards.page.quiz.leave.stay')}</Button>
+                <Button onClick={() => goTo(leavingQuiz.to)}>
+                  {t('flashcards.page.quiz.leave.discard')}
+                </Button>
+              </div>
+            )}
+            {requeueBlocked && (
+              <p role="alert" className="mb-6 text-sm text-feedback-danger">
+                {t('flashcards.page.quiz.requeueBlocked')}
+              </p>
+            )}
+            <QuizPanel
+              ref={quizPanel}
+              isOffline={state.isOffline}
+              readOnly={state.frozen}
+              initialSubjectId={initialQuizSubjectId}
+              onBeforeRequeue={sendReviewsBeforeRequeue}
+              onRequeued={state.applyRequeuedCards}
+              onReward={() => onReward?.()}
+              // O rascunho do editor fica como está: pode haver um cartão pela metade.
+              onCreateCards={() => openSection('editor')}
+              onOpenSubjects={() => onOpenSubjects?.()}
             />
           </div>
         )}

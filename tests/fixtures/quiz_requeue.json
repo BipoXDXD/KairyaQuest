@@ -1,0 +1,20 @@
+{
+  "requeued": 1,
+  "skipped": 1,
+  "generated_at": "2026-12-12T14:09:00Z",
+  "cards": [
+    {
+      "question": "O que faz um INNER JOIN?",
+      "answer": "Devolve só as linhas com par nas duas tabelas.",
+      "subject": "SQL",
+      "id": 103,
+      "deck_id": 12,
+      "content_version": 1,
+      "review_version": 4,
+      "step": 3,
+      "due_at": "2026-12-12T14:09:00Z",
+      "created_at": "2026-11-01T12:00:00Z",
+      "last_reviewed_at": "2026-12-10T12:00:00Z"
+    }
+  ]
+}

@@ -35,6 +35,7 @@ def _limpezas_falsas(
     registros: Rodada = _sem_nada,
     limites: Rodada = _sem_nada,
     aparelhos: Rodada = _sem_nada,
+    simulados: Rodada = _sem_nada,
 ) -> None:
     """Troca cada limpeza por uma funcao do numero da rodada, a partir de 1."""
 
@@ -45,6 +46,12 @@ def _limpezas_falsas(
     monkeypatch.setattr(worker_module, "purge_deletion_records", falsa(registros))
     monkeypatch.setattr(worker_module, "purge_rate_buckets", falsa(limites))
     monkeypatch.setattr(worker_module, "purge_stale_subscriptions", falsa(aparelhos))
+    for nome in (
+        "abandon_stale_quizzes",
+        "purge_quiz_texts",
+        "purge_abandoned_quizzes",
+    ):
+        monkeypatch.setattr(worker_module, nome, falsa(simulados))
 
 
 def test_roda_na_subida_e_o_encerramento_nao_espera_um_dia(
@@ -103,8 +110,17 @@ def test_falha_de_uma_limpeza_nao_impede_as_outras_nem_a_proxima_rodada(
             terceira.set()
         return 5
 
+    def simulados(numero: int) -> int:
+        if numero == 1:
+            raise RuntimeError("CANARIO")
+        return 7
+
     _limpezas_falsas(
-        monkeypatch, registros=registros, limites=limites, aparelhos=aparelhos
+        monkeypatch,
+        registros=registros,
+        limites=limites,
+        aparelhos=aparelhos,
+        simulados=simulados,
     )
     worker = CleanupWorker(Session, interval_seconds=0.001)
     escritor = Escritor()
@@ -117,8 +133,14 @@ def test_falha_de_uma_limpeza_nao_impede_as_outras_nem_a_proxima_rodada(
     finally:
         logger.removeHandler(escritor)
 
-    eventos = [json.loads(linha) for linha in linhas[:9]]
+    todos = [json.loads(linha) for linha in linhas]
     falhou, concluiu = "privacy_cleanup_failed", "privacy_cleanup_completed"
+    dos_simulados = ["stale_quizzes", "quiz_texts", "abandoned_quizzes"]
+    assert [(e["kind"], e["event"]) for e in todos if "quiz" in e["kind"]][:6] == [
+        *((kind, falhou) for kind in dos_simulados),
+        *((kind, concluiu) for kind in dos_simulados),
+    ]
+    eventos = [e for e in todos if "quiz" not in e["kind"]][:9]
     assert [(e["kind"], e["event"]) for e in eventos] == [
         ("deletion_records", falhou),
         ("rate_buckets", concluiu),

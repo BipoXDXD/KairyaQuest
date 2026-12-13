@@ -349,4 +349,35 @@ describe('pages/Subjects', () => {
       ])
     })
   })
+
+  it('repassa onStartQuiz para o botão "Fazer simulado" de cada matéria', async () => {
+    const subject: SubjectRead = {
+      id: 12,
+      title: 'Banco de dados',
+      description: '',
+      mastery_state: 'studying',
+      prerequisites: [],
+      blocked_by: [],
+      is_unlocked: true,
+      depth: 0,
+      linked_missions_count: 0,
+      linked_decks_count: 1,
+      links: [],
+      created_at: '2026-12-07T10:00:00Z',
+      updated_at: '2026-12-07T10:00:00Z',
+    }
+    routeFetch({
+      'GET /api/subjects': () => Response.json([subject]),
+      'GET /api/missions': () => Response.json([]),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+    })
+
+    const onStartQuiz = vi.fn()
+    renderWithI18n(<Subjects scope={scope} onStartQuiz={onStartQuiz} />)
+
+    const button = await screen.findByRole('button', { name: 'Fazer simulado de Banco de dados' })
+    fireEvent.click(button)
+    expect(onStartQuiz).toHaveBeenCalledExactlyOnceWith(12)
+  })
 })

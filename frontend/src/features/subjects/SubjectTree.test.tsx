@@ -54,6 +54,9 @@ describe('features/subjects/SubjectTree', () => {
     fireEvent.click(screen.getByTestId('subject-edit-1'))
     expect(onEdit).toHaveBeenCalledWith(solo)
 
+    // Sem onStartQuiz, clicar no atalho não falha
+    fireEvent.click(screen.getByRole('button', { name: 'Fazer simulado de Única' }))
+
     // Abre diálogo de arquivamento e cancela
     fireEvent.click(screen.getByTestId('subject-archive-1'))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
@@ -135,4 +138,39 @@ describe('features/subjects/SubjectTree', () => {
     fireEvent.click(screen.getByTestId('subject-toggle-links-1'))
     expect(screen.queryByTestId('subject-links-panel-1')).not.toBeInTheDocument()
   })
+
+  it.each([
+    ['pt-BR', 'Banco de dados', 'Fazer simulado', 'Fazer simulado de Banco de dados'],
+    ['en', 'Databases', 'Take practice test', 'Take practice test for Databases'],
+  ] as const)(
+    'atalho de simulado tem nome acessível com a matéria e segue ativo mesmo bloqueado (%s)',
+    (locale, title, visibleLabel, accessibleName) => {
+      const subject = makeSubject({ id: 7, title })
+      const onStartQuiz = vi.fn()
+
+      renderWithI18n(
+        <SubjectTree
+          subjects={[subject]}
+          missions={[]}
+          decks={[]}
+          disabled={true}
+          onEdit={vi.fn()}
+          onArchive={vi.fn()}
+          onSetMastery={vi.fn()}
+          onSetPrerequisites={vi.fn()}
+          onAddLink={vi.fn()}
+          onRemoveLink={vi.fn()}
+          onStartQuiz={onStartQuiz}
+        />,
+        { locale },
+      )
+
+      const button = screen.getByRole('button', { name: accessibleName })
+      expect(button).toHaveTextContent(visibleLabel)
+      expect(button).toHaveClass('min-h-11')
+      expect(button).toBeEnabled()
+      fireEvent.click(button)
+      expect(onStartQuiz).toHaveBeenCalledExactlyOnceWith(7)
+    },
+  )
 })

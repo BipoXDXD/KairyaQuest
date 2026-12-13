@@ -64,6 +64,7 @@ import {
 } from './outbox'
 import { parseUtcInstant } from './schedule'
 import {
+  applySync,
   listDownloadedDecks,
   recordReview,
   removeDeckDownload,
@@ -179,6 +180,11 @@ export interface UseFlashcardsResult {
   submitReview: (result: ReviewResult) => Promise<boolean>
   syncNow: () => Promise<SyncSummary | null>
   discardConflict: (operationId: string) => Promise<boolean>
+  /**
+   * Grava nos baralhos baixados os cartões que o servidor trouxe para hoje e relê as
+   * contagens. Rejeita se o aparelho não gravou: chamar de novo com a mesma resposta é seguro.
+   */
+  applyRequeuedCards: (input: { generated_at: string; cards: CardRead[] }) => Promise<void>
   updateEditorDraft: (patch: Partial<CardEditorDraft>) => boolean
   startEditCard: (card: CardRead) => boolean
   startCreateCard: (deckId: number) => boolean
@@ -911,6 +917,31 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
     [isCurrent, reloadLocalState, withActivity],
   )
 
+  const applyRequeuedCards = useCallback(
+    async (input: { generated_at: string; cards: CardRead[] }): Promise<void> => {
+      const release = readOnly ? null : activity.tryStart()
+      if (release === null) throw new SyncBlockedByUpdateError()
+      const captured = scopeRef.current
+      const gen = generationRef.current
+      try {
+        // Sem recibos: a fila local não muda, e o cartão só é adotado se não for mais velho.
+        await applySync(captured, {
+          schema_version: 1,
+          schedule_version: 1,
+          generated_at: input.generated_at,
+          results: [],
+          cards: input.cards,
+        })
+        await reloadLocalState(captured, gen)
+      } finally {
+        release()
+        // O servidor já mudou, mesmo que o aparelho não tenha gravado.
+        await refreshDecks()
+      }
+    },
+    [activity, readOnly, refreshDecks, reloadLocalState],
+  )
+
   const scheduleEditorDraft = useCallback(
     (next: CardEditorDraft, captured: SessionScope, gen: number) => {
       editorDraftRef.current = next
@@ -1569,6 +1600,7 @@ export function useFlashcards(options: UseFlashcardsOptions): UseFlashcardsResul
     submitReview,
     syncNow,
     discardConflict,
+    applyRequeuedCards,
     updateEditorDraft,
     startEditCard,
     startCreateCard,

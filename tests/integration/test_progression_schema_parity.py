@@ -56,6 +56,28 @@ def test_unique_de_xp_entries_corresponde_ao_modelo(banco_migrado: Engine) -> No
     assert uniques_do_banco == uniques_do_modelo
 
 
+def test_indices_unicos_do_simulado_sao_parciais_nos_dois_lados(
+    banco_migrado: Engine,
+) -> None:
+    """O PostgreSQL reescreve o predicado: compara so que ele existe e o que cita."""
+    tabela = XpEntry.metadata.tables[TABELA]
+    modelo = {str(indice.name): indice for indice in tabela.indexes}
+    with banco_migrado.connect() as conexao:
+        banco = {i["name"]: i for i in inspect(conexao).get_indexes(TABELA)}
+    for nome, colunas, citado in (
+        ("uq_xp_entries_quiz_day", ["user_id", "credited_on"], "quiz_completed"),
+        (
+            "uq_xp_entries_quiz_attempt",
+            ["user_id", "quiz_attempt_id"],
+            "quiz_attempt_id IS NOT NULL",
+        ),
+    ):
+        assert banco[nome]["column_names"] == colunas == modelo[nome].columns.keys()
+        assert banco[nome]["unique"] is modelo[nome].unique is True
+        assert citado in banco[nome]["dialect_options"]["postgresql_where"]
+        assert citado in str(modelo[nome].dialect_options["postgresql"]["where"])
+
+
 def test_indice_de_xp_entries_corresponde_ao_modelo(banco_migrado: Engine) -> None:
     """Indice nomeado: ordem, unicidade e ausencia do predicado no contrato atual."""
     tabela = XpEntry.metadata.tables[TABELA]

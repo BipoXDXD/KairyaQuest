@@ -42,6 +42,7 @@ DELETION_RECORD_RETENTION = timedelta(days=245)
 LOCK_ORDER: tuple[str, ...] = (
     "tutor_actions",
     "weekly_plans",
+    "quiz_attempts",
     "subjects",
     "missions",
     "flashcard_decks",
@@ -56,6 +57,10 @@ MAX_LOCK_ROUNDS = 5
 
 # Das filhas para as maes. As tabelas de IA e os limites tem funcao propria.
 ERASE_ORDER: tuple[str, ...] = (
+    "user_achievements",
+    "xp_entries",
+    "quiz_items",
+    "quiz_attempts",
     "flashcard_suggestions",
     "flashcard_reviews",
     "flashcard_operations",
@@ -64,8 +69,6 @@ ERASE_ORDER: tuple[str, ...] = (
     "subjects",
     "flashcards",
     "flashcard_decks",
-    "user_achievements",
-    "xp_entries",
     "mission_reschedules",
     "mission_operations",
     "mission_focus_sessions",

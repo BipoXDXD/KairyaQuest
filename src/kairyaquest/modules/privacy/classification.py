@@ -19,6 +19,7 @@ import kairyaquest.modules.flashcards.models
 import kairyaquest.modules.missions.models
 import kairyaquest.modules.privacy.models
 import kairyaquest.modules.progression.models
+import kairyaquest.modules.quizzes.models
 import kairyaquest.modules.reminders.models
 import kairyaquest.modules.subjects.models
 import kairyaquest.modules.tutoring.models
@@ -211,7 +212,15 @@ TABLES: Mapping[str, TableRule] = {
     ),
     "xp_entries": TableRule(
         Erase.OWNER,
-        exported=("id", "mission_id", "amount", "source", "credited_at"),
+        exported=(
+            "id",
+            "mission_id",
+            "quiz_attempt_id",
+            "amount",
+            "source",
+            "credited_at",
+            "credited_on",
+        ),
         omitted={"user_id": _DONO},
     ),
     "user_achievements": TableRule(
@@ -281,6 +290,36 @@ TABLES: Mapping[str, TableRule] = {
             "state": "só as sugestões prontas entram; o estado seria sempre ready",
             "reservation_id": "controle interno do uso de IA",
         },
+    ),
+    "quiz_attempts": TableRule(
+        Erase.OWNER,
+        exported=(
+            "id",
+            "subject_id",
+            "subject_title",
+            "requested_count",
+            "question_count",
+            "state",
+            "started_at",
+            "deadline_at",
+            "answers_closed_at",
+            "completed_at",
+            "abandoned_at",
+            "requeued_at",
+            "correct_count",
+            "partial_count",
+            "wrong_count",
+        ),
+        omitted={
+            "user_id": _DONO,
+            "operation_id": _IDEMPOTENCIA,
+            "fingerprint": _IDEMPOTENCIA,
+        },
+    ),
+    "quiz_items": TableRule(
+        Erase.OWNER,
+        exported=("position", "card_id", "question", "answer", "response", "mark"),
+        omitted={"id": _INTERNO, "user_id": _DONO, "attempt_id": _ANINHADA},
     ),
     "tutor_messages": TableRule(
         Erase.OWNER,

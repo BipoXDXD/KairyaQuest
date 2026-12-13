@@ -111,6 +111,33 @@ describe('LegalPages', () => {
   it.each([
     {
       locale: 'pt-BR',
+      section: '1. Dados coletados',
+      paragraph:
+        'Nos simulados, guardamos uma cópia das perguntas e dos gabaritos, as respostas que você escreveu e as suas marcações. Os textos são apagados 30 dias depois da conclusão, ou na hora se você descartar o simulado; ficam só os números. Para a Groq vão apenas o nome da matéria, a data e as contagens, quando você conversa com a Kairya.',
+      exported: /arquivo JSON com perfil, missões, matérias, flashcards, simulados, progresso/,
+    },
+    {
+      locale: 'en',
+      section: '1. Data we collect',
+      paragraph:
+        'For practice tests, we keep a copy of the questions and answers, the responses you wrote and your marks. The texts are deleted 30 days after you complete the test, or right away if you discard it; only the numbers remain. Groq receives just the subject name, the date and the counts, when you chat with Kairya.',
+      exported:
+        /JSON file with your profile, missions, subjects, flashcards, practice tests, progress/,
+    },
+  ] as const)(
+    'a política diz o que o simulado guarda, por quanto tempo e o que vai à Groq, em $locale',
+    ({ locale, section, paragraph, exported }) => {
+      renderWithI18n(<PrivacyPolicyPage />, { locale })
+      expect(
+        within(screen.getByRole('region', { name: section })).getByText(paragraph),
+      ).toBeVisible()
+      expect(screen.getByText(exported)).toBeVisible()
+    },
+  )
+
+  it.each([
+    {
+      locale: 'pt-BR',
       services: '3. Processadores externos e armazenamento local',
       groq: /^Tutoria com IA \(Groq Free\)/,
       paragraph:

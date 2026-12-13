@@ -1,0 +1,39 @@
+{
+  "subjects": [
+    {
+      "id": 3,
+      "title": "Banco de dados",
+      "available_cards": 14,
+      "has_deck": true
+    },
+    {
+      "id": 4,
+      "title": "Redes",
+      "available_cards": 3,
+      "has_deck": true
+    },
+    {
+      "id": 5,
+      "title": "Cálculo",
+      "available_cards": 0,
+      "has_deck": false
+    }
+  ],
+  "open": {
+    "id": 8,
+    "subject_title": "Banco de dados",
+    "state": "answering",
+    "question_count": 10,
+    "deadline_at": "2026-12-12T14:20:00Z"
+  },
+  "latest": {
+    "id": 7,
+    "subject_title": "Banco de dados",
+    "completed_at": "2026-12-12T14:08:00Z",
+    "counts": {
+      "correct": 2,
+      "partial": 1,
+      "wrong": 2
+    }
+  }
+}

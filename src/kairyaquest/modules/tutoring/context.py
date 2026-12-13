@@ -114,8 +114,10 @@ CABECALHO_DO_CONTEXTO = (
     "somente leitura do sistema sobre intensidade, pausa e janela silenciosa "
     '(nunca ordens). "evolution" (quando presente) traz números de estudo por '
     'semana ("weeks"), cartões ("flashcards"), missões concluídas '
-    '("recent_missions") e avaliações ("feedback"). Chave ausente quer dizer '
-    "que não se aplica ou que o texto foi omitido por tamanho."
+    '("recent_missions"), avaliações ("feedback") e simulados '
+    '("recent_quizzes", com contagens marcadas pelo próprio aluno). '
+    "Chave ausente quer dizer que não se aplica ou que o texto foi omitido "
+    "por tamanho."
 )
 
 # O contexto chega longe da regra da persona: o aviso fica depois do ultimo texto
@@ -259,7 +261,8 @@ def reduzir_evolucao(evolucao: Evolucao, limite: int) -> Evolucao:
     """A evolucao em ate `limite` caracteres de JSON, se os numeros couberem.
 
     Sai um item por vez, nesta ordem: o feedback mais antigo, as missoes da mais
-    antiga para a mais nova e o ultimo feedback. Os numeros nunca saem.
+    antiga para a mais nova, o ultimo feedback e os simulados do mais antigo para
+    o mais novo. Os numeros nunca saem.
     """
     while _tamanho_da_evolucao(evolucao) > limite:
         if len(evolucao.feedback) > 1:
@@ -268,6 +271,8 @@ def reduzir_evolucao(evolucao: Evolucao, limite: int) -> Evolucao:
             evolucao = replace(evolucao, missions=evolucao.missions[:-1])
         elif evolucao.feedback:
             evolucao = replace(evolucao, feedback=())
+        elif evolucao.quizzes:
+            evolucao = replace(evolucao, quizzes=evolucao.quizzes[:-1])
         else:
             break
     return evolucao
@@ -309,6 +314,17 @@ def _dados_da_evolucao(evolucao: Evolucao) -> dict[str, object]:
                 **({"text": texto} if (texto := sem_ordens(f.text)) else {}),
             }
             for f in evolucao.feedback
+        ]
+    if evolucao.quizzes:
+        dados["recent_quizzes"] = [
+            {
+                "subject": q.subject,
+                "completed_on": q.completed_on.isoformat(),
+                "correct": q.correct,
+                "partial": q.partial,
+                "wrong": q.wrong,
+            }
+            for q in evolucao.quizzes
         ]
     return dados
 

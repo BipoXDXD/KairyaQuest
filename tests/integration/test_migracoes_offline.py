@@ -45,6 +45,8 @@ def _config_offline(saida: StringIO) -> Config:
                 "CREATE TABLE mission_evidence",
                 "CREATE TABLE mission_reschedules",
                 "ADD COLUMN fallback_model",
+                "CREATE TABLE quiz_attempts",
+                "ADD COLUMN quiz_attempt_id",
             ),
             ("CREATE TABLE xp_entries",),
             id="0004-ate-head",

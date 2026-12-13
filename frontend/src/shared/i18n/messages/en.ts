@@ -2,6 +2,8 @@ import type { Messages } from '../catalog'
 import { phase10EvolutionEn } from './phase10Evolution.en'
 import { phase11LimitsEn } from './phase11Limits.en'
 import { phase11RobustnessEn } from './phase11Robustness.en'
+import { phase12IntegrationEn } from './phase12Integration.en'
+import { phase12QuizEn } from './phase12Quiz.en'
 import { phase3AnalyticsFlashcardsEn } from './phase3AnalyticsFlashcards.en'
 import { phase3PrefsShellEn } from './phase3PrefsShell.en'
 import { phase4CheckinEn } from './phase4Checkin.en'
@@ -1364,4 +1366,6 @@ export const en = {
   ...phase10EvolutionEn,
   ...phase11LimitsEn,
   ...phase11RobustnessEn,
+  ...phase12QuizEn,
+  ...phase12IntegrationEn,
 } as const satisfies Messages

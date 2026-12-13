@@ -33,6 +33,7 @@ const nothing = {
   missions_completed: 0,
   flashcards_reviewed: 0,
   retention_percent: null,
+  quizzes_completed: 0,
 }
 
 const answer =
@@ -154,6 +155,7 @@ describe('WeeklySummaryPanel', () => {
       [DEFAULT]: answer({
         ...current,
         totals: nothing,
+        quiz_results: null,
         daily_focus: current.daily_focus.map(({ date }) => ({ date, focus_minutes: 0 })),
       }),
     })
@@ -171,25 +173,25 @@ describe('WeeklySummaryPanel', () => {
     [
       'pt-BR',
       'a atual sem nada em aberto',
-      { ...current, totals: nothing, attention: [] },
+      { ...current, totals: nothing, quiz_results: null, attention: [] },
       'Sua semana ainda está em branco. Planeje o primeiro passo com a Kairya.',
     ],
     [
       'en',
       'a atual sem nada em aberto',
-      { ...current, totals: nothing, attention: [] },
+      { ...current, totals: nothing, quiz_results: null, attention: [] },
       'Your week is still blank. Plan your first step with Kairya.',
     ],
     [
       'pt-BR',
       'a passada',
-      { ...previous, totals: nothing },
+      { ...previous, totals: nothing, quiz_results: null },
       'Semana passada sem registros. Que tal um passo pequeno hoje?',
     ],
     [
       'en',
       'a passada',
-      { ...previous, totals: nothing, attention: [] },
+      { ...previous, totals: nothing, quiz_results: null, attention: [] },
       'Nothing recorded last week. How about a small step today?',
     ],
   ])('semana em branco (%s): %s tem texto próprio', async (locale, _case, summary, text) => {
@@ -216,6 +218,51 @@ describe('WeeklySummaryPanel', () => {
     expect(within(totals).getByText(text)).toBeVisible()
     expect(within(totals).getByText('sem revisões')).toBeVisible()
     expect(within(totals).getByText('sem base para comparar')).toBeVisible()
+  })
+
+  it.each<[Locale, string]>([
+    ['pt-BR', '2 simulados: 14 certas, 4 parciais e 2 erradas'],
+    ['en', '2 practice tests: 14 correct, 4 partial and 2 wrong'],
+  ])('os simulados são uma linha abaixo dos quatro números (%s)', async (locale, text) => {
+    const { container } = mount(
+      {
+        [DEFAULT]: answer({
+          ...current,
+          totals: { ...current.totals, quizzes_completed: 2 },
+          quiz_results: { correct: 14, partial: 4, wrong: 2 },
+        }),
+      },
+      { locale },
+    )
+    const totals = await screen.findByTestId('week-totals')
+    expect(totals.children).toHaveLength(4)
+    expect(screen.getByText(text)).toBe(totals.nextElementSibling)
+    await expectNoViolations(container)
+  })
+
+  it('sem simulado na semana não há linha', async () => {
+    mount({
+      [DEFAULT]: answer({
+        ...current,
+        totals: { ...current.totals, quizzes_completed: 0 },
+        quiz_results: null,
+      }),
+    })
+    expect((await screen.findByTestId('week-totals')).nextElementSibling).toBeNull()
+    expect(screen.queryByText(/simulado/)).toBeNull()
+  })
+
+  it('a semana só com simulado não está em branco', async () => {
+    mount({
+      [DEFAULT]: answer({
+        ...current,
+        totals: { ...nothing, quizzes_completed: 1 },
+        quiz_results: { correct: 5, partial: 0, wrong: 0 },
+      }),
+    })
+    expect(await screen.findByTestId('week-totals')).toBeVisible()
+    expect(screen.getByText('1 simulado: 5 certas, 0 parciais e 0 erradas')).toBeVisible()
+    expect(screen.queryByText(/ainda está em branco/)).toBeNull()
   })
 
   it('ao trocar de semana, segura a altura enquanto carrega e depois solta', async () => {

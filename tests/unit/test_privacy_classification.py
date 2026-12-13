@@ -62,6 +62,16 @@ def test_ordem_das_travas_dos_lembretes() -> None:
     assert ERASE_ORDER.index("push_subscriptions") < ERASE_ORDER.index("auth_sessions")
 
 
+def test_simulado_e_travado_antes_das_materias_e_sai_com_o_xp_primeiro() -> None:
+    assert LOCK_ORDER.index("quiz_attempts") == LOCK_ORDER.index("subjects") - 1
+    assert ERASE_ORDER[:4] == (
+        "user_achievements",
+        "xp_entries",
+        "quiz_items",
+        "quiz_attempts",
+    )
+
+
 def test_segredos_nunca_sao_exportados() -> None:
     proibidas = {
         "password_hash",

@@ -15,7 +15,10 @@ from kairyaquest.core.clock import Clock, system_now
 from kairyaquest.core.database import get_engine, sqlstate_de
 from kairyaquest.core.request_context import bind_request_context, sanitize_request_id
 from kairyaquest.modules.privacy.cleanup import (
+    abandon_stale_quizzes,
+    purge_abandoned_quizzes,
     purge_deletion_records,
+    purge_quiz_texts,
     purge_rate_buckets,
     purge_stale_subscriptions,
 )
@@ -68,6 +71,9 @@ class CleanupWorker:
                 self._clean("deletion_records", purge_deletion_records)
                 self._clean("rate_buckets", purge_rate_buckets)
                 self._clean("push_subscriptions", purge_stale_subscriptions)
+                self._clean("stale_quizzes", abandon_stale_quizzes)
+                self._clean("quiz_texts", purge_quiz_texts)
+                self._clean("abandoned_quizzes", purge_abandoned_quizzes)
             self._stop.wait(self._interval_seconds)
 
     def _clean(self, kind: str, purge: Callable[..., int]) -> None:

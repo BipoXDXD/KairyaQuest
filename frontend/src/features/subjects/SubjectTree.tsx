@@ -29,6 +29,7 @@ export interface SubjectTreeProps {
   onSetPrerequisites: (subjectId: number, prerequisiteIds: number[]) => Promise<boolean>
   onAddLink: (subjectId: number, body: SubjectLinkCreate) => Promise<boolean>
   onRemoveLink: (subjectId: number, linkId: number) => Promise<boolean>
+  onStartQuiz?: (subjectId: number) => void
 }
 
 interface SubjectNodeCardProps {
@@ -43,6 +44,7 @@ interface SubjectNodeCardProps {
   onSetPrerequisites: (subjectId: number, prerequisiteIds: number[]) => Promise<boolean>
   onAddLink: (subjectId: number, body: SubjectLinkCreate) => Promise<boolean>
   onRemoveLink: (subjectId: number, linkId: number) => Promise<boolean>
+  onStartQuiz?: (subjectId: number) => void
 }
 
 function SubjectNodeCard({
@@ -57,6 +59,7 @@ function SubjectNodeCard({
   onSetPrerequisites,
   onAddLink,
   onRemoveLink,
+  onStartQuiz,
 }: SubjectNodeCardProps) {
   const t = useT()
   const [prereqsOpen, setPrereqsOpen] = useState(false)
@@ -176,6 +179,14 @@ function SubjectNodeCard({
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
+            aria-label={t('subjects.actions.startQuizOf', { title: subject.title })}
+            data-testid={`subject-start-quiz-${String(subject.id)}`}
+            onClick={() => onStartQuiz?.(subject.id)}
+          >
+            {t('subjects.actions.startQuiz')}
+          </Button>
+          <Button
+            variant="secondary"
             aria-expanded={prereqsOpen}
             data-testid={`subject-toggle-prereqs-${String(subject.id)}`}
             onClick={togglePrereqPanel}
@@ -289,6 +300,7 @@ export function SubjectTree({
   onSetPrerequisites,
   onAddLink,
   onRemoveLink,
+  onStartQuiz,
 }: SubjectTreeProps) {
   const t = useT()
   const [archivingSubject, setArchivingSubject] = useState<SubjectRead | null>(null)
@@ -340,6 +352,7 @@ export function SubjectTree({
                     onSetPrerequisites={onSetPrerequisites}
                     onAddLink={onAddLink}
                     onRemoveLink={onRemoveLink}
+                    onStartQuiz={onStartQuiz}
                   />
                 ))}
               </div>

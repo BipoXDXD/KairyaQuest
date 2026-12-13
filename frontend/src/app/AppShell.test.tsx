@@ -21,6 +21,7 @@ import {
 import type { MeRead, SessionScope } from '../shared/types/account'
 import { requestsTo, routeFetch, type Route } from '../test/fetchRoutes'
 import { renderWithI18n } from '../test/i18n'
+import { ANSWERING, COMPLETION, GRADING, OPTIONS } from '../test/quizServer'
 import { readSource } from '../test/readSource'
 import { stubViewport } from '../test/viewport'
 import { AppShell } from './AppShell'
@@ -1289,5 +1290,148 @@ describe('AppShell: Enviar opinião', () => {
     renderWithI18n(<AppShell scope={scopeA} account={accountA} />)
     await waitFor(() => expect(screen.getByRole('navigation')).toBeInTheDocument())
     expect(screen.queryByRole('button', { name: 'Enviar opinião' })).toBeNull()
+  })
+})
+
+describe('AppShell: atalho do simulado em Matérias', () => {
+  const subjectsList = [
+    {
+      id: 3,
+      title: 'Banco de dados',
+      description: '',
+      mastery_state: 'studying',
+      prerequisites: [],
+      blocked_by: [],
+      is_unlocked: true,
+      depth: 0,
+      linked_missions_count: 0,
+      linked_decks_count: 1,
+      links: [],
+      created_at: '2026-12-07T10:00:00Z',
+      updated_at: '2026-12-07T10:00:00Z',
+    },
+    {
+      id: 4,
+      title: 'Redes',
+      description: '',
+      mastery_state: 'not_started',
+      prerequisites: [],
+      blocked_by: [],
+      is_unlocked: true,
+      depth: 0,
+      linked_missions_count: 0,
+      linked_decks_count: 1,
+      links: [],
+      created_at: '2026-12-07T10:00:00Z',
+      updated_at: '2026-12-07T10:00:00Z',
+    },
+    {
+      id: 5,
+      title: 'Cálculo',
+      description: '',
+      mastery_state: 'not_started',
+      prerequisites: [],
+      blocked_by: [],
+      is_unlocked: true,
+      depth: 0,
+      linked_missions_count: 0,
+      linked_decks_count: 0,
+      links: [],
+      created_at: '2026-12-07T10:00:00Z',
+      updated_at: '2026-12-07T10:00:00Z',
+    },
+  ]
+
+  it('abre Flashcards na aba Simulado com a matéria escolhida, foca o título e volta à biblioteca pelo menu', async () => {
+    stubPrivateApis({
+      'GET /api/subjects': () => Response.json(subjectsList),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+      'GET /api/quizzes/options': () => Response.json({ ...OPTIONS, open: null, latest: null }),
+    })
+
+    renderWithI18n(<AppShell scope={scopeA} account={accountA} store={new SessionStore()} />)
+    fireEvent.click(screen.getByTestId('nav-subjects'))
+    const shortcut = await screen.findByRole('button', {
+      name: 'Fazer simulado de Banco de dados',
+    })
+    fireEvent.click(shortcut)
+
+    expect(window.location.pathname).toBe(APP_PATHS.flashcards)
+    expect(await screen.findByTestId('quiz-panel')).toBeVisible()
+    await waitFor(() => expect(document.getElementById(FLASHCARDS_HEADING_ID)).toHaveFocus())
+    expect(screen.getByRole('button', { name: 'Simulado' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('combobox', { name: 'Matéria' })).toHaveDisplayValue(
+      'Banco de dados',
+    )
+
+    // Navegar para fora e voltar a Flashcards pelo menu abre a biblioteca, sem matéria guardada.
+    fireEvent.click(screen.getByTestId('nav-headquarters'))
+    fireEvent.click(screen.getByTestId('nav-flashcards'))
+    expect(await screen.findByTestId('flashcards-deck-list')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Baralhos' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByTestId('quiz-panel')).toBeNull()
+  })
+
+  it('matéria com menos de 5 cartões também abre e explica o que falta; sem baralho volta para Matérias', async () => {
+    stubPrivateApis({
+      'GET /api/subjects': () => Response.json(subjectsList),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+      'GET /api/quizzes/options': () => Response.json({ ...OPTIONS, open: null, latest: null }),
+    })
+
+    renderWithI18n(<AppShell scope={scopeA} account={accountA} store={new SessionStore()} />)
+    fireEvent.click(screen.getByTestId('nav-subjects'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Fazer simulado de Redes' }))
+
+    expect(await screen.findByRole('combobox', { name: 'Matéria' })).toHaveDisplayValue('Redes')
+    expect(screen.getByText('Faltam 2 cartões para um simulado')).toBeVisible()
+
+    // Matéria sem baralho: "Ir para Matérias" volta para Matérias.
+    fireEvent.click(screen.getByTestId('nav-subjects'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Fazer simulado de Cálculo' }))
+    expect(await screen.findByText('Esta matéria ainda não tem baralho')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Ir para Matérias' }))
+    expect(window.location.pathname).toBe(APP_PATHS.subjects)
+    expect(await screen.findByTestId('subjects-page')).toBeVisible()
+    await waitFor(() => expect(document.getElementById(SUBJECTS_HEADING_ID)).toHaveFocus())
+  })
+
+  it('concluir simulado com recompensa atualiza o Quartel-General', async () => {
+    const markedGrading = {
+      ...GRADING,
+      items: GRADING.items.map((item) => ({ ...item, mark: item.mark ?? ('wrong' as const) })),
+    }
+    const fetchMock = stubPrivateApis({
+      'GET /api/subjects': () => Response.json(subjectsList),
+      'GET /api/flashcards/decks?limit=100': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+      'GET /api/quizzes/options': () => Response.json({ ...OPTIONS, open: null, latest: null }),
+      'POST /api/quizzes': () => Response.json(ANSWERING, { status: 201 }),
+      'POST /api/quizzes/7/close': () => Response.json(GRADING),
+      'PUT /api/quizzes/7/marks': () => Response.json(markedGrading),
+      'POST /api/quizzes/7/complete': () => Response.json(COMPLETION),
+    })
+
+    renderWithI18n(<AppShell scope={scopeA} account={accountA} store={new SessionStore()} />)
+    await screen.findByTestId('progress-level')
+    const progressBefore = requestsTo(fetchMock, 'GET /api/progress').length
+
+    fireEvent.click(screen.getByTestId('nav-subjects'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Fazer simulado de Banco de dados' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Começar simulado' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Terminar e corrigir' }))
+    const finishDialog = await screen.findByRole('dialog', { name: 'Terminar agora?' })
+    fireEvent.click(within(finishDialog).getByRole('button', { name: 'Terminar e corrigir' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Marcar as que faltam como erradas' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Concluir simulado' }))
+
+    expect(await screen.findByText('+20 XP')).toBeVisible()
+    await waitFor(() =>
+      expect(requestsTo(fetchMock, 'GET /api/progress').length).toBeGreaterThan(progressBefore),
+    )
   })
 })

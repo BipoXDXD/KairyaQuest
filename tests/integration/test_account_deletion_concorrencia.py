@@ -29,6 +29,7 @@ from integration.conta_completa import (
     conta_gravada,
     contar_linhas,
 )
+from integration.dados_de_estudo import criar_materia_com_cartoes, criar_simulado
 from integration.palco_da_exclusao import (
     AGORA,
     Comando,
@@ -54,7 +55,7 @@ from kairyaquest.core.errors import (
 from kairyaquest.modules.ai_usage.domain import AIRequestKind
 from kairyaquest.modules.ai_usage.service import reserve_ai_request
 from kairyaquest.modules.flashcards.errors import FlashcardNaoEncontradoError
-from kairyaquest.modules.flashcards.models import FlashcardDeck
+from kairyaquest.modules.flashcards.models import Flashcard, FlashcardDeck
 from kairyaquest.modules.flashcards.schemas import CardInput, CardsCreate, DeckCreate
 from kairyaquest.modules.flashcards.service import create_cards, create_deck
 from kairyaquest.modules.missions.domain import MissionState, MotivoDoReagendamento
@@ -65,6 +66,24 @@ from kairyaquest.modules.operations.domain import NotificationKind, Screen
 from kairyaquest.modules.operations.models import NotificationEmail, UserFeedback
 from kairyaquest.modules.privacy.deletion_service import LOCK_ORDER, MAX_LOCK_ROUNDS
 from kairyaquest.modules.privacy.models import AccountDeletion
+from kairyaquest.modules.quizzes.domain import QuizMark, QuizState
+from kairyaquest.modules.quizzes.errors import QuizNotFoundError
+from kairyaquest.modules.quizzes.models import QuizAttempt, QuizItem
+from kairyaquest.modules.quizzes.requeue import requeue_wrong
+from kairyaquest.modules.quizzes.schemas import (
+    QuizCreate,
+    QuizMarksWrite,
+    QuizMarkWrite,
+    QuizResponseWrite,
+)
+from kairyaquest.modules.quizzes.service import (
+    close_quiz,
+    create_quiz,
+    discard_quiz,
+    save_response,
+    set_marks,
+)
+from kairyaquest.modules.quizzes.state import lock_attempt
 from kairyaquest.modules.reminders.errors import DeviceNotFoundError
 from kairyaquest.modules.reminders.models import PushSubscription, ReminderSettings
 from kairyaquest.modules.reminders.schemas import DeviceActivate, DeviceRenew
@@ -86,9 +105,10 @@ from kairyaquest.modules.users.auth_errors import (
 )
 from kairyaquest.modules.users.auth_models import AuthSession, UserCredential
 from kairyaquest.modules.users.auth_sessions import revoke_session
+from kairyaquest.modules.users.models import User
 
 Fabrica = sessionmaker[Session]
-PRIMEIRO_DELETE = comeca_com("DELETE FROM flashcard_suggestions")
+PRIMEIRO_DELETE = comeca_com("DELETE FROM user_achievements")
 
 
 def _propor(s: Session, user_id: int, kind: TipoDeAcao, payload: dict[str, Any]) -> int:
@@ -305,6 +325,88 @@ def _fluxo_opiniao(_s: Session, user_id: int) -> Operacao:
     return opinar
 
 
+def _fluxo_simulado(s: Session, user_id: int) -> Operacao:
+    """As travas do simulado na ordem do app: ele, os cartoes e o aluno."""
+    simulado = s.scalars(
+        select(QuizAttempt.id).where(QuizAttempt.user_id == user_id)
+    ).one()
+
+    def travar(sessao: Session) -> None:
+        lock_attempt(sessao, user_id=user_id, quiz_id=simulado, clock=lambda: AGORA)
+        sessao.scalars(
+            select(Flashcard.id)
+            .join(QuizItem, QuizItem.card_id == Flashcard.id)
+            .where(QuizItem.attempt_id == simulado)
+            .order_by(Flashcard.id)
+            .with_for_update(of=Flashcard)
+        ).all()
+        sessao.scalars(
+            select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+        ).one()
+
+    return travar
+
+
+def _fluxo_criar_simulado(s: Session, user_id: int) -> Operacao:
+    """O `INSERT` pede `users` pela FK; a materia e os cartoes vem antes."""
+    materia = criar_materia_com_cartoes(s, user_id, cartoes=5, titulo="Redes").id
+    s.commit()
+    dados = QuizCreate(
+        operation_id=uuid4(), subject_id=materia, question_count=10, timed=False
+    )
+    return lambda sessao: create_quiz(
+        sessao, user_id=user_id, data=dados, clock=lambda: AGORA
+    )
+
+
+def _simulado_em(s: Session, user_id: int, estado: QuizState) -> int:
+    marcas = (QuizMark.WRONG,) * 5 if estado is QuizState.COMPLETED else ()
+    simulado = criar_simulado(s, user_id, estado=estado, marcas=marcas).id
+    s.commit()
+    return simulado
+
+
+def _fluxo_responder(s: Session, user_id: int) -> Operacao:
+    simulado = _simulado_em(s, user_id, QuizState.ANSWERING)
+    return lambda sessao: save_response(
+        sessao,
+        user_id=user_id,
+        quiz_id=simulado,
+        position=1,
+        data=QuizResponseWrite(response="x"),
+        clock=lambda: AGORA,
+    )
+
+
+def _fluxo_entregar(s: Session, user_id: int) -> Operacao:
+    simulado = _simulado_em(s, user_id, QuizState.ANSWERING)
+    return lambda sessao: close_quiz(
+        sessao, user_id=user_id, quiz_id=simulado, clock=lambda: AGORA
+    )
+
+
+def _fluxo_marcar(s: Session, user_id: int) -> Operacao:
+    simulado = _simulado_em(s, user_id, QuizState.GRADING)
+    dados = QuizMarksWrite(marks=[QuizMarkWrite(position=1, mark=QuizMark.CORRECT)])
+    return lambda sessao: set_marks(
+        sessao, user_id=user_id, quiz_id=simulado, data=dados, clock=lambda: AGORA
+    )
+
+
+def _fluxo_descartar(s: Session, user_id: int) -> Operacao:
+    simulado = _simulado_em(s, user_id, QuizState.GRADING)
+    return lambda sessao: discard_quiz(
+        sessao, user_id=user_id, quiz_id=simulado, clock=lambda: AGORA
+    )
+
+
+def _fluxo_trazer(s: Session, user_id: int) -> Operacao:
+    simulado = _simulado_em(s, user_id, QuizState.COMPLETED)
+    return lambda sessao: requeue_wrong(
+        sessao, user_id=user_id, quiz_id=simulado, clock=lambda: AGORA
+    )
+
+
 @dataclass(frozen=True)
 class Fluxo:
     montar: Callable[[Session, int], Operacao]
@@ -355,6 +457,27 @@ FLUXOS = {
     ),
     "opiniao": Fluxo(
         _fluxo_opiniao, comeca_com("INSERT INTO notification_emails"), IntegrityError
+    ),
+    "simulado": Fluxo(_fluxo_simulado, _trava_da_progressao, QuizNotFoundError),
+    "criar_simulado": Fluxo(
+        _fluxo_criar_simulado,
+        comeca_com("INSERT INTO quiz_attempts"),
+        QuizNotFoundError,
+    ),
+    "responder_simulado": Fluxo(
+        _fluxo_responder, comeca_com("UPDATE quiz_items"), QuizNotFoundError
+    ),
+    "entregar_simulado": Fluxo(
+        _fluxo_entregar, comeca_com("UPDATE quiz_attempts"), QuizNotFoundError
+    ),
+    "marcar_simulado": Fluxo(
+        _fluxo_marcar, comeca_com("UPDATE quiz_items"), QuizNotFoundError
+    ),
+    "descartar_simulado": Fluxo(
+        _fluxo_descartar, comeca_com("DELETE FROM quiz_items"), QuizNotFoundError
+    ),
+    "trazer_errados": Fluxo(
+        _fluxo_trazer, comeca_com("UPDATE flashcards"), QuizNotFoundError
     ),
 }
 

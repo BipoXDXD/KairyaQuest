@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
+from typing import cast
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -47,6 +48,8 @@ from kairyaquest.modules.progression.summary import (
     contar_cartoes_a_revisar,
     segundos_focados_na_janela,
 )
+from kairyaquest.modules.quizzes.domain import QuizState
+from kairyaquest.modules.quizzes.models import QuizAttempt
 
 FUSO_DA_SEMANA = FUSO_DO_CICLO.key
 _UMA_SEMANA = timedelta(days=DIAS_DA_SEMANA)
@@ -86,6 +89,16 @@ class NumerosDaSemana:
     missions_completed: int
     flashcards_reviewed: int
     retention_percent: int | None
+    quizzes_completed: int = 0
+
+
+@dataclass(frozen=True)
+class ResultadoDosSimulados:
+    """As marcas somadas dos simulados concluidos na semana."""
+
+    correct: int
+    partial: int
+    wrong: int
 
 
 @dataclass(frozen=True)
@@ -116,6 +129,8 @@ class SemanaLida:
     # De segunda a domingo; um dia que ainda nao chegou tem zero.
     foco_por_dia: tuple[tuple[date, int], ...]
     atencao: Atencao
+    # `None` sem simulado concluido na semana.
+    quiz_results: ResultadoDosSimulados | None = None
 
 
 def semana_inicial(hoje: date) -> Semana:
@@ -172,16 +187,18 @@ def ler_semana(
     por_dia = repartir_foco_por_dia(
         segmentos, pedida.fim, primeiro_dia=dias[0], ultimo_dia=dias[-1]
     )
+    totais, quiz_results = _numeros_e_simulados(session, user_id, pedida, segmentos)
     return SemanaLida(
         semana=semana,
         periodo=periodo,
         periodo_comparado=Periodo(
             periodo.inicio - _UMA_SEMANA, periodo.fim - _UMA_SEMANA
         ),
-        totais=_numeros(session, user_id, pedida, segmentos),
+        totais=totais,
         comparacao=ler_numeros(session, user_id, comparada),
         foco_por_dia=tuple((dia, por_dia.get(dia, 0) // 60) for dia in dias),
         atencao=_ler_atencao(session, user_id, agora),
+        quiz_results=quiz_results,
     )
 
 
@@ -201,12 +218,12 @@ def _ler_foco(
     ).all()
 
 
-def _numeros(
+def _numeros_e_simulados(
     session: Session,
     user_id: int,
     janela: Janela,
     segmentos: Sequence[FocusSegmentLike],
-) -> NumerosDaSemana:
+) -> tuple[NumerosDaSemana, ResultadoDosSimulados | None]:
     missoes = session.execute(
         select(func.count(Mission.id)).where(
             Mission.user_id == user_id,
@@ -216,12 +233,50 @@ def _numeros(
         )
     ).scalar_one()
     revisoes, acertos = _contar_revisoes(session, user_id, janela)
-    return NumerosDaSemana(
+    simulados, resultados = _contar_simulados(session, user_id, janela)
+    numeros = NumerosDaSemana(
         focus_minutes=segundos_focados_na_janela(segmentos, janela.inicio, janela.fim)
         // 60,
         missions_completed=missoes,
         flashcards_reviewed=revisoes,
         retention_percent=em_percentual(calcular_retencao(acertos, revisoes)),
+        quizzes_completed=simulados,
+    )
+    return numeros, resultados
+
+
+def _numeros(
+    session: Session,
+    user_id: int,
+    janela: Janela,
+    segmentos: Sequence[FocusSegmentLike],
+) -> NumerosDaSemana:
+    return _numeros_e_simulados(session, user_id, janela, segmentos)[0]
+
+
+def _contar_simulados(
+    session: Session, user_id: int, janela: Janela
+) -> tuple[int, ResultadoDosSimulados | None]:
+    """Quantos simulados concluidos na janela e as marcas somadas deles."""
+    total, certas, parciais, erradas = session.execute(
+        select(
+            func.count(QuizAttempt.id),
+            func.coalesce(func.sum(QuizAttempt.correct_count), 0),
+            func.coalesce(func.sum(QuizAttempt.partial_count), 0),
+            func.coalesce(func.sum(QuizAttempt.wrong_count), 0),
+        ).where(
+            QuizAttempt.user_id == user_id,
+            QuizAttempt.state == QuizState.COMPLETED,
+            QuizAttempt.completed_at >= janela.inicio,
+            QuizAttempt.completed_at < janela.fim,
+        )
+    ).one()
+    if total == 0:
+        return 0, None
+    return total, ResultadoDosSimulados(
+        correct=cast(int, certas),
+        partial=cast(int, parciais),
+        wrong=cast(int, erradas),
     )
 
 

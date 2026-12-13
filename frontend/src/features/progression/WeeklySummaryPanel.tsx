@@ -12,6 +12,7 @@ import {
   attentionText,
   comparisonText,
   differenceText,
+  quizText,
   savedCopyText,
   totalText,
   type WeeklyMetric,
@@ -55,7 +56,8 @@ function isBlank(totals: WeeklyTotals): boolean {
   return (
     totals.focus_minutes === 0 &&
     totals.missions_completed === 0 &&
-    totals.flashcards_reviewed === 0
+    totals.flashcards_reviewed === 0 &&
+    totals.quizzes_completed === 0
   )
 }
 
@@ -202,7 +204,14 @@ function LoadedWeek({
         <p className="text-base text-text-primary">{t(blankKey(summary))}</p>
       ) : (
         <>
-          <WeekTotals summary={summary} />
+          <div className="flex flex-col gap-4">
+            <WeekTotals summary={summary} />
+            {summary.quiz_results !== null && (
+              <p className="text-base text-text-primary">
+                {quizText(t, locale, summary.totals.quizzes_completed, summary.quiz_results)}
+              </p>
+            )}
+          </div>
           <WeeklyFocusBars days={summary.daily_focus} lastDay={summary.period.end} />
         </>
       )}

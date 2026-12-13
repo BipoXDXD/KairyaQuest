@@ -5,7 +5,7 @@ import type { Translate } from '../../shared/i18n/useT'
 import { saoPauloCivilDate } from '../../shared/lib/deadline'
 import { formatterPerLocale } from '../../shared/lib/formatterPerLocale'
 import { formatSnapshotTime } from '../../shared/storage/snapshotCache'
-import type { DailyFocus, WeeklyAttention, WeeklyPeriod } from './weeklyApi'
+import type { DailyFocus, WeeklyAttention, WeeklyPeriod, WeeklyQuizResults } from './weeklyApi'
 
 export type WeeklyMetric = 'focus' | 'missions' | 'cards' | 'retention'
 
@@ -147,6 +147,31 @@ export function dayText(t: Translate, locale: Locale, day: DailyFocus, lastDay: 
   if (day.focus_minutes === 0) return t('progression.week.day.none', { weekday, date })
   const duration = durationText(t, day.focus_minutes)
   return t('progression.week.day.focus', { weekday, date, duration })
+}
+
+/** "2 simulados: 14 certas, 4 parciais e 2 erradas": contagens, nunca nota nem percentual. */
+export function quizText(
+  t: Translate,
+  locale: Locale,
+  count: number,
+  { correct, partial, wrong }: WeeklyQuizResults,
+): string {
+  const counted = (value: number, one: MessageKey, other: MessageKey) =>
+    t(plural(locale, value, { zero: other, one, other }), { count: value.toLocaleString(locale) })
+  return t('progression.week.quizzes', {
+    quizzes: counted(count, 'progression.week.quizzes.one', 'progression.week.quizzes.other'),
+    correct: counted(
+      correct,
+      'progression.week.quizCorrect.one',
+      'progression.week.quizCorrect.other',
+    ),
+    partial: counted(
+      partial,
+      'progression.week.quizPartial.one',
+      'progression.week.quizPartial.other',
+    ),
+    wrong: counted(wrong, 'progression.week.quizWrong.one', 'progression.week.quizWrong.other'),
+  })
 }
 
 /** O servidor manda o código e a contagem; a frase é da tela. */

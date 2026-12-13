@@ -97,7 +97,10 @@ from kairyaquest.modules.operations.router import router as operations_router
 from kairyaquest.modules.operations.worker import start_operations_worker
 from kairyaquest.modules.privacy.cleanup_worker import start_cleanup_worker
 from kairyaquest.modules.privacy.router import router as privacy_router
+from kairyaquest.modules.progression.quiz_router import router as quiz_reward_router
 from kairyaquest.modules.progression.router import router as progression_router
+from kairyaquest.modules.quizzes import errors as quiz_errors
+from kairyaquest.modules.quizzes.router import router as quizzes_router
 from kairyaquest.modules.reminders import errors as reminders_errors
 from kairyaquest.modules.reminders.router import router as reminders_router
 from kairyaquest.modules.reminders.worker import start_reminder_worker
@@ -282,6 +285,8 @@ app.include_router(subjects_router)
 app.include_router(tutoring_router)
 app.include_router(evaluation_router)
 app.include_router(flashcards_router)
+app.include_router(quizzes_router)
+app.include_router(quiz_reward_router)
 app.include_router(users_router)
 app.include_router(auth_router)
 app.include_router(privacy_router)
@@ -807,6 +812,22 @@ def _opiniao_reutilizada(
 ) -> JSONResponse:
     """A mesma chave com outro texto: o cliente manda de novo com uma chave nova."""
     return _erro(status.HTTP_409_CONFLICT, str(exc), CodigoDeErro.OPINIAO_REUTILIZADA)
+
+
+_STATUS_DO_SIMULADO: dict[type[quiz_errors.QuizError], int] = {
+    quiz_errors.QuizNotFoundError: status.HTTP_404_NOT_FOUND,
+    quiz_errors.QuizNotEnoughCardsError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    quiz_errors.QuizPositionNotFoundError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+}
+
+
+@app.exception_handler(quiz_errors.QuizError)
+def _simulado_recusado(request: Request, exc: quiz_errors.QuizError) -> JSONResponse:
+    """As recusas que faltam no mapa sao conflitos com o estado do simulado."""
+    return JSONResponse(
+        status_code=_STATUS_DO_SIMULADO.get(type(exc), status.HTTP_409_CONFLICT),
+        content={"detail": str(exc), "code": exc.code, **exc.extra},
+    )
 
 
 @app.exception_handler(AvaliacaoFalhouError)
