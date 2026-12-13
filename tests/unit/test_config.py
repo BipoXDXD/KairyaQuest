@@ -752,3 +752,115 @@ def test_a_suite_roda_com_alertas_e_retencao_desligados() -> None:
     config = ConfiguracaoDeOperacao()
     assert config.alerts_enabled is False
     assert config.retention_enabled is False
+
+
+def test_o_env_example_traz_o_turnstile_desligado() -> None:
+    nomes = {
+        "KAIRYAQUEST_AUTH_TURNSTILE_ENABLED": "false",
+        "KAIRYAQUEST_AUTH_TURNSTILE_SITE_KEY": "",
+        "KAIRYAQUEST_AUTH_TURNSTILE_SECRET_KEY": "",
+        "KAIRYAQUEST_AUTH_TURNSTILE_TIMEOUT_SECONDS": "5",
+    }
+    declaradas = dict(
+        linha.split("=", 1)
+        for linha in (RAIZ / ".env.example").read_text(encoding="utf-8").splitlines()
+        if linha.split("=", 1)[0] in nomes
+    )
+    assert declaradas == nomes
+
+
+def test_turnstile_vem_desligado_por_padrao(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = _settings_do_arquivo(
+        monkeypatch,
+        tmp_path,
+        "KAIRYAQUEST_AUTH_TURNSTILE_SITE_KEY=\n"
+        "KAIRYAQUEST_AUTH_TURNSTILE_SECRET_KEY=\n",
+    )
+    assert settings.auth_turnstile_enabled is False
+    assert settings.auth_turnstile_site_key is None
+    assert settings.auth_turnstile_secret_key is None
+    assert settings.auth_turnstile_timeout_seconds == 5.0
+
+
+def test_turnstile_ligado_faz_trim_e_oculta_segredo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = _settings_do_arquivo(
+        monkeypatch,
+        tmp_path,
+        "KAIRYAQUEST_AUTH_PUBLIC_ORIGIN=https://study.example.org\n"
+        "KAIRYAQUEST_AUTH_TURNSTILE_ENABLED=true\n"
+        "KAIRYAQUEST_AUTH_TURNSTILE_SITE_KEY=  sitekey-teste-01  \n"
+        "KAIRYAQUEST_AUTH_TURNSTILE_SECRET_KEY=turnstile-secret-nao-vaza\n"
+        "KAIRYAQUEST_AUTH_TURNSTILE_TIMEOUT_SECONDS=4.5\n",
+    )
+    assert settings.auth_turnstile_enabled is True
+    assert settings.auth_turnstile_site_key == "sitekey-teste-01"
+    assert settings.auth_turnstile_secret_key is not None
+    assert (
+        settings.auth_turnstile_secret_key.get_secret_value()
+        == "turnstile-secret-nao-vaza"
+    )
+    assert settings.auth_turnstile_timeout_seconds == 4.5
+    assert "turnstile-secret-nao-vaza" not in repr(settings) + str(settings)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "campo"),
+    [
+        (
+            {
+                "auth_turnstile_enabled": True,
+                "auth_turnstile_secret_key": SecretStr("segredo"),
+                "auth_public_origin": "https://study.example.org",
+            },
+            "auth_turnstile_site_key",
+        ),
+        (
+            {
+                "auth_turnstile_enabled": True,
+                "auth_turnstile_site_key": "sitekey",
+                "auth_public_origin": "https://study.example.org",
+            },
+            "auth_turnstile_secret_key",
+        ),
+        (
+            {
+                "auth_turnstile_enabled": True,
+                "auth_turnstile_site_key": "sitekey",
+                "auth_turnstile_secret_key": SecretStr("segredo"),
+            },
+            "auth_public_origin",
+        ),
+    ],
+)
+def test_turnstile_ligado_exige_sitekey_secret_e_origem(
+    kwargs: dict[str, object], campo: str
+) -> None:
+    with pytest.raises(ValidationError, match=campo):
+        ConfiguracaoDeAuth.model_validate(kwargs)
+
+
+@pytest.mark.parametrize(
+    ("campo", "valor"),
+    [
+        ("auth_turnstile_site_key", ""),
+        ("auth_turnstile_site_key", "   "),
+        ("auth_turnstile_site_key", "site\r\nkey"),
+        ("auth_turnstile_site_key", "site\x00key"),
+        ("auth_turnstile_secret_key", SecretStr("   ")),
+        ("auth_turnstile_timeout_seconds", 0),
+        ("auth_turnstile_timeout_seconds", -1),
+        ("auth_turnstile_timeout_seconds", 10.1),
+        ("auth_turnstile_timeout_seconds", True),
+    ],
+)
+def test_turnstile_recusa_valores_invalidos_sem_expor_entrada(
+    campo: str, valor: object
+) -> None:
+    with pytest.raises(ValidationError) as erro:
+        ConfiguracaoDeAuth.model_validate({campo: valor})
+    assert erro.value.errors()[0]["loc"] == (campo,)
+    assert "input_value" not in str(erro.value)

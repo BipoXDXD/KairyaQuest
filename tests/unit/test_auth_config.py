@@ -117,6 +117,10 @@ def test_env_example_declara_defaults_fechados_auth_e_email() -> None:
         "KAIRYAQUEST_AUTH_GOOGLE_ENABLED": "false",
         "KAIRYAQUEST_AUTH_GOOGLE_CLIENT_ID": "",
         "KAIRYAQUEST_AUTH_GOOGLE_CLIENT_SECRET": "",
+        "KAIRYAQUEST_AUTH_TURNSTILE_ENABLED": "false",
+        "KAIRYAQUEST_AUTH_TURNSTILE_SITE_KEY": "",
+        "KAIRYAQUEST_AUTH_TURNSTILE_SECRET_KEY": "",
+        "KAIRYAQUEST_AUTH_TURNSTILE_TIMEOUT_SECONDS": "5",
     }
 
 

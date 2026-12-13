@@ -19,6 +19,7 @@ import kairyaquest.main as main_module
 from integration.auth_do_e2e import (
     LoopbackEmailStore,
     LoopbackGoogleOAuthClient,
+    LoopbackTurnstileClient,
     create_loopback_email_worker,
     roteador_de_auth_do_e2e,
 )
@@ -153,6 +154,7 @@ for name in tuple(os.environ):
             "kairyaquest_alerts_",
             "kairyaquest_retention_",
             "kairyaquest_contact_",
+            "kairyaquest_auth_turnstile_",
         )
     ):
         del os.environ[name]
@@ -173,6 +175,7 @@ os.environ.update(
         "KAIRYAQUEST_ALERTS_ENABLED": "false",
         "KAIRYAQUEST_RETENTION_ENABLED": "false",
         "KAIRYAQUEST_CONTACT_EMAIL": "e2e-disabled@example.org",
+        "KAIRYAQUEST_AUTH_TURNSTILE_ENABLED": "false",
     }
 )
 
@@ -187,6 +190,9 @@ email_store_e2e = LoopbackEmailStore()
 google_oauth_e2e = LoopbackGoogleOAuthClient()
 google_oauth_e2e.reset()
 app_de_producao.state.google_oauth_client = google_oauth_e2e
+turnstile_e2e = LoopbackTurnstileClient()
+turnstile_e2e.reset()
+app_de_producao.state.turnstile_client = turnstile_e2e
 fake_email_enabled = os.environ.get("KAIRYAQUEST_E2E_FAKE_EMAIL") == "1"
 # A configuracao real fica desligada acima; quem entrega aqui e o consumidor falso.
 app_de_producao.dependency_overrides[email_available] = lambda: fake_email_enabled
@@ -206,6 +212,7 @@ app_de_producao.dependency_overrides[get_push_sender] = push_e2e.atual
 def _resetar_e2e() -> None:
     email_store_e2e.clear()
     google_oauth_e2e.reset()
+    turnstile_e2e.reset()
     push_e2e.resetar()
     ia_e2e.resetar()
 
@@ -220,6 +227,7 @@ app = montar_app_do_e2e(
             email_store_e2e,
             fake_email_enabled=fake_email_enabled,
             google_oauth=google_oauth_e2e,
+            turnstile=turnstile_e2e,
         ),
         roteador_de_push_do_e2e(push_e2e),
         roteador_da_ia_do_e2e(ia_e2e),

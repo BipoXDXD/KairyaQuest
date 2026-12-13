@@ -16,12 +16,13 @@ CLOUDFLARE_IPV6_EDGE = "2606:4700::10"
 ORIGIN = "https://study.example.org"
 EXPECTED_CSP_DIRECTIVES = {
     "default-src": "'self'",
-    "script-src": "'self'",
+    "script-src": "'self' https://challenges.cloudflare.com",
     "style-src": "'self' 'unsafe-inline'",
     "img-src": "'self' data: blob:",
     "font-src": "'self'",
     "media-src": "'self' blob:",
-    "connect-src": "'self'",
+    "connect-src": "'self' https://challenges.cloudflare.com",
+    "frame-src": "https://challenges.cloudflare.com",
     "worker-src": "'self'",
     "manifest-src": "'self'",
     "object-src": "'none'",

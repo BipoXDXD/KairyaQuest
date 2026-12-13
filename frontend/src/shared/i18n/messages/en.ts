@@ -1159,6 +1159,7 @@ export const en = {
   'auth.error.offline': 'Could not reach the server. Check your connection and try again.',
   'auth.error.emailNotVerified': 'Verify your email before signing in.',
   'auth.error.invalidToken': 'This link expired or was already used. Request a new one.',
+  'auth.error.turnstileFailed': 'Could not confirm the security check. Please try again.',
   'auth.error.generic': 'Could not complete the request right now. Try again.',
   'auth.gate.checking': 'Checking your session…',
   'auth.gate.offlineExpired':
@@ -1179,6 +1180,12 @@ export const en = {
   'auth.register.submitting': 'Creating account…',
   'auth.register.accepted':
     'If the details are available, we will send a confirmation link to the provided email.',
+  'auth.register.turnstileLabel': 'Security check',
+  'auth.register.turnstileLoading': 'Loading security check…',
+  'auth.register.turnstileRequired': 'Complete the security check before creating your account.',
+  'auth.register.turnstileExpired': 'The security check expired. Complete it again to continue.',
+  'auth.register.turnstileLoadError': 'Could not load the security check.',
+  'auth.register.turnstileRetry': 'Reload check',
   'auth.register.toLogin': 'Already have an account — sign in',
   'auth.verify.title': 'Verify email',
   'auth.verify.confirmPrompt': 'Confirm your email address to enable access.',

@@ -9,7 +9,12 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 
 from kairyaquest.core.database import SessaoDaRequisicao
-from kairyaquest.modules.users import auth_google, auth_service, auth_sessions
+from kairyaquest.modules.users import (
+    auth_google,
+    auth_service,
+    auth_sessions,
+    auth_turnstile,
+)
 from kairyaquest.modules.users.auth_crypto import generate_token, token_digest
 from kairyaquest.modules.users.auth_csrf import (
     PRE_SESSION_COOKIE,
@@ -27,11 +32,13 @@ from kairyaquest.modules.users.auth_dependencies import (
     require_auth_origin,
     require_matching_session_context,
     set_secure_cookie,
+    trusted_client_ip,
 )
 from kairyaquest.modules.users.auth_errors import (
     AuthenticationRequiredError,
     GoogleOAuthError,
     GoogleOAuthReason,
+    TurnstileVerificationError,
 )
 from kairyaquest.modules.users.auth_schemas import (
     AuthProvidersRead,
@@ -81,6 +88,13 @@ def csrf(
     )
 
 
+def _resolve_turnstile_client(request: Request) -> auth_turnstile.TurnstileClient:
+    override = getattr(request.app.state, "turnstile_client", None)
+    if override is not None:
+        return cast(auth_turnstile.TurnstileClient, override)
+    return auth_turnstile.HttpxTurnstileClient()
+
+
 @router.post("/register", status_code=202, dependencies=PUBLIC_CSRF)
 def register(
     body: RegisterAccount,
@@ -89,9 +103,32 @@ def register(
     config: AuthConfig,
     clock: AuthClock,
 ) -> AuthStatusRead:
-    enforce_auth_limits(
-        request, session, config, clock, purpose="register", email=body.email
-    )
+    if auth_turnstile.turnstile_is_configured(config):
+        enforce_auth_limits(request, session, config, clock, purpose="register")
+        if body.turnstile_token is None:
+            raise TurnstileVerificationError
+        assert config.auth_turnstile_secret_key is not None
+        _resolve_turnstile_client(request).verify(
+            token=body.turnstile_token,
+            secret=config.auth_turnstile_secret_key.get_secret_value(),
+            expected_hostname=auth_turnstile.expected_turnstile_hostname(config),
+            expected_action=auth_turnstile.TURNSTILE_REGISTER_ACTION,
+            remote_ip=trusted_client_ip(request, config),
+            timeout_seconds=config.auth_turnstile_timeout_seconds,
+        )
+        enforce_auth_limits(
+            request,
+            session,
+            config,
+            clock,
+            purpose="register",
+            email=body.email,
+            include_origin=False,
+        )
+    else:
+        enforce_auth_limits(
+            request, session, config, clock, purpose="register", email=body.email
+        )
     auth_service.register_account(
         session,
         email=body.email,
@@ -361,7 +398,10 @@ def _resolve_google_client(request: Request) -> auth_google.GoogleOAuthClient:
 @router.get("/providers")
 def auth_providers(response: Response, config: AuthConfig) -> AuthProvidersRead:
     response.headers["Cache-Control"] = "no-store"
-    return AuthProvidersRead(google=auth_google.google_oauth_is_configured(config))
+    return AuthProvidersRead(
+        google=auth_google.google_oauth_is_configured(config),
+        turnstile_site_key=auth_turnstile.turnstile_site_key(config),
+    )
 
 
 @router.get("/google/start")

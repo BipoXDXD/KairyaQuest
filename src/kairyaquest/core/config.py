@@ -183,6 +183,12 @@ class ConfiguracaoDeAuth(ConfiguracaoDeEmail):
     auth_google_enabled: bool = False
     auth_google_client_id: str | None = None
     auth_google_client_secret: SecretStr | None = None
+    auth_turnstile_enabled: bool = False
+    auth_turnstile_site_key: str | None = None
+    auth_turnstile_secret_key: SecretStr | None = None
+    auth_turnstile_timeout_seconds: Annotated[
+        float, BeforeValidator(_recusar_booleano), Field(gt=0, le=10.0)
+    ] = 5.0
     auth_session_idle_seconds: InteiroPositivo = 604800
     auth_session_absolute_seconds: InteiroPositivo = 2592000
     auth_offline_seconds: InteiroPositivo = 86400
@@ -197,7 +203,14 @@ class ConfiguracaoDeAuth(ConfiguracaoDeEmail):
     def _auth_google_client_id(cls, value: str | None) -> str | None:
         return cls._validar_texto_sem_controle(value, "configuracao de auth invalida")
 
-    @field_validator("auth_google_client_secret")
+    @field_validator("auth_turnstile_site_key")
+    @classmethod
+    def _auth_turnstile_site_key(cls, value: str | None) -> str | None:
+        return cls._validar_texto_sem_controle(
+            value, "configuracao de turnstile invalida"
+        )
+
+    @field_validator("auth_google_client_secret", "auth_turnstile_secret_key")
     @classmethod
     def _auth_google_client_secret(cls, value: SecretStr | None) -> SecretStr | None:
         return cls._chave_nao_branca(value)
@@ -248,6 +261,19 @@ class ConfiguracaoDeAuth(ConfiguracaoDeEmail):
                 "auth_trusted_proxy_ips deve trazer o endereco do proxy "
                 "quando auth_require_trusted_proxy esta ligado"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _turnstile_configurado(self) -> Self:
+        if self.auth_turnstile_enabled:
+            if self.auth_turnstile_site_key is None:
+                raise ValueError("auth_turnstile_enabled exige auth_turnstile_site_key")
+            if self.auth_turnstile_secret_key is None:
+                raise ValueError(
+                    "auth_turnstile_enabled exige auth_turnstile_secret_key"
+                )
+            if self.auth_public_origin is None:
+                raise ValueError("auth_turnstile_enabled exige auth_public_origin")
         return self
 
 

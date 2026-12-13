@@ -62,6 +62,9 @@ class EmailRequest(AuthInput):
 class RegisterAccount(EmailRequest):
     password: NewPassword
     display_name: TextoPersistivel = Field(strict=True, min_length=1, max_length=120)
+    turnstile_token: str | None = Field(
+        default=None, strict=True, min_length=1, max_length=2048, repr=False
+    )
 
     @field_validator("display_name")
     @classmethod
@@ -152,3 +155,4 @@ class SessionsRead(BaseModel):
 
 class AuthProvidersRead(BaseModel):
     google: bool
+    turnstile_site_key: str | None = None

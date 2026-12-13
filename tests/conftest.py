@@ -7,7 +7,7 @@ import pytest
 from kairyaquest import main
 from kairyaquest.modules.reminders import push_sender
 from kairyaquest.modules.tutoring import groq_provider
-from kairyaquest.modules.users import email_delivery
+from kairyaquest.modules.users import auth_turnstile, email_delivery
 
 # A porta 9 e a do servico "discard", fechada em qualquer maquina de
 # desenvolvimento e no runner do CI: uma conexao ali e recusada na hora.
@@ -109,4 +109,17 @@ def _alertas_e_retencao_inertes_no_harness_geral() -> Iterator[None]:
         guarda.setenv("KAIRYAQUEST_RETENTION_ENABLED", "false")
         guarda.setattr(main, "start_operations_worker", lambda: None)
         guarda.setattr(main, "attach_alert_counter", lambda: lambda: None)
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _nenhum_teste_alcanca_a_api_real_do_turnstile() -> Iterator[None]:
+    """Desliga Turnstile por padrão e aponta siteverify para loopback fechado."""
+    with pytest.MonkeyPatch.context() as guarda:
+        guarda.setenv("KAIRYAQUEST_AUTH_TURNSTILE_ENABLED", "false")
+        guarda.setattr(
+            auth_turnstile,
+            "TURNSTILE_VERIFY_URL",
+            "http://127.0.0.1:9/siteverify",
+        )
         yield

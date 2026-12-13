@@ -1010,6 +1010,19 @@ def _csrf_rejected(
     )
 
 
+@app.exception_handler(auth_errors.TurnstileVerificationError)
+def _turnstile_failed(
+    request: Request, exc: auth_errors.TurnstileVerificationError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=403,
+        content={
+            "detail": "verificacao anti-robo falhou",
+            "code": "turnstile_failed",
+        },
+    )
+
+
 @app.exception_handler(auth_errors.SessionChangedError)
 def _session_changed(
     request: Request, exc: auth_errors.SessionChangedError

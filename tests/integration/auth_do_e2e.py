@@ -26,10 +26,15 @@ from kairyaquest.modules.users.auth_crypto import (
 )
 from kairyaquest.modules.users.auth_csrf import issue_csrf
 from kairyaquest.modules.users.auth_domain import AccountState
-from kairyaquest.modules.users.auth_errors import GoogleOAuthError, GoogleOAuthReason
+from kairyaquest.modules.users.auth_errors import (
+    GoogleOAuthError,
+    GoogleOAuthReason,
+    TurnstileVerificationError,
+)
 from kairyaquest.modules.users.auth_google import GoogleUserIdentity
 from kairyaquest.modules.users.auth_models import AuthRateBucket, UserCredential
 from kairyaquest.modules.users.auth_sessions import create_session
+from kairyaquest.modules.users.auth_turnstile import TURNSTILE_REGISTER_ACTION
 from kairyaquest.modules.users.email_delivery import (
     DeliveryResult,
     DeliveryState,
@@ -44,6 +49,7 @@ ROTA_DE_EMAILS = "/_e2e/emails"
 ROTA_DE_CONTAS = "/_e2e/accounts"
 ROTA_DE_LIMITES = "/_e2e/rate-limits"
 ROTA_DE_GOOGLE_OAUTH = "/_e2e/google-oauth"
+ROTA_DE_TURNSTILE = "/_e2e/turnstile"
 
 DEFAULT_LEGACY_EMAIL = "legacy@e2e.example.org"
 DEFAULT_E2E_PASSWORD = "E2eSyntheticPassword!1"
@@ -223,6 +229,67 @@ class LoopbackGoogleOAuthClient:
         return identity
 
 
+class TurnstileConfigRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    site_key: str = "e2e-turnstile-site-key"
+    accept_tokens: list[str] | None = None
+    fail: bool = False
+
+
+class LoopbackTurnstileClient:
+    """Stub loopback resetável para verificação Turnstile nos testes E2E."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._accept_tokens: tuple[str, ...] | None = None
+        self._fail = False
+
+    def configure(self, req: TurnstileConfigRequest) -> None:
+        with self._lock:
+            self._accept_tokens = (
+                tuple(req.accept_tokens) if req.accept_tokens is not None else None
+            )
+            self._fail = req.fail
+        if req.enabled:
+            os.environ["KAIRYAQUEST_AUTH_TURNSTILE_ENABLED"] = "true"
+            os.environ["KAIRYAQUEST_AUTH_TURNSTILE_SITE_KEY"] = req.site_key
+            os.environ["KAIRYAQUEST_AUTH_TURNSTILE_SECRET_KEY"] = "e2e-turnstile-secret"
+        else:
+            self.reset()
+
+    def reset(self) -> None:
+        os.environ["KAIRYAQUEST_AUTH_TURNSTILE_ENABLED"] = "false"
+        os.environ.pop("KAIRYAQUEST_AUTH_TURNSTILE_SITE_KEY", None)
+        os.environ.pop("KAIRYAQUEST_AUTH_TURNSTILE_SECRET_KEY", None)
+        with self._lock:
+            self._accept_tokens = None
+            self._fail = False
+
+    def verify(
+        self,
+        *,
+        token: str,
+        secret: str,
+        expected_hostname: str,
+        expected_action: str,
+        remote_ip: str | None,
+        timeout_seconds: float,
+    ) -> None:
+        del secret, expected_hostname, remote_ip, timeout_seconds
+        with self._lock:
+            fail = self._fail
+            accept_tokens = self._accept_tokens
+        if (
+            fail
+            or not token.strip()
+            or expected_action != TURNSTILE_REGISTER_ACTION
+            or (accept_tokens is not None and token not in accept_tokens)
+        ):
+            raise TurnstileVerificationError
+
+
 def _ensure_legacy_user(
     session: Session,
     *,
@@ -324,6 +391,7 @@ def roteador_de_auth_do_e2e(
     *,
     fake_email_enabled: bool,
     google_oauth: LoopbackGoogleOAuthClient | None = None,
+    turnstile: LoopbackTurnstileClient | None = None,
 ) -> APIRouter:
     """Rotas exclusivamente E2E em `/_e2e/*` para seeding e inbox sintetica."""
     router = APIRouter()
@@ -439,6 +507,18 @@ def roteador_de_auth_do_e2e(
         @router.delete(ROTA_DE_GOOGLE_OAUTH, status_code=status.HTTP_204_NO_CONTENT)
         def limpar_google_oauth() -> Response:
             google_oauth.reset()
+            return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    if turnstile is not None:
+
+        @router.put(ROTA_DE_TURNSTILE, status_code=status.HTTP_204_NO_CONTENT)
+        def configurar_turnstile(body: TurnstileConfigRequest) -> Response:
+            turnstile.configure(body)
+            return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+        @router.delete(ROTA_DE_TURNSTILE, status_code=status.HTTP_204_NO_CONTENT)
+        def limpar_turnstile() -> Response:
+            turnstile.reset()
             return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return router

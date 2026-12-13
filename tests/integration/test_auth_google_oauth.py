@@ -114,7 +114,7 @@ def test_providers_reflete_configuracao_google(
             res = c.get("/api/auth/providers")
             assert res.status_code == 200
             assert "no-store" in res.headers["cache-control"]
-            assert res.json() == {"google": False}
+            assert res.json() == {"google": False, "turnstile_site_key": None}
 
         monkeypatch.setenv("KAIRYAQUEST_AUTH_GOOGLE_ENABLED", "true")
         monkeypatch.setenv("KAIRYAQUEST_AUTH_GOOGLE_CLIENT_ID", "cid")
@@ -122,7 +122,7 @@ def test_providers_reflete_configuracao_google(
         with TestClient(app, base_url=ORIGIN) as c:
             res = c.get("/api/auth/providers")
             assert res.status_code == 200
-            assert res.json() == {"google": True}
+            assert res.json() == {"google": True, "turnstile_site_key": None}
     finally:
         app.dependency_overrides.pop(get_session, None)
 
