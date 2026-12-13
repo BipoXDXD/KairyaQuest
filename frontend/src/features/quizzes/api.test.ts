@@ -1,14 +1,20 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import answering from '../../../../tests/fixtures/quiz_answering.json'
-import completed from '../../../../tests/fixtures/quiz_completed.json'
-import completion from '../../../../tests/fixtures/quiz_completion.json'
-import grading from '../../../../tests/fixtures/quiz_grading.json'
-import options from '../../../../tests/fixtures/quiz_options.json'
-import requeue from '../../../../tests/fixtures/quiz_requeue.json'
 import { SessionChangedError, setSessionContext } from '../../shared/api/sessionContext'
 import type { SessionScope } from '../../shared/types/account'
 import { jsonBody, requestsTo, routeFetch } from '../../test/fetchRoutes'
+import { readSource } from '../../test/readSource'
 import { quizApi } from './api'
+
+function readFixture(name: string): unknown {
+  return JSON.parse(readSource(`../tests/fixtures/${name}.json`))
+}
+
+const answering = readFixture('quiz_answering')
+const completed = readFixture('quiz_completed')
+const completion = readFixture('quiz_completion')
+const grading = readFixture('quiz_grading')
+const options = readFixture('quiz_options')
+const requeue = readFixture('quiz_requeue')
 
 const SCOPE: SessionScope = {
   accountId: '11111111-1111-4111-8111-111111111111',
