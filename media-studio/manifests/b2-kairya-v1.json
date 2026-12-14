@@ -1,0 +1,196 @@
+{
+  "schema_version": 1,
+  "budget": {
+    "target_usd": 0.3528,
+    "approved_max_usd": 1.0,
+    "hard_stop_usd": 1.0
+  },
+  "calls": [
+    {
+      "step_id": "b2_kairya_portrait",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_Chc3eXdnYTZEckdyNjV4ZElQcHFiWm9RTRIXN3l3Z2E2RHJHcjY1eGRJUHBxYlpvUU0",
+      "timestamp": "2026-12-14T17:53:10.756544+00:00",
+      "path": "media-studio/raw/images/b2/kairya_portrait.png",
+      "mime_type": "image/png",
+      "size_bytes": 7048068,
+      "aspect_ratio": "3:4",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [
+        "media-studio/raw/images/kairya_v1_crimson_classic.png",
+        "frontend/public/art/scenes/hq.webp"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "AAA realistic 3D cinematic editorial waist-up portrait in 3:4 vertical framing, SDR balanced dynamic range, filmic realism. Depict the exact East Asian woman from the first reference image inside the dusk library-dojo environment from the second reference image. Preserve every exact detail of her face, hair, and wardrobe from the first reference image: woman around 31 years old, angular serene facial features, dark brown eyes with clean subtle dark eyeliner, muted deep wine-crimson lips, glossy jet-black chin-length asymmetric bob with clean side-swept bangs (strictly no hair clip or hair ornament), fitted long-sleeved ribbed-knit deep crimson-burgundy (#8c1d2c) qipao sweater-dress with black-trimmed Mandarin collar, small flat matte-gold lantern clasp emblem at the base of the collar (matte metal, strictly no glow), diagonal black frog-knot buttons along the upper right chest, slim black leather waist belt with dark buckle, and fitted glossy black leather gloves. Expression and pose: facing forward in relaxed grounded posture, shoulders relaxed, gloved hands gently clasped in front of the waist belt, direct calm enigmatic gaze toward the viewer, gentle closed-lip half-smile. Background: softly blurred dusk interior of the library-dojo from the second reference image—tall wooden bookshelves, deep slate-blue evening sky (#0d1520, #142030) through mullioned windows, and warm amber hanging paper lanterns (#f2b950) casting subtle golden rim light along her hair and shoulders. Sharp 85mm portrait lens, shallow depth of field, clean natural skin texture, generous headroom above her hair for framing and avatar crop. Strictly no weapons, no text, no logos, no watermark, no glowing embroidery. Original design, not based on any existing character or franchise.",
+      "estimated_cost_usd": 0.0504
+    },
+    {
+      "step_id": "b2_kairya_listening",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_ChduUzRnYTR6N0ZQdUV1TVlQdHRPOHVBSRIXblM0Z2E0ejdGUHVFdU1ZUHR0Tzh1QUk",
+      "timestamp": "2026-12-14T18:00:36.130241+00:00",
+      "path": "media-studio/raw/images/b2/kairya_listening.png",
+      "mime_type": "image/png",
+      "size_bytes": 6906770,
+      "aspect_ratio": "3:4",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [
+        "media-studio/raw/images/b2/kairya_portrait.png"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Edit the reference image. Keep the exact same woman, face, glossy jet-black chin-length asymmetric bob (no hair clip), deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem (no glow), diagonal black frog-knot buttons, slim black leather waist belt, glossy black leather gloves, dusk library-dojo background with bookshelves, harbor windows and warm amber lanterns, lighting, and 3:4 waist-up framing. Change only her expression and pose: head tilted slightly to one side, upper body leaning gently forward in attentive interest, one gloved hand resting lightly against her chin, eyes open and engaged, relaxed eyebrows, calm attentive closed-lip expression. Strictly no weapons, no hair clip, no text, no logos, no watermark. Original design, not based on any existing character or franchise.",
+      "estimated_cost_usd": 0.0504
+    },
+    {
+      "step_id": "b2_kairya_thinking",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_Chd5eTRnYTdtOEJJRGV5dE1QeUpUaG9RZxIXeXk0Z2E3bThCSURleXRNUHlKVGhvUWc",
+      "timestamp": "2026-12-14T18:01:22.192729+00:00",
+      "path": "media-studio/raw/images/b2/kairya_thinking.png",
+      "mime_type": "image/png",
+      "size_bytes": 6888485,
+      "aspect_ratio": "3:4",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [
+        "media-studio/raw/images/b2/kairya_portrait.png"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Edit the reference image. Keep the exact same woman, face, glossy jet-black chin-length asymmetric bob (no hair clip), deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem (no glow), diagonal black frog-knot buttons, slim black leather waist belt, glossy black leather gloves, dusk library-dojo background with bookshelves, harbor windows and warm amber lanterns, lighting, and 3:4 waist-up framing. Change only her expression and pose: eyes gazing thoughtfully up and slightly to the side, chin slightly raised, two gloved fingers of her right hand resting lightly beneath her chin in quiet concentration, mouth calmly closed, smooth relaxed forehead. Strictly no weapons, no hair clip, no text, no logos, no watermark. Original design, not based on any existing character or franchise.",
+      "estimated_cost_usd": 0.0504
+    },
+    {
+      "step_id": "b2_kairya_celebrating",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_ChctQzRnYTRtakNzYkh4ZElQeTlhcnFRZxIXLUM0Z2E0bWpDc2JIeGRJUHk5YXJxUWc",
+      "timestamp": "2026-12-14T18:01:53.951985+00:00",
+      "path": "media-studio/raw/images/b2/kairya_celebrating.png",
+      "mime_type": "image/png",
+      "size_bytes": 6924132,
+      "aspect_ratio": "3:4",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [
+        "media-studio/raw/images/b2/kairya_portrait.png"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Edit the reference image. Keep the exact same woman, face, glossy jet-black chin-length asymmetric bob (no hair clip), deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem (no glow), diagonal black frog-knot buttons, slim black leather waist belt, glossy black leather gloves, dusk library-dojo background with bookshelves, harbor windows and warm amber lanterns, and 3:4 waist-up framing. Change only her expression, pose, and warm background glow: one gloved hand raised to shoulder height in a joyful encouraging closed fist (not a fighting or striking pose), warm open smile with eyes gently crinkled in genuine happiness, slightly stronger warm golden-amber glow from the hanging paper lanterns in the background. Strictly no weapons, no fighting stance, no hair clip, no text, no logos, no watermark. Original design, not based on any existing character or franchise.",
+      "estimated_cost_usd": 0.0504
+    },
+    {
+      "step_id": "b2_kairya_concerned",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_ChdHQzhnYTQtN0ZyRGZ5dE1QLWRhV2lBMBIXR0M4Z2E0LTdGckRmeXRNUC1kYVdpQTA",
+      "timestamp": "2026-12-14T18:02:40.052171+00:00",
+      "path": "media-studio/raw/images/b2/kairya_concerned.png",
+      "mime_type": "image/png",
+      "size_bytes": 6921092,
+      "aspect_ratio": "3:4",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [
+        "media-studio/raw/images/b2/kairya_portrait.png"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Edit the reference image. Keep the exact same woman, face, glossy jet-black chin-length asymmetric bob (no hair clip), deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem (no glow), diagonal black frog-knot buttons, slim black leather waist belt, glossy black leather gloves, dusk library-dojo background with bookshelves, harbor windows and warm amber lanterns, lighting, and 3:4 waist-up framing. Change only her expression and pose: grounded calm posture, one gloved hand held open palm-up in front of her chest in a gentle gesture offering help, head tilted slightly, eyebrows softly raised in the center, neutral closed lips without a smile, attentive warm caring concern toward the viewer without sadness or fear. Strictly no weapons, no hair clip, no text, no logos, no watermark. Original design, not based on any existing character or franchise.",
+      "estimated_cost_usd": 0.0504
+    },
+    {
+      "step_id": "b2_weekly_trial",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_ChdTaThnYThmbEhvR0V5dE1Qb0tTT3dRYxIXU2k4Z2E4ZmxIb0dFeXRNUG9LU093UWM",
+      "timestamp": "2026-12-14T18:03:54.172071+00:00",
+      "path": "media-studio/raw/images/b2/weekly_trial.png",
+      "mime_type": "image/png",
+      "size_bytes": 6837623,
+      "aspect_ratio": "3:4",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [
+        "media-studio/raw/images/b2/kairya_portrait.png",
+        "frontend/public/art/scenes/hq.webp"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "AAA realistic 3D cinematic 3:4 waist-up illustration, SDR balanced dynamic range, filmic realism. Depict the exact same woman from the first reference image inside the dusk library-dojo from the second reference image. Preserve every exact detail of her face, glossy jet-black chin-length asymmetric bob (no hair clip), deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem (no glow), diagonal black frog-knot buttons, slim black leather waist belt, and glossy black leather gloves. Scene and pose: one large softly glowing amber paper lantern hangs behind her in the dusk library-dojo (cleanly separated from her head and hair, never overlapping her outline), casting rich warm golden-amber rim light around her shoulders against deep slate-blue evening shadows. Firm, grounded confident stance, shoulders back, one gloved hand extended gently open toward the viewer in a calm inviting challenge, steady encouraging gaze and a small determined closed-lip smile. Strictly no weapons, no fighting stance, no hair clip, no text, no logos, no watermark. Original design, not based on any existing character or franchise.",
+      "estimated_cost_usd": 0.0504
+    }
+  ],
+  "assets": {
+    "portrait": {
+      "path": "frontend/public/art/kairya/portrait.webp",
+      "resolution": "864x1152",
+      "size_bytes": 134940,
+      "quality": 85,
+      "metadata_profiles": "none"
+    },
+    "neutral": {
+      "path": "frontend/public/art/kairya/neutral.webp",
+      "resolution": "864x1152",
+      "size_bytes": 134940,
+      "quality": 85,
+      "metadata_profiles": "none"
+    },
+    "avatar": {
+      "path": "frontend/public/art/kairya/avatar.webp",
+      "resolution": "128x160",
+      "size_bytes": 5466,
+      "quality": 85,
+      "crop": "920:1150:416:170",
+      "metadata_profiles": "none"
+    },
+    "listening": {
+      "path": "frontend/public/art/kairya/listening.webp",
+      "resolution": "864x1152",
+      "size_bytes": 138628,
+      "quality": 85,
+      "metadata_profiles": "none"
+    },
+    "thinking": {
+      "path": "frontend/public/art/kairya/thinking.webp",
+      "resolution": "864x1152",
+      "size_bytes": 132458,
+      "quality": 85,
+      "metadata_profiles": "none"
+    },
+    "celebrating": {
+      "path": "frontend/public/art/kairya/celebrating.webp",
+      "resolution": "864x1152",
+      "size_bytes": 136828,
+      "quality": 85,
+      "metadata_profiles": "none"
+    },
+    "concerned": {
+      "path": "frontend/public/art/kairya/concerned.webp",
+      "resolution": "864x1152",
+      "size_bytes": 138512,
+      "quality": 85,
+      "metadata_profiles": "none"
+    },
+    "weekly_trial": {
+      "path": "frontend/public/art/trial/weekly-trial.webp",
+      "resolution": "1600x2133",
+      "size_bytes": 192120,
+      "quality": 75,
+      "metadata_profiles": "none"
+    }
+  },
+  "totals": {
+    "estimated_cost_usd": 0.3024,
+    "call_count": 6,
+    "updated_at": "2026-12-14T18:03:54.172354+00:00"
+  }
+}

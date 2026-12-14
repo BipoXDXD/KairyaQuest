@@ -44,8 +44,8 @@ a ajudar colegas do dojo com as tarefas.
 
 Quando a mestra do dojo se aposentou, Kairya assumiu o lugar e trouxe os
 livros para dentro. Transformou o armazém num dojo-biblioteca e pendurou na
-entrada uma lanterna, que acende quando alguém chega para treinar à noite. A
-lanterna bordada na jaqueta é a mesma.
+entrada uma lanterna, que acende quando alguém chega para treinar à noite. O
+pequeno broche dourado de lanterna preso na gola é a mesma marca.
 
 Hoje ela recebe gente de todo tipo: quem está voltando a estudar, quem trava
 antes de começar, quem já desistiu uma vez. Para todos, a primeira lição é
@@ -89,106 +89,102 @@ Quatro traços. Cada um vale para chat, legenda, fala gravada e arte.
 
 ## 5. Visual
 
-### 5.1 Visual original
+### 5.1 Visual original (`V1 Clássico` · Cinematográfico Realista AAA · SDR)
 
-- **Cabelo:** castanho-escuro, ondulado, na altura dos ombros, com franja
-  lateral. Uma presilha de jade prende a franja de um lado.
-- **Roupa:** jaqueta curta de treino estilo kimono em azul-ardósia, de manga
-  curta, fechada, com gola cruzada, sobre uma camada interna azul-noite de
-  gola alta que fica visível só no decote. Uma lanterna bordada em dourado no
-  peito, do lado esquerdo, em fio fosco e sem brilho no centro. Faixa de tecido
-  âmbar amarrada na cintura. Calça de treino larga, azul-noite (só aparece em
-  arte de corpo inteiro; os retratos cortam na cintura).
-- **Antebraços:** faixas de tecido cru, enroladas do punho até perto do
-  cotovelo, sem fivela nem couro.
-- **Rosto:** olhos castanho-escuros, expressão serena, sobrancelhas retas e
-  tranquilas. Sem maquiagem marcada.
+Fixado pelo visual-mestre aprovado (`docs/MEDIA_PIPELINE.md` §1.1) e pelos
+retratos da Fase B.2 (`docs/ART.md`):
+
+- **Rosto:** mulher leste-asiática (~30–32 anos), feições angulosas e serenas
+  (maçãs do rosto definidas, maxilar fino), olhos castanho-escuros com
+  delineado escuro limpo, lábios em tom vinho/carmim fosco contido e olhar
+  firme, calmo e enigmático.
+- **Cabelo:** *bob* preto-ébano liso brilhante na altura do queixo, corte
+  assimétrico com franja lateral limpa (sem presilha nem adorno pendurado no
+  cabelo).
+- **Roupa:** vestido-suéter *qipao* moderno ajustado de **mangas longas** em
+  tricô canelado **carmim profundo** (`#8c1d2c`), gola Mandarin com acabamento
+  preto acetinado, fecho diagonal discreto em nós pretos no peito superior,
+  pequeno broche/fecho dourado fosco de lanterna preso na base da gola (metal
+  fosco, sem brilho/glow) e cinto fino de couro preto na cintura. Em corpo
+  inteiro, fendas laterais limpas, meia-calça preta fumê translúcida e botas de
+  couro preto *over-the-knee* de salto fino com sola carmim; os retratos do app
+  cortam da cintura para cima.
+- **Mãos:** luvas ajustadas de couro preto brilhante (`#121418`).
 - **Corpo e postura:** atlética sem exagero; ombros soltos, coluna reta, peso
-  bem distribuído. Postura de quem está pronta, não de quem vai atacar.
-- **Tom de pele:** marrom-escuro (deep brown), fixado pelo retrato aprovado
-  no lote A de arte. Vale para toda arte da personagem.
+  bem distribuído. Postura de quem está pronta e calma, não de quem vai atacar.
 
 ### 5.2 Evitar no visual, de propósito
 
 | Evitar | Usar no lugar |
 |---|---|
-| Cabelo preto, longo e liso | Castanho-escuro, ondulado, na altura dos ombros |
-| Regata branca | Jaqueta curta de treino estilo kimono, azul-ardósia |
-| Suspensórios | Faixa de tecido âmbar na cintura |
-| Olhos vermelhos | Olhos castanho-escuros |
-| Luvas de couro | Faixas de tecido cru nos antebraços |
+| Presilha ou adorno pendurado no cabelo | *Bob* preto-ébano assimétrico com franja lateral limpa |
+| Arnês volumoso no peito ou faixas de pano no antebraço | Vestido-suéter *qipao* carmim de mangas longas com cinto fino preto e luvas de couro preto |
+| Olhos vermelhos ou maquiagem carregada | Olhos castanho-escuros com delineado escuro limpo |
+| Brilho/glow artificial no emblema | Broche/fecho dourado fosco discreto na base da gola Mandarin |
+| Armas ou pose de combate agressiva | Postura serena, acolhedora e firme de mestra do dojo |
 
-Também ficam fora: armas, pose de luta agressiva, roupa reveladora, sangue ou
-ferimento, e qualquer logotipo ou texto na roupa além da lanterna bordada.
+Também ficam fora: sangue ou ferimento, texto, marca d'água e qualquer logotipo
+na roupa além do broche discreto de lanterna na gola.
 
 ### 5.3 Paleta da personagem
 
-As cores sairão dos primitivos planejados para o design system (Tarefa 4.1
-do plano, ainda não escritos em `frontend/src/index.css`); os hex abaixo são os
-planejados. O cabelo e os olhos ficam fora dos tokens porque são cor de pele e de pelo,
-não de interface.
+As cores conversam com os tokens do design system (`frontend/src/styles/tokens.css`,
+dojo-biblioteca ao anoitecer em SDR Rec.709/sRGB):
 
-| Elemento | Token | Hex |
+| Elemento | Token / Referência | Hex |
 |---|---|---|
-| Jaqueta (base) | `ink-700` | `#2a3b50` |
-| Jaqueta (luz) | `ink-500` | `#5b6e84` |
-| Camada interna, calça, sombra da jaqueta | `ink-900` | `#142030` |
-| Lanterna bordada | `lantern-400` | `#f2b950` |
-| Brilho da lanterna, luz de recorte | `lantern-200` | `#f9dc9c` |
-| Faixa da cintura | `lantern-600` | `#c98b22` |
-| Presilha de jade | `jade-400` / `jade-700` | `#6fd3a8` / `#2d7a5c` |
-| Faixas dos antebraços | `ink-100` | `#e6ebf1` (puxado para o cru na arte) |
-| Cabelo | fora dos tokens | castanho-escuro, cerca de `#3b2a20` |
-| Olhos | fora dos tokens | castanho-escuro |
+| Vestido-suéter *qipao* (base / luz) | Carmim profundo (personagem) | `#8c1d2c` / `#a62639` |
+| Gola, cinto, luvas e botas | Couro preto / `ink-950` | `#121418` / `#0d1520` |
+| Broche de lanterna na gola | `lantern-400` (metal fosco) | `#f2b950` |
+| Luz de recorte das lanternas do fundo | `lantern-200` | `#f9dc9c` |
+| Ambiente do Dojo-Biblioteca ao fundo | `ink-950` / `ink-900` | `#0d1520` / `#142030` |
+| Cabelo | Preto-ébano (fora dos tokens) | `#0d0f14` |
+| Olhos | Castanho-escuro (fora dos tokens) | — |
 
 ### 5.4 Base dos prompts de arte
 
-Todo prompt de retrato da Kairya parte deste bloco. O bloco fixa só
-identidade, roupa e cena; expressão e postura entram apenas no trecho
-"Expression and pose:" de cada imagem (§6), para o gerador não receber duas
-instruções conflitantes. A primeira linha é o estilo-base do plano, literal.
+Todo retrato da Kairya parte do retrato-mestre `V1 Clássico` (`docs/ART.md` e
+`media-studio/manifests/b2-kairya-v1.json`), preservando identidade, roupa,
+enquadramento `3:4` (`864×1152`) e fundo do Dojo-Biblioteca (`scenes/hq.webp`)
+em SDR equilibrado. Expressão e postura entram apenas no trecho de pose de cada
+imagem (§6), para o gerador não receber instruções conflitantes:
 
 ```text
-Painterly semi-realistic illustration, warm lantern rim light, deep slate-blue
-night palette with amber and jade accents, calm, original character.
-Waist-up portrait, 3:4. A woman around thirty-one with deep brown skin, dark
-brown wavy shoulder-length hair with a side fringe held by a jade hair clip,
-dark brown eyes. Short-sleeved slate-blue kimono-style training jacket, closed
-with a crossed collar, over a dark navy high-neck inner layer, a small golden
-lantern embroidered in matte thread on the left chest (flat embroidery, no
-glow), amber fabric sash tied at the waist, plain off-white cloth wraps on both
-forearms. Background: softly blurred library-dojo with paper
-lanterns and tall bookshelves at dusk.
+AAA realistic 3D cinematic editorial waist-up portrait in 3:4 vertical framing,
+SDR balanced dynamic range, filmic realism. East Asian woman around 31 years
+old, angular serene facial features, dark brown eyes with clean subtle dark
+eyeliner, muted deep wine-crimson lips, glossy jet-black chin-length asymmetric
+bob with clean side-swept bangs (strictly no hair clip or hair ornament),
+fitted long-sleeved ribbed-knit deep crimson-burgundy (#8c1d2c) qipao
+sweater-dress with black-trimmed Mandarin collar, small flat matte-gold lantern
+clasp emblem at the base of the collar (matte metal, strictly no glow),
+diagonal black frog-knot buttons along the upper right chest, slim black
+leather waist belt with dark buckle, and fitted glossy black leather gloves.
+Background: softly blurred dusk library-dojo with tall wooden bookshelves, deep
+slate-blue evening harbor windows (#0d1520, #142030) and warm amber hanging
+paper lanterns (#f2b950).
 Expression and pose: {trecho da §6, em inglês}
+Strictly no weapons, no hair clip, no text, no logos, no watermark.
 Original design, not based on any existing character or franchise.
-```
-
-Negativos (no campo de negative prompt do Tripo; se o modelo não tiver o
-campo, entram numa linha "Avoid: ..." logo antes da restrição "Original
-design...", que continua sendo a última linha do prompt):
-
-```text
-long straight black hair, white tank top, suspenders, red eyes, leather gloves,
-glowing embroidery, weapons, text, logo, watermark
 ```
 
 ## 6. As cinco expressões
 
-Retrato 3:4, enquadramento da cintura para cima, mesma luz e mesmo fundo nas
-cinco. As expressões partem do retrato aprovado, para manter o rosto. O texto
-alternativo muda junto com a imagem.
+Retrato `3:4` (`864×1152`), enquadramento da cintura para cima, mesma luz e
+mesmo fundo nas cinco. As expressões derivam do retrato-mestre aprovado para
+manter o rosto e a câmera fixos. O texto alternativo (`kairya.face.*`) muda
+junto com a imagem.
 
 | Imagem | Pose e rosto (para o prompt) | Alt PT | Alt EN |
 |---|---|---|---|
-| `neutral` | De frente, ombros soltos, mãos juntas à frente da faixa. Olhar direto e calmo, meio sorriso fechado. | Kairya, atenta e tranquila | Kairya, calm and attentive |
-| `listening` | Cabeça levemente inclinada, corpo um pouco à frente, uma mão apoiada no queixo. Olhos abertos, sobrancelhas relaxadas. | Kairya ouvindo com atenção | Kairya listening closely |
-| `thinking` | Olhar para o lado e para cima, dois dedos tocando a presilha de jade. Boca fechada, testa lisa. | Kairya pensando na resposta | Kairya thinking it over |
-| `celebrating` | Punho fechado erguido à altura do ombro, sem golpe. Sorriso aberto, olhos apertados de alegria. Luz âmbar mais forte das lanternas de papel do fundo. | Kairya comemorando o seu avanço | Kairya celebrating your progress |
-| `concerned` | Postura firme, mão aberta à frente do peito, como quem oferece ajuda. Sobrancelhas levemente erguidas no centro, olhar acolhedor. Sem tristeza dramática. | Kairya preocupada, oferecendo ajuda | Kairya concerned, offering help |
+| `neutral` | De frente, ombros soltos, mãos enluvadas juntas à frente do cinto. Olhar direto e calmo, meio sorriso fechado. | Kairya, serena, com as mãos juntas à frente | Kairya, calm, hands joined in front |
+| `listening` | Cabeça levemente inclinada, corpo um pouco à frente, uma mão enluvada apoiada no queixo. Olhos abertos, sobrancelhas relaxadas. | Kairya ouve com a cabeça inclinada e a mão no queixo | Kairya listens, head tilted, hand on her chin |
+| `thinking` | Olhar para o lado e para cima, queixo levemente erguido, dedos enluvados sob o queixo em concentração calma. Boca fechada, testa lisa. | Kairya pensa, com os olhos para o alto e a mão sob o queixo | Kairya thinks, eyes up, hand beneath her chin |
+| `celebrating` | Punho fechado enluvado erguido à altura do ombro, sem gesto de golpe. Sorriso aberto, olhos alegres. Luz âmbar mais quente das lanternas do fundo. | Kairya comemora, de punho erguido e sorriso aberto | Kairya celebrates, fist raised, wide smile |
+| `concerned` | Postura firme e calma, mão enluvada aberta à frente do peito oferecendo ajuda. Cabeça levemente inclinada, sobrancelhas suavemente erguidas no centro, olhar acolhedor sem drama. | Kairya, atenta e preocupada, com a mão aberta oferecendo ajuda | Kairya looks on, attentive and concerned, offering an open hand |
 
-Prompt de cada expressão = base (§5.4) com "Expression and pose:" preenchido
-pela coluna "Pose e rosto" traduzida para o inglês, mais os negativos. `neutral`, `listening` e `thinking`
-podem ser a mesma imagem se o orçamento do lote B pedir.
+Prompt exato de cada expressão e `response_id` ficam registrados em `docs/ART.md`
+e em `media-studio/manifests/b2-kairya-v1.json`.
 
 ## 7. Máquina de estados da expressão
 

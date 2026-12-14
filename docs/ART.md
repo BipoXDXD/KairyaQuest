@@ -1,12 +1,17 @@
 # Arte do projeto e identidade Kairya
 
-Kairya é a tutora e personagem do projeto. Toda a arte em uso foi gerada na
-Fase 7, em 2026-11-10, pela Tripo (text-to-image e image-to-image, modelos
-`seedream_v4` e `seedream_v5`), e aprovada pelo responsável em quatro lotes:
-A (retrato), B (expressões), C (cenários) e D (estados vazios e prova da
-semana). Cada prompt termina com a cláusula "Original design, not based on any
-existing character or franchise." Nenhuma imagem foi extraída de jogo ou obra
-existente.
+Kairya é a tutora e personagem do projeto. Os cenários, estados vazios e
+emblemas foram gerados nas Fases 7, M1.1, F3 e 12 (Tripo, Higgsfield, Hi3D +
+Blender e Gemini API). Em **2026-12-14 (Fase B.2)**, os 7 retratos 2D da Kairya
+(`portrait`, `avatar`, `neutral`, `listening`, `thinking`, `celebrating`,
+`concerned`) e `trial/weekly-trial.webp` foram atualizados para o visual-mestre
+aprovado **`V1 Clássico`** (`docs/MEDIA_PIPELINE.md` §1.1) via Google AI Studio
+(`gemini-nano-banana-3`, `2K High`, `3:4`, manifesto
+`media-studio/manifests/b2-kairya-v1.json`, custo real **`$0,3024`** em 6
+gerações, aprovadas pelo responsável em 2 checkpoints visuais). O turntable 3D
+(`kairya/turntable.{webm,webp}`) segue da Fase F3/#208 até PR próprio. Cada
+prompt termina com a cláusula "Original design, not based on any existing
+character or franchise." Nenhuma imagem foi extraída de jogo ou obra existente.
 
 ## Processo
 
@@ -31,19 +36,19 @@ Datas em UTC, no envio da tarefa. Bytes medidos com `ls -l` no repositório.
 
 | Arquivo em `frontend/public/art/` | Dimensões | Bytes | Uso | Tarefa Tripo | Data | Modelo | Custo |
 |---|---:|---:|---|---|---|---|---:|
-| `kairya/portrait.webp` | 864×1152 | 59.506 | Fonte do avatar compacto; o painel aberto mostra as expressões (Fase 6), não este retrato | `642b0c67-36ae-426d-b343-e2378fab71fb` | 2026-11-10T09:12:43Z | seedream_v4, text-to-image | 5 |
-| `kairya/avatar.webp` | 128×160 | 3.560 | Avatar compacto (painel recolhido e celular) | `642b0c67-36ae-426d-b343-e2378fab71fb` (recorte do retrato) | 2026-11-10T09:12:43Z | seedream_v4, text-to-image | 0 adicional |
-| `kairya/neutral.webp` | 864×1184 | 56.232 | Expressão do painel da Kairya (Fase 6) | `8efbe441-09ac-4e7e-a364-8533f86f3cdf` | 2026-11-10T09:36:54Z | seedream_v5, image-to-image | 5 |
-| `kairya/listening.webp` | 864×1184 | 54.640 | Expressão do painel da Kairya (Fase 6) | `8f7aa585-68a6-43b6-9954-0aa47d3d8cd2` | 2026-11-10T09:25:10Z | seedream_v5, image-to-image | 5 |
-| `kairya/thinking.webp` | 864×1184 | 53.424 | Expressão do painel da Kairya (Fase 6) | `e6e16af0-b5d4-4c5a-858c-e706ffe6f898` | 2026-11-10T09:37:33Z | seedream_v5, image-to-image | 5 |
-| `kairya/celebrating.webp` | 864×1152 | 73.988 | Expressão do painel da Kairya (Fase 6) | `2407c88d-d5ea-4800-a381-0b1461ca83b5` | 2026-11-10T09:29:45Z | seedream_v5, image-to-image | 5 |
-| `kairya/concerned.webp` | 864×1184 | 51.638 | Expressão do painel da Kairya (Fase 6) | `88cae423-6aee-435d-b2be-332aac7c8e90` | 2026-11-10T09:41:47Z | seedream_v5, image-to-image | 5 |
+| `kairya/portrait.webp` | 864×1152 | 134.940 | Retrato-mestre `V1 Clássico` e fonte do avatar compacto (Fase B.2) | Gemini API `v1_Chc3eXdnYTZEckdyNjV4ZElQcHFiWm9RTRIXN3l3Z2E2RHJHcjY1eGRJUHBxYlpvUU0` (refs `kairya_v1_crimson_classic.png` + `scenes/hq.webp`) | 2026-12-14T17:53:10Z | gemini-nano-banana-3 (2K, high) + cwebp q=85 | $0,0504 |
+| `kairya/avatar.webp` | 128×160 | 5.466 | Avatar compacto (painel recolhido e celular, Fase B.2) | Recorte local (`920×1150` em `+416+170`) de `kairya_portrait.png` | 2026-12-14T17:53:10Z | Lanczos + cwebp q=85 | $0 adicional |
+| `kairya/neutral.webp` | 864×1152 | 134.940 | Expressão neutra do painel da Kairya (`V1 Clássico`, Fase B.2) | Mesma fonte aprovada de `kairya/portrait.webp` (broche fosco sem brilho) | 2026-12-14T17:53:10Z | gemini-nano-banana-3 (2K, high) + cwebp q=85 | $0 adicional |
+| `kairya/listening.webp` | 864×1152 | 138.628 | Expressão ouvindo do painel da Kairya (`V1 Clássico`, Fase B.2) | Gemini API `v1_ChduUzRnYTR6N0ZQdUV1TVlQdHRPOHVBSRIXblM0Z2E0ejdGUHVFdU1ZUHR0Tzh1QUk` (ref `kairya_portrait.png`) | 2026-12-14T18:00:36Z | gemini-nano-banana-3 (2K, high) + cwebp q=85 | $0,0504 |
+| `kairya/thinking.webp` | 864×1152 | 132.458 | Expressão pensando do painel da Kairya (`V1 Clássico`, Fase B.2) | Gemini API `v1_Chd5eTRnYTdtOEJJRGV5dE1QeUpUaG9RZxIXeXk0Z2E3bThCSURleXRNUHlKVGhvUWc` (ref `kairya_portrait.png`) | 2026-12-14T18:01:22Z | gemini-nano-banana-3 (2K, high) + cwebp q=85 | $0,0504 |
+| `kairya/celebrating.webp` | 864×1152 | 136.828 | Expressão comemorando do painel da Kairya (`V1 Clássico`, Fase B.2) | Gemini API `v1_ChctQzRnYTRtakNzYkh4ZElQeTlhcnFRZxIXLUM0Z2E0bWpDc2JIeGRJUHk5YXJxUWc` (ref `kairya_portrait.png`) | 2026-12-14T18:01:53Z | gemini-nano-banana-3 (2K, high) + cwebp q=85 | $0,0504 |
+| `kairya/concerned.webp` | 864×1152 | 138.512 | Expressão preocupada do painel da Kairya (`V1 Clássico`, Fase B.2) | Gemini API `v1_ChdHQzhnYTQtN0ZyRGZ5dE1QLWRhV2lBMBIXR0M4Z2E0LTdGckRmeXRNUC1kYVdpQTA` (ref `kairya_portrait.png`) | 2026-12-14T18:02:40Z | gemini-nano-banana-3 (2K, high) + cwebp q=85 | $0,0504 |
 | `scenes/hq.webp` | 1600×900 | 196.442 | Hero do Quartel-General (`.area-hero--hq`, em `styles/base.css`) | `d56e28be-0e14-47b7-98b7-4fd1bf873532` | 2026-11-10T09:45:18Z | seedream_v5, text-to-image | 5 |
 | `scenes/campaigns.webp` | 1600×900 | 131.476 | Hero de Campanhas (`.area-hero--campaigns`, em `styles/base.css`) | `143b2921-e32a-41e2-8dfb-e40093efbfa7` | 2026-11-10T09:47:45Z | seedream_v5, text-to-image | 5 |
 | `empty/missions.webp` | 1600×1600 | 47.662 | Ainda sem uso no front; será ligado na Fase 5 (estados vazios, prova da semana) | `c218f28f-bbda-4f03-9bba-5480622a29bf` | 2026-11-10T09:56:03Z | seedream_v5, text-to-image | 5 |
 | `empty/plan.webp` | 1600×1600 | 29.710 | Ainda sem uso no front; será ligado na Fase 5 (estados vazios, prova da semana) | `2c52d2a7-f981-4cdb-9bff-45f534658e7f` | 2026-11-10T09:52:23Z | seedream_v5, text-to-image | 5 |
 | `empty/campaign-new.webp` | 1600×1600 | 55.600 | Ainda sem uso no front; será ligado na Fase 5 (estados vazios, prova da semana) | `57e6a21e-c788-4ec3-a065-b5cb7cc82942` | 2026-11-10T09:53:00Z | seedream_v5, text-to-image | 5 |
-| `trial/weekly-trial.webp` | 1600×2133 | 146.342 | Ainda sem uso no front; será ligado na Fase 5 (estados vazios, prova da semana) | `1f8940df-3bb8-4f3d-b493-e80a425d522f` | 2026-11-10T09:54:25Z | seedream_v5, image-to-image | 5 |
+| `trial/weekly-trial.webp` | 1600×2133 | 192.120 | Arte da prova da semana (`V1 Clássico`, Fase B.2) | Gemini API `v1_ChdTaThnYThmbEhvR0V5dE1Qb0tTT3dRYxIXU2k4Z2E4ZmxIb0dFeXRNUG9LU093UWM` (refs `kairya_portrait.png` + `scenes/hq.webp`) | 2026-12-14T18:03:54Z | gemini-nano-banana-3 (2K, high) + cwebp q=75 | $0,0504 |
 | `scenes/flashcards.webp` | 1600×900 | 193.548 | Hero da área de Flashcards (M1.1) | Higgsfield `95b71238-c485-4ef3-98b1-1fba20ec353e` (ref `scenes/hq.webp`) | 2026-12-06T05:07:22Z | nano_banana_pro (2k), text+image | 2 |
 | `empty/flashcards.webp` | 1600×1600 | 28.448 | Estado vazio da fila de Flashcards (M1.1) | Higgsfield `e10e4a97-0c9a-464d-93e8-3f787f1e04e0` (ref `empty/plan.webp`) | 2026-12-06T05:08:01Z | nano_banana_pro (2k), text+image | 2 |
 | `focus/lantern-still.webp` | 960×960 | 17.886 | Lanterna de Foco 3D estática / fallback `prefers-reduced-motion` (M1.3) | Hi3D OAuth `9527a0b41ccd410483373dd57a8e889e` (ref Higgsfield `4f92c638-1e07-42df-95b2-18bbe00b2e6b`) | 2026-12-06T05:10:02Z | hi3d v3.0 quality PBR + Blender 5.3 Cycles Metal | 45 pts Hi3D + 2 cr Higgsfield |
@@ -65,17 +70,17 @@ Datas em UTC, no envio da tarefa. Bytes medidos com `ls -l` no repositório.
 | `emblems/star-seal.webp` | 512×512 | 37.358 | Emblema 3D `emblem_star_seal` (Fase 7) | Concept `e0848534-6a24-483d-92e1-fc4428e2d94e` + Tripo `ef264710-7a8d-4642-bf5f-5ea2ee2558df` | 2026-12-08T04:23:09Z | gpt_image_2_6 (2k) + tripo v3.1 PBR + Blender 5.3.0 Eevee + cwebp q=82 | 60 cr Tripo |
 | `scenes/quiz.webp` | 1600×900 | 194.058 | Hero da aba Simulado (`.area-hero--quiz`, Fase 12 / B.1) | Gemini API `v1_ChdjNXdmYTgzYkhyYS11TVlQbHJXMjZBNBIXYzV3ZmE4M2JIcmEtdU1ZUGxyVzI2QTQ` (ref `scenes/hq.webp`; promovida do Spike A/B) | 2026-12-14T07:36:51Z | gemini-nano-banana-3 (2K, high) + postprocess_media.sh webp | $0,0504 no Spike A/B ($0 adicional) |
 
-Total: 33 arquivos, 2.680.244 bytes. O maior é `scenes/drafts.webp` (203.650 bytes, q=78); todos os WebP cabem em `<= 204.800` bytes sem metadados (`EXIF`/`XMP`/`ICC`), os 6 emblemas 3D PBR cabem em `<= 40.960` bytes e `focus/lantern-loop.webm` em `75.024` bytes (`<= 184.320` bytes).
+Total: 33 arquivos, 3.194.806 bytes. O maior é `scenes/drafts.webp` (203.650 bytes, q=78); todos os WebP cabem em `<= 204.800` bytes sem metadados (`EXIF`/`XMP`/`ICC`), os 6 emblemas 3D PBR cabem em `<= 40.960` bytes e `focus/lantern-loop.webm` em `75.024` bytes (`<= 184.320` bytes).
 
-As expressões (`neutral`, `listening`, `thinking`, `celebrating`,
-`concerned`) e a prova da semana são edições image-to-image que têm o
-retrato aprovado como referência, direta ou por uma rodada anterior do mesmo
-lote, para manter a identidade da personagem.
+Na Fase B.2 (`V1 Clássico`), `neutral.webp` reutiliza diretamente a mesma fonte
+aprovada de `portrait.webp` (broche fosco sem brilho), enquanto as demais
+expressões (`listening`, `thinking`, `celebrating`, `concerned`) e a prova da
+semana (`trial/weekly-trial.webp`) são edições derivadas desse retrato para
+preservar rosto, cabelo, vestuário e enquadramento da personagem.
 
 ### Retoques locais
 
-- `kairya/avatar.webp`: recorte de 768×960 px em +501+45 da fonte (rosto e
-  alto dos ombros centrados), reduzido para 128×160.
+- `kairya/avatar.webp`: recorte de `920×1150` px em `+416+170` da fonte `kairya_portrait.png` (`1752×2336`, rosto, gola Mandarin e alto dos ombros centrados), reduzido Lanczos para `128×160` (`cwebp -q 85 -m 6 -sharp_yuv -metadata none`, `5.466` bytes).
 - `empty/campaign-new.webp`: o contorno âmbar fica em volta da lanterna, no
   centro do quadro, e não na borda da imagem. Um recorte cortaria o próprio
   motivo, então não houve recorte. O retoque local dessaturou, escureceu e
@@ -83,11 +88,6 @@ lote, para manter a identidade da personagem.
   lanterna, que passou a ler como apagada. Ressalvas: resta um halo âmbar
   fraco fora da linha; algumas faixas do papel perto da borda esquerda ficaram
   levemente azuladas no detalhe 1:1; o topo do poste ficou acinzentado.
-- `trial/weekly-trial.webp`: a lanterna do alto à esquerda encostava no
-  cabelo, e um recorte cortaria a cabeça ou a mão estendida. Ela foi removida
-  por preenchimento local a partir do fundo azul, com máscara que preserva os
-  fios de cabelo, grão leve e bordas suavizadas. Ressalva: os reflexos quentes
-  no lado esquerdo do cabelo continuam, agora lidos como luz ambiente.
 
 ### Textos alternativos
 
@@ -104,60 +104,34 @@ contraste de pelo menos 4,5:1 no pior caso (conta no `docs/HANDOFF.md`). As vers
 Prompts exatos de cada tarefa usada. O campo de negativos não existe no
 endpoint; eles vão na linha "Avoid:".
 
-### `kairya/portrait.webp` e `kairya/avatar.webp`
+### `kairya/portrait.webp`, `kairya/neutral.webp` e `kairya/avatar.webp` (`V1 Clássico`, Fase B.2)
 
 ```text
-Painterly semi-realistic illustration, warm lantern rim light, deep slate-blue night palette with amber and jade accents, calm, original character. Waist-up portrait, 3:4. A woman around thirty-one, deep brown skin, dark brown wavy shoulder-length hair with a side fringe held by a jade hair clip, dark brown eyes. Short slate-blue kimono-style training jacket, closed with a crossed collar, over a dark navy high-neck inner layer, a small matte gold-thread embroidered lantern motif on the left chest, amber fabric sash tied at the waist, plain off-white cloth wraps on both wrists. Background: softly blurred library-dojo with paper lanterns and tall bookshelves at dusk.
-Expression and pose: Facing forward, relaxed shoulders, hands joined in front of the sash. Direct, calm gaze, a gentle closed-lip half smile.
-Avoid: long straight black hair, white tank top, suspenders, red eyes, leather gloves, weapons, text, logo, watermark.
-Original design, not based on any existing character or franchise.
+AAA realistic 3D cinematic editorial waist-up portrait in 3:4 vertical framing, SDR balanced dynamic range, filmic realism. Depict the exact East Asian woman from the first reference image inside the dusk library-dojo environment from the second reference image. Preserve every exact detail of her face, hair, and wardrobe from the first reference image: woman around 31 years old, angular serene facial features, dark brown eyes with clean subtle dark eyeliner, muted deep wine-crimson lips, glossy jet-black chin-length asymmetric bob with clean side-swept bangs (strictly no hair clip or hair ornament), fitted long-sleeved ribbed-knit deep crimson-burgundy (#8c1d2c) qipao sweater-dress with black-trimmed Mandarin collar, small flat matte-gold lantern clasp emblem at the base of the collar (matte metal, strictly no glow), diagonal black frog-knot buttons along the upper right chest, slim black leather waist belt with dark buckle, and fitted glossy black leather gloves. Expression and pose: facing forward in relaxed grounded posture, shoulders relaxed, gloved hands gently clasped in front of the waist belt, direct calm enigmatic gaze toward the viewer, gentle closed-lip half-smile. Background: softly blurred dusk interior of the library-dojo from the second reference image—tall wooden bookshelves, deep slate-blue evening sky (#0d1520, #142030) through mullioned windows, and warm amber hanging paper lanterns (#f2b950) casting subtle golden rim light along her hair and shoulders. Sharp 85mm portrait lens, shallow depth of field, clean natural skin texture, generous headroom above her hair for framing and avatar crop. Strictly no weapons, no text, no logos, no watermark, no glowing embroidery. Original design, not based on any existing character or franchise.
 ```
 
-### `kairya/neutral.webp`
+### `kairya/listening.webp` (`V1 Clássico`, Fase B.2)
 
 ```text
-Keep the small embroidered lantern on the left chest in the same place and shape as in the reference, but unlit: only thin matte gold outline stitches on the blue fabric, its inside filled with the same slate-blue fabric, no orange, no glow.
-Change nothing else: same woman, face, expression, pose, hands, hair, jade hair clip, outfit, colors, lighting, background and framing.
-Avoid: long straight black hair, white tank top, suspenders, red eyes, leather gloves, glowing embroidery, weapons, text, logo, watermark.
-Original design, not based on any existing character or franchise.
+Edit the reference image. Keep the exact same woman, face, glossy jet-black chin-length asymmetric bob (no hair clip), deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem (no glow), diagonal black frog-knot buttons, slim black leather waist belt, glossy black leather gloves, dusk library-dojo background with bookshelves, harbor windows and warm amber lanterns, lighting, and 3:4 waist-up framing. Change only her expression and pose: head tilted slightly to one side, upper body leaning gently forward in attentive interest, one gloved hand resting lightly against her chin, eyes open and engaged, relaxed eyebrows, calm attentive closed-lip expression. Strictly no weapons, no hair clip, no text, no logos, no watermark. Original design, not based on any existing character or franchise.
 ```
 
-### `kairya/listening.webp`
+### `kairya/thinking.webp` (`V1 Clássico`, Fase B.2)
 
 ```text
-Edit the reference image. Keep the same woman and scene: deep brown skin, same face, dark brown eyes, dark brown wavy shoulder-length hair with a side fringe held by the jade hair clip, short-sleeved slate-blue kimono-style training jacket closed with a crossed collar, dark navy high-neck inner layer, amber fabric sash tied at the waist, plain off-white cloth wraps on both forearms. Same painterly semi-realistic style, warm lantern rim light, softly blurred library-dojo with paper lanterns and tall bookshelves at dusk, waist-up portrait, 3:4. The small golden lantern on the left chest is flat matte thread embroidery with no glow.
-Expression and pose: Head tilted slightly, body leaning a little forward, one hand resting on her chin. Eyes open, relaxed eyebrows.
-Avoid: long straight black hair, white tank top, suspenders, red eyes, leather gloves, glowing embroidery, weapons, text, logo, watermark.
-Original design, not based on any existing character or franchise.
+Edit the reference image. Keep the exact same woman, face, glossy jet-black chin-length asymmetric bob (no hair clip), deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem (no glow), diagonal black frog-knot buttons, slim black leather waist belt, glossy black leather gloves, dusk library-dojo background with bookshelves, harbor windows and warm amber lanterns, lighting, and 3:4 waist-up framing. Change only her expression and pose: eyes gazing thoughtfully up and slightly to the side, chin slightly raised, two gloved fingers of her right hand resting lightly beneath her chin in quiet concentration, mouth calmly closed, smooth relaxed forehead. Strictly no weapons, no hair clip, no text, no logos, no watermark. Original design, not based on any existing character or franchise.
 ```
 
-### `kairya/thinking.webp`
+### `kairya/celebrating.webp` (`V1 Clássico`, Fase B.2)
 
 ```text
-Keep the small embroidered lantern on the left chest in the same place and shape as in the reference, but unlit: only thin matte gold outline stitches on the blue fabric, its inside filled with the same slate-blue fabric, no orange, no glow.
-Keep the same woman and scene: deep brown skin, same face, dark brown eyes, dark brown wavy shoulder-length hair with a side fringe held by the jade hair clip, short-sleeved slate-blue kimono-style jacket, crossed collar, dark navy high-neck inner layer, amber sash, off-white cloth wraps on both forearms, same painterly style, lighting, library-dojo background and waist-up 3:4 framing.
-Expression and pose: Eyes looking up and to the side, chin slightly raised. Her left hand is raised and two fingers touch the green jade hair clip. Mouth closed, smooth forehead.
-Avoid: long straight black hair, white tank top, suspenders, red eyes, leather gloves, glowing embroidery, weapons, text, logo, watermark.
-Original design, not based on any existing character or franchise.
+Edit the reference image. Keep the exact same woman, face, glossy jet-black chin-length asymmetric bob (no hair clip), deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem (no glow), diagonal black frog-knot buttons, slim black leather waist belt, glossy black leather gloves, dusk library-dojo background with bookshelves, harbor windows and warm amber lanterns, and 3:4 waist-up framing. Change only her expression, pose, and warm background glow: one gloved hand raised to shoulder height in a joyful encouraging closed fist (not a fighting or striking pose), warm open smile with eyes gently crinkled in genuine happiness, slightly stronger warm golden-amber glow from the hanging paper lanterns in the background. Strictly no weapons, no fighting stance, no hair clip, no text, no logos, no watermark. Original design, not based on any existing character or franchise.
 ```
 
-### `kairya/celebrating.webp`
+### `kairya/concerned.webp` (`V1 Clássico`, Fase B.2)
 
 ```text
-Edit the reference image. Keep the same woman and scene: deep brown skin, same face, dark brown eyes, dark brown wavy shoulder-length hair with a side fringe held by the jade hair clip, short-sleeved slate-blue kimono-style training jacket closed with a crossed collar, dark navy high-neck inner layer, amber fabric sash tied at the waist, plain off-white cloth wraps on both forearms. Same painterly semi-realistic style, warm lantern rim light, softly blurred library-dojo with paper lanterns and tall bookshelves at dusk, waist-up portrait, 3:4. The small golden lantern on the left chest is flat matte thread embroidery with no glow.
-Expression and pose: Closed fist raised to shoulder height, not striking. Open smile, eyes crinkled with joy. Stronger amber light from the paper lanterns in the background.
-Avoid: long straight black hair, white tank top, suspenders, red eyes, leather gloves, glowing embroidery, weapons, text, logo, watermark.
-Original design, not based on any existing character or franchise.
-```
-
-### `kairya/concerned.webp`
-
-```text
-Keep the small embroidered lantern on the left chest exactly as in the reference: unlit, only thin matte gold outline stitches, its inside the same slate-blue fabric, no glow.
-Keep everything else exactly as in the reference: same woman, deep brown skin, dark brown eyes, hair, jade hair clip, outfit, cloth wraps, pose, both arms, the open palm-up hand offering help, lighting, background and framing.
-Change only the facial expression and head: head tilted slightly, eyebrows slightly raised in the center, mouth neutral and closed with no smile, attentive and gentle gaze toward the viewer. Warm, caring concern, without sadness or fear.
-Avoid: long straight black hair, white tank top, suspenders, red eyes, leather gloves, glowing embroidery, weapons, text, logo, watermark.
-Original design, not based on any existing character or franchise.
+Edit the reference image. Keep the exact same woman, face, glossy jet-black chin-length asymmetric bob (no hair clip), deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem (no glow), diagonal black frog-knot buttons, slim black leather waist belt, glossy black leather gloves, dusk library-dojo background with bookshelves, harbor windows and warm amber lanterns, lighting, and 3:4 waist-up framing. Change only her expression and pose: grounded calm posture, one gloved hand held open palm-up in front of her chest in a gentle gesture offering help, head tilted slightly, eyebrows softly raised in the center, neutral closed lips without a smile, attentive warm caring concern toward the viewer without sadness or fear. Strictly no weapons, no hair clip, no text, no logos, no watermark. Original design, not based on any existing character or franchise.
 ```
 
 ### `scenes/hq.webp`
@@ -205,15 +179,10 @@ Avoid: people, human figures, characters, weapons, text, letters, signs, logo, w
 Original design, not based on any existing character or franchise.
 ```
 
-### `trial/weekly-trial.webp`
+### `trial/weekly-trial.webp` (`V1 Clássico`, Fase B.2)
 
 ```text
-Keep the small embroidered lantern on the left chest unlit: only thin matte gold outline stitches, its inside the same slate-blue fabric, no glow.
-Keep the same woman: deep brown skin, same face, dark brown eyes, dark brown wavy shoulder-length hair with side fringe held by the jade hair clip, same short-sleeved slate-blue jacket, navy inner layer, amber sash, off-white forearm wraps.
-Painterly semi-realistic illustration, warm lantern rim light, deep slate-blue night palette with amber and jade accents, calm. Waist-up, 3:4.
-Scene and pose: one large lit paper lantern hangs behind her in the library-dojo, its warm amber light around her. Firm, grounded stance, shoulders back, one hand open toward the viewer, inviting. Confident, encouraging gaze, small determined smile.
-Avoid: long straight black hair, white tank top, suspenders, red eyes, leather gloves, glowing embroidery, weapons, fighting stance, text, logo, watermark.
-Original design, not based on any existing character or franchise.
+AAA realistic 3D cinematic 3:4 waist-up illustration, SDR balanced dynamic range, filmic realism. Depict the exact same woman from the first reference image inside the dusk library-dojo from the second reference image. Preserve every exact detail of her face, glossy jet-black chin-length asymmetric bob (no hair clip), deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem (no glow), diagonal black frog-knot buttons, slim black leather waist belt, and glossy black leather gloves. Scene and pose: one large softly glowing amber paper lantern hangs behind her in the dusk library-dojo (cleanly separated from her head and hair, never overlapping her outline), casting rich warm golden-amber rim light around her shoulders against deep slate-blue evening shadows. Firm, grounded confident stance, shoulders back, one gloved hand extended gently open toward the viewer in a calm inviting challenge, steady encouraging gaze and a small determined closed-lip smile. Strictly no weapons, no fighting stance, no hair clip, no text, no logos, no watermark. Original design, not based on any existing character or franchise.
 ```
 
 ### `scenes/flashcards.webp`

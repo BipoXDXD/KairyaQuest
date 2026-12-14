@@ -7,7 +7,7 @@ type Face = ReturnType<typeof faceFor>
 const NEUTRAL: Face = {
   src: '/art/kairya/neutral.webp',
   width: 864,
-  height: 1184,
+  height: 1152,
   altKey: 'kairya.face.neutral',
 }
 
@@ -20,7 +20,7 @@ describe('faceFor', () => {
       {
         src: '/art/kairya/listening.webp',
         width: 864,
-        height: 1184,
+        height: 1152,
         altKey: 'kairya.face.listening',
       },
     ],
@@ -29,7 +29,7 @@ describe('faceFor', () => {
       {
         src: '/art/kairya/thinking.webp',
         width: 864,
-        height: 1184,
+        height: 1152,
         altKey: 'kairya.face.thinking',
       },
     ],
@@ -47,7 +47,7 @@ describe('faceFor', () => {
       {
         src: '/art/kairya/concerned.webp',
         width: 864,
-        height: 1184,
+        height: 1152,
         altKey: 'kairya.face.concerned',
       },
     ],
