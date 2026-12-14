@@ -1180,7 +1180,7 @@ describe('TutorPanel: desktop', () => {
     expect(portrait).toContainElement(image)
     expect(image).toHaveAttribute('src', '/art/kairya/neutral.webp')
     expect(image).toHaveAttribute('width', '864')
-    expect(image).toHaveAttribute('height', '1184')
+    expect(image).toHaveAttribute('height', '1152')
     await ready()
   })
 

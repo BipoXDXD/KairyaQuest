@@ -42,9 +42,10 @@ describe('KairyaFace', () => {
   it('reserva as dimensoes reais do arquivo', () => {
     const { rerender } = renderWithI18n(<KairyaFace mood="idle" size="scene" />)
     expect(screen.getByRole('img')).toHaveAttribute('width', '864')
-    expect(screen.getByRole('img')).toHaveAttribute('height', '1184')
+    expect(screen.getByRole('img')).toHaveAttribute('height', '1152')
 
     rerender(<KairyaFace mood="celebrating" size="scene" />)
+    expect(screen.getByRole('img')).toHaveAttribute('width', '864')
     expect(screen.getByRole('img')).toHaveAttribute('height', '1152')
   })
 

@@ -9,7 +9,7 @@ interface FaceArt {
   altKey: MessageKey
 }
 
-const LARGE = { width: 864, height: 1184 } as const
+const LARGE = { width: 864, height: 1152 } as const
 
 const NEUTRAL: FaceArt = { src: ART.kairya.neutral, ...LARGE, altKey: 'kairya.face.neutral' }
 
@@ -23,12 +23,7 @@ const FACES: Record<Mood, FaceArt> = {
   speaking: NEUTRAL,
   listening: { src: ART.kairya.listening, ...LARGE, altKey: 'kairya.face.listening' },
   thinking: { src: ART.kairya.thinking, ...LARGE, altKey: 'kairya.face.thinking' },
-  celebrating: {
-    src: ART.kairya.celebrating,
-    width: 864,
-    height: 1152,
-    altKey: 'kairya.face.celebrating',
-  },
+  celebrating: { src: ART.kairya.celebrating, ...LARGE, altKey: 'kairya.face.celebrating' },
   concerned: { src: ART.kairya.concerned, ...LARGE, altKey: 'kairya.face.concerned' },
 }
 
