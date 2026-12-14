@@ -119,7 +119,7 @@
 - Update `docs/MEDIA_PIPELINE.md` (registro de entrega e custos)
 
 - [ ] **Step 1:** Capturar fluxos reais do app em `1440×900` / `1920×1080` e `390×844` (QG, Missões, Flashcards/Simulado, Painel da Kairya — nunca mockups inventados).
-- [ ] **Step 2:** Gerar planos faltantes via `gen_video_omni.py` usando a arquitetura vencedora do Spike A/B (Arm A ou Arm B) e gerar cama musical definitiva `lyria-3.5` (~96 BPM, instrumental).
+- [ ] **Step 2:** Gerar planos faltantes via `gen_video_omni.py` ancorados no visual-mestre aprovado `media-studio/raw/images/kairya_v1_crimson_classic.png` (`V1 Clássico`) usando a arquitetura vencedora do Spike A/B (Braço B padrão + Braço A pontual) e gerar cama musical definitiva `lyria-3.5` (~96 BPM, instrumental).
 - [ ] **Step 3:** Instanciar `media-studio/templates/hero-30s-16x9/` e `hero-30s-9x16/`, gerar transcrição Whisper (`--model small --language pt` e `small.en`), ajustar beat-grid (`(60/96)*30 = 18.75` f/beat), rodar `check --json`, `snapshot --review` e `render --quality delivery`.
 - [ ] **Step 4:** Pós-processar com `postprocess_media.sh video-master`, validar `ffprobe` (`bt709`, `yuv420p`, `-16 a -14 LUFS`, `<= -1 dBTP`) e aprovar visualmente no Google Chrome.
 
@@ -128,8 +128,8 @@
 **Files:**
 - Modify (se aprovado pelo responsável): `docs/kairya/personagem.md`, `docs/ART.md`, `frontend/public/art/kairya/{portrait,avatar,neutral,listening,thinking,celebrating,concerned}.webp`, `frontend/public/art/trial/weekly-trial.webp`
 
-- [ ] **Step 1:** Submeter ao responsável a comparação visual entre o estilo atual (`docs/ART.md` Fase 7) e a nova direção realista SDR da Fase A.
-- [ ] **Step 2:** Somente com aprovação explícita, gerar as 6 expressões + `weekly-trial` via Batch API Nano Banana 3 (`$0.0252/img` 2K) ancoradas em `kairya_master_16x9.png`, converter em WebP `<= 200 KB` sem metadados, re-renderizar turntable se aplicável e atualizar `docs/kairya/personagem.md` + `docs/ART.md` no mesmo PR.
+- [ ] **Step 1:** Submeter ao responsável a comparação entre os retratos atuais in-app (`docs/ART.md` Fase 7) e os novos ativos gerados a partir do visual-mestre aprovado `V1 Clássico` (`media-studio/raw/images/kairya_v1_crimson_classic.png`).
+- [ ] **Step 2:** Somente com aprovação explícita, gerar as 6 expressões + `weekly-trial` via Batch API Nano Banana 3 (`$0.0252/img` 2K) ancoradas em `media-studio/raw/images/kairya_v1_crimson_classic.png` (`V1 Clássico`), converter em WebP `<= 200 KB` sem metadados, re-renderizar turntable se aplicável e atualizar `docs/kairya/personagem.md` + `docs/ART.md` no mesmo PR.
 
 ---
 

@@ -25,7 +25,7 @@ Estruturar o pipeline completo de criação e edição de mídia e vídeo do Kai
 
 - **Documentação global e do projeto:**
   - `~/.claude/knowledge/media-video-pipeline.md` (guia global reutilizável: AI Studio vs Vertex AI, Nano Banana 3, Omni 1.2 Flash, ElevenLabs/Gemini TTS/Lyria 3.5, HyperFrames 0.10.43, Motion Design, Shot Composition, Beat-Sync, Color Management e receitas FFmpeg).
-  - `docs/MEDIA_PIPELINE.md` (especificação operacional vigente no repositório, nova direção original da Kairya, resultados completos e veredito do Spike A/B).
+  - `docs/MEDIA_PIPELINE.md` (especificação operacional vigente no repositório, visual-mestre **`V1 Clássico`** aprovado em `kairya_v1_crimson_classic.png`, resultados completos e veredito do Spike A/B).
   - `docs/superpowers/specs/2026-12-14-midia-video-pipeline-design.md` e `docs/superpowers/plans/2026-12-14-midia-video-pipeline-plan.md` (design e plano completo das Fases A, B e C).
   - Este handoff (`docs/handoff/2026-12-14-pipeline-midia-spike.md`).
 - **Estúdio de mídia, scripts e manifesto:**
@@ -38,11 +38,11 @@ Estruturar o pipeline completo de criação e edição de mídia e vídeo do Kai
 
 ## Comandos e resultados
 
-- **Spike A/B Gemini API (via `media-studio/manifests/spike-ab.json`):** **$2,5396** totais em 14 chamadas concluídas (+1 erro local de validação CLI 20 MB sem custo; dentro da meta `~$2,60` e abaixo do teto `US$ 12,00`):
-  - `gemini-nano-banana-3` (5 imagens 2K PNG): `$0,2520` (`$0,0504/img`; 5 WebPs `106.998`–`194.058 B` sem metadados).
+- **Spike A/B + Audition Visual Gemini API (via `media-studio/manifests/spike-ab.json`):** **`$2,8420`** totais em 20 chamadas concluídas (`14` do Spike A/B = `$2,5396` + `6` gerações 2K da audition visual `V1–V4` = `$0,3024`, mais `1` erro local CLI `20 MB` sem custo; abaixo do teto `US$ 12,00`):
+  - `gemini-nano-banana-3` (11 imagens 2K PNG: `5` do Spike base + `6` da audition visual `V1–V4`, com aprovação do visual-mestre **`V1 Clássico`** em `media-studio/raw/images/kairya_v1_crimson_classic.png`, `1530×2720`): `$0,5544` (`$0,0504/img`; 5 WebPs base `106.998`–`194.058 B` sem metadados).
   - `lyria-3.5` (1 faixa instrumental `150,05s` MP3 `44,1 kHz` estéreo): `$0,0800`.
   - `gemini-3.8-flash-tts` (4 falas WAV `24 kHz` mono): `$0,0090` (`$0,00225/fala`).
-  - `gemini-omni-1.2-flash` (4 clipes `1080p` `24 fps` = `21,14s` medidos: `A1` PT 16:9, `A2` EN 9:16, `B` mudo 16:9, `C` R2V com `clipB_ref3s.mp4` sem bloqueio regional): `$2,1986` (`$0,104/s`).
+  - `gemini-omni-1.2-flash` (4 clipes `1080p` `24 fps` = `21,14s` medidos: `A1` PT 16:9, `A2` EN 9:16, `B` mudo 16:9, `C` R2V com `clipB_ref3s.mp4` sem bloqueio regional, gerados no benchmark pré-aprovação de `V1 Clássico`): `$2,1986` (`$0,104/s`).
 - **ElevenLabs (via coordenador):** `158,0` créditos (`eleven_v4` 4 falas `Kairya PT`/`Kairya EN` + `eleven_ttv_v3` 3 prévias de audition Voice Design contralto PT-BR).
 - **HyperFrames `0.10.43` (`check --json --strict`, `snapshot --review`, `render --quality delivery` + `postprocess_media.sh video-master`):**
   - 4 templates aprovados com `0` erros/avisos (`hero-30s-16x9` contraste `34/34`, `hero-30s-9x16` `29/29`, `mission-short-{16x9,9x16}` `13/13` cada).
@@ -53,6 +53,6 @@ Estruturar o pipeline completo de criação e edição de mídia e vídeo do Kai
 
 ## Pendências
 
-- **P-pipeline-midia-spike-1:** escuta humana pelo responsável (comparativo `el_kairya_pt_quizStart.mp3`, `el_audition_contralto_pt_{0,1,2}.mp3`, `tts_gemini_quizStart_pt.wav` e `clip_a1_pt_16x9.mp4`), validação do veredito híbrido (Braço B padrão + Braço A pontual) e autorização de orçamento para a Fase B (incluindo ajuste de posição do CTA em `9:16` para não cruzar o bordado da lanterna no peito).
+- **P-pipeline-midia-spike-1:** escuta humana pelo responsável (comparativo `el_kairya_pt_quizStart.mp3`, `el_audition_contralto_pt_{0,1,2}.mp3`, `tts_gemini_quizStart_pt.wav` e `clip_a1_pt_16x9.mp4`), validação do veredito híbrido (Braço B padrão + Braço A pontual) e autorização de orçamento para a Fase B já ancorada no visual-mestre **`V1 Clássico`** (`kairya_v1_crimson_classic.png`) e com ajuste de posição do CTA em `9:16` para não cruzar o peito da personagem.
 - **P-pipeline-midia-spike-2:** automação Batch API, suíte QA `qa_media.py` e adaptador opcional Vertex AI planejados para a Fase C.
 - **Relacionado:** `P-fase12-1` (Task 18 da Fase 12 — `scenes/quiz.webp` + 12 falas do simulado) segue planejada para execução na Fase B após aprovação.

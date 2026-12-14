@@ -8,17 +8,19 @@ Documento de referência operacional do KairyaQuest para evolução visual e voc
 
 A Kairya é uma personagem original — Mestra do Dojo da Lanterna (~31 anos). Nenhum prompt, nome de arquivo, comentário, template ou documento pode citar franquias, jogos ou personagens de terceiros (`tests/unit/test_sem_franquia.py`).
 
-### 1.1 Direção Visual (Cinematográfico Realista AAA · SDR)
+### 1.1 Direção Visual Aprovada (`V1 Clássico` · Cinematográfico Realista AAA · SDR)
 
-| Atributo | Especificação | Referência / Hex |
+Visual-mestre aprovado pelo responsável em `media-studio/raw/images/kairya_v1_crimson_classic.png` (`1530×2720`, `2K High`, `gemini-nano-banana-3`):
+
+| Atributo | Especificação (`V1 Clássico`) | Referência / Hex |
 |---|---|---|
-| **Rosto & expressão** | Mulher leste-asiática (~31 anos), feições marcantes e serenas, olhar firme e enigmático, delineado discreto nos olhos e lábios em tom vinho/carmim contido | — |
-| **Cabelo & adorno** | Cabelo preto-ébano em corte *bob* assimétrico na altura do queixo com franja lateral e presilha discreta de jade com detalhe de lanterna âmbar | Jade `#6fd3a8` / Âmbar `#f2b950` |
-| **Vestuário superior** | Blusa/túnica ajustada de gola alta em tricô canelado carmim-bordô profundo | `#8c1d2c` (base) / `#a62639` (luz) |
-| **Arreio & emblema** | Arreio/faixa tática de tecido trançado azul-noite (sem couro); pequena lanterna dourada fosca bordada no peito esquerdo | Azul-noite `#142030` / Lanterna `#f2b950` |
-| **Mãos & corpo inteiro** | Faixas/luvas escuras discretas nas mãos e antebraços; calça e botas escuras quando em corpo inteiro | — |
-| **Ambiente** | Dojo-biblioteca ao anoitecer em armazém de pedra junto ao porto, lanternas âmbar e janelas para o cais | `#0d1520` / `#142030` / `#1c2b3d` |
-| **Calibração** | Acabamento cinematográfico realista AAA em **SDR** (alvo macOS SDR 500 nits, Rec.709 / sRGB — nunca HDR) | `bt709` / sRGB |
+| **Rosto & expressão** | Mulher leste-asiática (~30–32 anos), feições angulosas e marcantes (maçãs do rosto definidas, maxilar fino), olhos castanho-escuros com delineado escuro esfumado limpo, lábios em tom vinho/carmim fosco contido e olhar firme, calmo e enigmático | — |
+| **Cabelo** | *Bob* preto-ébano liso brilhante na altura do queixo, corte assimétrico com franja lateral limpa (sem adorno pendurado no cabelo) | Preto-ébano `#0d0f14` |
+| **Vestuário** | Vestido-suéter *qipao* moderno ajustado de **mangas longas** em tricô canelado **carmim profundo**, gola Mandarin com acabamento preto acetinado, fecho diagonal discreto em nós pretos no peito superior, fendas laterais limpas e cinto fino de couro preto na cintura (sem arnês volumoso no peito, sem faixas de pano no antebraço e **sem armas**) | Carmim `#8c1d2c` / `#a62639` |
+| **Emblema discreto** | Pequeno broche dourado fosco de lanterna preso na borda da gola | Lanterna `#f2b950` |
+| **Acessórios & calçados** | Luvas de couro preto brilhante, meia-calça preta fumê translúcida e **botas de couro preto *over-the-knee* de salto fino com sola carmim** | Couro `#121418` / Sola `#8c1d2c` |
+| **Ambiente & luz** | Fundo neutro escuro de estúdio ou Dojo-Biblioteca ao anoitecer em contraste *noir* frio com luz quente de lanterna apenas ao fundo | `#0d1520` / `#142030` / `#f2b950` |
+| **Calibração** | Renderização 3D fotorrealista de nível AAA em **SDR** (alvo macOS SDR 500 nits, Rec.709 / sRGB — nunca HDR) | `bt709` / sRGB |
 
 ### 1.2 Direção Vocal (PT-BR e EN-US)
 
@@ -65,7 +67,7 @@ O workspace `media-studio/` separa ferramentas de produção de vídeo e geraç�
 - **Parâmetros obrigatórios do pipeline:**
   - `--image-size 2K`, `--thinking-level high` (nunca `low` — retorna `400`), `--output-mime-type image/png` (sem override, opacos retornam `.jpg`). Nunca enviar `max_output_tokens`.
   - Até **14 imagens de referência** por chamada (`-i`).
-  - **Recomposição vertical dedicada (`9:16`):** sempre gerar cena `9:16` dedicada usando `-i kairya_master_16x9.png` — **nunca** recortar (`crop`) uma imagem `16:9`.
+  - **Recomposição vertical dedicada (`9:16`):** sempre gerar cena `9:16` dedicada usando o visual-mestre aprovado `-i kairya_v1_crimson_classic.png` (Fases B/C) — **nunca** recortar (`crop`) uma imagem `16:9`.
   - Recursos `v1beta` (`google-genai >= 3.8.0`): transparência RGBA (`--background transparent`), decomposição em 3–6 camadas em tela cheia, `--task upscale`, `--task svg_layering` e edição por máscara binária (`--mask` / `image_metadata`).
 - **Promoção para o app (`frontend/public/art/`):** redução Lanczos apenas se acima do teto, seguida de `cwebp -q 84 -m 6 -sharp_yuv -metadata none` garantindo `<= 204.800` bytes (200 KB) e zero `EXIF`/`XMP`/`ICC` (`assets.test.ts`).
 
@@ -127,17 +129,20 @@ Spike executado integralmente na branch `wt/pipeline-midia-spike` dentro da meta
 
 | Provedor / Etapa | Chamadas | Consumo / Duração | Custo real |
 |---|---:|---|---:|
-| **Nano Banana 3 (`gemini-nano-banana-3`, 2K PNG)** | 5 concluídas (+1 erro local CLI 20 MB sem custo) | 5 imagens 2K | **`$0,2520`** (`$0,0504/img`) |
+| **Nano Banana 3 (`gemini-nano-banana-3`, 2K PNG)** | 11 concluídas (5 Spike inicial + 6 audition visual `V1–V4`; +1 erro local CLI 20 MB sem custo) | 11 gerações 2K (`5` base + `6` refinamentos de personagem) | **`$0,5544`** (`$0,0504/img`) |
 | **Lyria 3.5 (`lyria-3.5`)** | 1 | `150,05s` MP3 estéreo 44,1 kHz (`dojo_bed.mp3`) | **`$0,0800`** |
 | **Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`)** | 4 (`quizStart` + `quizDone1`, PT/EN) | 4 falas WAV 24 kHz mono (`3,86s`–`5,40s`) | **`$0,0090`** (`$0,00225/fala`) |
 | **Gemini Omni 1.2 Flash (`gemini-omni-1.2-flash`, 1080p)** | 4 (`A1`, `A2`, `B`, `C`) | `21,14s` medidos (`5,035s + 5,035s + 6,037s + 5,035s`) | **`$2,1986`** (`$0,104/s`) |
-| **Total Gemini API** | **14 concluídas** | — | **`$2,5396`** |
+| **Total Gemini API** | **20 concluídas** | — | **`$2,8420`** |
 | **ElevenLabs (`eleven_v4` + `eleven_ttv_v3`)** | 4 falas + 3 prévias audition | 4 falas (`4,40s`–`5,36s`) + 3 prévias (`12,2s`–`15,5s`) | **`158,0` créditos** (`$0,00` extra Gemini) |
 
 ### 5.2 Ativos Gerados & Métricas Técnicas (`ffprobe` / `cwebp` / `ebur128`)
 
-- **5 imagens 2K HQ + WebP (`<= 204.800 B`, zero metadados):**
-  - `kairya_master_16x9`: `6.663.501 B` PNG → `106.998 B` WebP (`1600×900`).
+- **Audition visual `V1–V4` em 2K HQ (`gemini-nano-banana-3`, `1530×2720`, PNG, `$0,3024` nas 6 chamadas):**
+  - Quatro direções visuais geradas a partir de 4 referências de ângulos (`kairya_v1_crimson_classic.png`, `kairya_v2_noir_trench.png`, `kairya_v3_imperial_crimson.png`, `kairya_v4_obsidian_ruby.png`), preservando traços faciais, cabelo *bob* preto e realismo 3D sem armas.
+  - **Aprovado pelo responsável como visual-mestre das Fases B e C:** `media-studio/raw/images/kairya_v1_crimson_classic.png` (`5.209.988 B`, `1530×2720`, **`V1 Clássico`** — vestido-suéter *qipao* carmim de mangas longas, gola Mandarin preta com broche dourado de lanterna, cinto fino, luvas pretas, meia-calça fumê e botas *over-the-knee* com sola carmim).
+- **5 imagens base do Spike inicial 2K HQ + WebP (`<= 204.800 B`, zero metadados):**
+  - `kairya_master_16x9`: `6.663.501 B` PNG → `106.998 B` WebP (`1600×900`, protótipo pré-audition `V1 Clássico` utilizado apenas nos clipes de benchmark `A1`, `A2`, `B` e `C`).
   - `scene_quiz_16x9`: `10.385.884 B` PNG → `194.058 B` WebP (`1600×900`).
   - `scene_quiz_9x16`: `7.131.033 B` PNG → `171.822 B` WebP (`900×1600`, recomposição dedicada com Kairya à mesa de estudo na zona segura central).
   - `scene_missions_16x9`: `7.095.721 B` PNG → `181.406 B` WebP (`1600×900`).

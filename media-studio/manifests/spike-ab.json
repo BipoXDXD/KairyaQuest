@@ -671,12 +671,75 @@
       }
     }
   ],
+  "character_audition_v1_v4": {
+    "model": "gemini-nano-banana-3",
+    "image_size": "2K",
+    "aspect_ratio": "9:16",
+    "thinking_level": "high",
+    "reference_views_count": 4,
+    "calls_succeeded": 6,
+    "estimated_cost_usd": 0.3024,
+    "approved_variant": "V1 Clássico",
+    "approved_master": "media-studio/raw/images/kairya_v1_crimson_classic.png",
+    "calls": [
+      {
+        "step_id": "audition_v1_initial",
+        "response_id": "v1_ChdWc1VmYTVfR0NkMjdpTE1QcTdLOW1BSRIXVnNVZmE1X0dDZDI3aUxNUHE3SzltQUk",
+        "status": "completed_superseded",
+        "size_bytes": 5444230,
+        "estimated_cost_usd": 0.0504
+      },
+      {
+        "step_id": "audition_v2_noir_trench",
+        "response_id": "v1_ChdZTVVmYTVHb0JweWdvX1VQb3Z1TjRRNBIXWU1VZmE1R29CcHlnb19VUG92dU40UTQ",
+        "status": "completed",
+        "path": "media-studio/raw/images/kairya_v2_noir_trench.png",
+        "resolution": "1530x2720",
+        "size_bytes": 5050085,
+        "estimated_cost_usd": 0.0504
+      },
+      {
+        "step_id": "audition_v3_initial",
+        "response_id": "v1_ChdhY1VmYS1mT0ZJM1cwX2dQeE1xRmdBZxIXYWNVZmEtZk9GSTNXMF9nUHhNcUZnQWc",
+        "status": "completed_superseded",
+        "size_bytes": 5512304,
+        "estimated_cost_usd": 0.0504
+      },
+      {
+        "step_id": "audition_v4_obsidian_ruby",
+        "response_id": "v1_ChdjOFVmYThEUUd2U2x5dE1QanJHa2dRTRIXYzhVZmE4RFFHdlNseXRNUGpyR2tnUU0",
+        "status": "completed",
+        "path": "media-studio/raw/images/kairya_v4_obsidian_ruby.png",
+        "resolution": "1530x2720",
+        "size_bytes": 5241236,
+        "estimated_cost_usd": 0.0504
+      },
+      {
+        "step_id": "audition_v1_crimson_classic_approved",
+        "response_id": "v1_Chc4OFVmYThLWkhkT3N1TVlQdmV1NGtBWRIXODhVZmE4S1pIZE9zdU1ZUHZldTRrQVk",
+        "status": "completed_approved_master",
+        "path": "media-studio/raw/images/kairya_v1_crimson_classic.png",
+        "resolution": "1530x2720",
+        "size_bytes": 5209988,
+        "estimated_cost_usd": 0.0504
+      },
+      {
+        "step_id": "audition_v3_imperial_crimson",
+        "response_id": "v1_ChdfY1VmYTZ2MEhNdUR5dE1QM052S2tBVRIXX2NVZmE2djBITXVEeXRNUDNOdktrQVU",
+        "status": "completed",
+        "path": "media-studio/raw/images/kairya_v3_imperial_crimson.png",
+        "resolution": "1530x2720",
+        "size_bytes": 5140640,
+        "estimated_cost_usd": 0.0504
+      }
+    ]
+  },
   "totals": {
-    "gemini_calls_succeeded": 14,
+    "gemini_calls_succeeded": 20,
     "gemini_calls_cli_validation_error": 1,
-    "gemini_estimated_cost_usd": 2.5396,
+    "gemini_estimated_cost_usd": 2.842,
     "gemini_breakdown_usd": {
-      "images_5x_2k": 0.252,
+      "images_11x_2k": 0.5544,
       "music_1x_lyria": 0.08,
       "tts_4x_flash": 0.009,
       "video_4x_omni_1080p_actual_duration": 2.1986
@@ -684,6 +747,6 @@
     "elevenlabs_credits": 158.0,
     "within_target_usd": true,
     "hard_stop_usd": 12.0,
-    "updated_at": "2026-12-14T07:53:00+00:00"
+    "updated_at": "2026-12-14T10:42:00+00:00"
   }
 }

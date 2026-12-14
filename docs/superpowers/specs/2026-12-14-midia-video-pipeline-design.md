@@ -24,17 +24,19 @@ Faltava, porém, uma arquitetura reproduzível para:
 
 A Kairya permanece uma personagem **100% original** — Mestra do Dojo da Lanterna (~31 anos). Nenhum prompt, nome de arquivo, comentário ou documento pode mencionar personagens, jogos ou franquias de terceiros (`tests/unit/test_sem_franquia.py`).
 
-### 2.1 Direção Visual (Evolução Cinematográfica Realista AAA · SDR)
+### 2.1 Direção Visual Aprovada (`V1 Clássico` · Evolução Cinematográfica Realista AAA · SDR)
 
-- **Pessoa e rosto:** mulher leste-asiática (~31 anos), feições marcantes e serenas, olhar firme e enigmático, delineado discreto nos olhos e lábios em tom vinho/carmim contido.
-- **Cabelo e adorno:** cabelo preto-ébano em corte *bob* assimétrico na altura do queixo com franja lateral e presilha discreta de jade com detalhe de lanterna âmbar (`#6fd3a8` / `#f2b950`).
-- **Vestuário (cintura para cima e corpo inteiro):**
-  - Blusa/túnica ajustada de gola alta em tricô canelado carmim-bordô profundo (`#8c1d2c` base / `#a62639` luz).
-  - Arreio/faixa tática de tecido trançado azul-noite (`#142030`) sem couro.
-  - Pequena lanterna dourada fosca (`#f2b950`) bordada no peito esquerdo (fosca, sem brilho artificial exagerado).
-  - Faixas/luvas escuras discretas nas mãos e antebraços (sem armaduras ou fivelas metálicas pesadas); calça e botas escuras em composições de corpo inteiro.
-- **Cenário & Paleta:** Dojo-Biblioteca ao anoitecer em antigo armazém portuário — superfícies `#0d1520` / `#142030` / `#1c2b3d`, lanternas de papel âmbar (`#f2b950` / `#f9dc9c`), acentos pontuais em jade (`#6fd3a8`), janelas altas para o cais ao entardecer.
-- **Acabamento:** cinematográfico realista AAA, calibrado em **SDR** (alvo macOS SDR 500 nits, Rec.709 / sRGB — nunca HDR).
+Visual-mestre aprovado pelo responsável em `media-studio/raw/images/kairya_v1_crimson_classic.png` (`1530×2720`, `2K High`):
+
+- **Pessoa e rosto:** mulher leste-asiática (~30–32 anos), feições angulosas e marcantes (maçãs do rosto definidas, maxilar fino), olhos castanho-escuros com delineado escuro esfumado limpo, lábios em tom vinho/carmim fosco contido, olhar firme, calmo e enigmático.
+- **Cabelo:** *bob* preto-ébano liso brilhante na altura do queixo, corte assimétrico com franja lateral limpa (sem adorno pendurado no cabelo).
+- **Vestuário (`V1 Clássico`):**
+  - Vestido-suéter *qipao* moderno ajustado de **mangas longas** em tricô canelado **carmim profundo** (`#8c1d2c` base / `#a62639` luz), gola Mandarin com acabamento preto acetinado, fecho diagonal discreto em nós pretos no peito superior e fendas laterais limpas.
+  - Pequeno broche dourado fosco de lanterna (`#f2b950`) preso na borda da gola.
+  - Cinto fino de couro preto na cintura (sem arnês volumoso no peito, sem faixas de pano no antebraço e **sem armas**).
+  - Luvas de couro preto brilhante, meia-calça preta fumê translúcida e **botas de couro preto *over-the-knee* de salto fino com sola carmim**.
+- **Cenário & Paleta:** fundo escuro neutro de estúdio ou Dojo-Biblioteca ao anoitecer em contraste *noir* frio (`#0d1520` / `#142030` / `#1c2b3d`), com luz quente de lanterna (`#f2b950` / `#f9dc9c`) apenas ao fundo e acentos pontuais em jade (`#6fd3a8`).
+- **Acabamento:** renderização 3D fotorrealista de nível AAA, calibrada em **SDR** (alvo macOS SDR 500 nits, Rec.709 / sRGB — nunca HDR).
 
 ### 2.2 Direção Vocal (PT-BR e EN-US)
 
@@ -77,7 +79,7 @@ O fluxo de produção separa o **estúdio de mídia (`media-studio/`)** do **bun
 1. **Workspace isolado com saídas pesadas gitignored:** `media-studio/raw/`, `media-studio/out/`, `media-studio/renders/`, `media-studio/.hyperframes/` e `media-studio/node_modules/` ficam fora do Git (`.gitignore`). Versionam-se apenas código, manifestos JSON de auditoria, templates autocontidos e documentação.
 2. **Backend de geração padrão — Google AI Studio (`Paid Tier`, `v1beta`):** selecionado para Fases A e B por simplicidade operacional (`gemini-api` 0.7.0 com keyring local), acesso imediato a `gemini-nano-banana-3`, `gemini-omni-1.2-flash`, `lyria-3.5` e `gemini-3.8-flash-tts`, retenção sem treinamento no Paid Tier e Batch API (`50%` off) para lotes futuros. Migração para **Vertex AI** fica adiada para a Fase C caso surja exigência de VPC-SC, SLA contratual ou CMEK.
 3. **Montagem modular no HyperFrames em vez de extensão até 30s no Omni:** clipes de `4–6s` em 1080p custam fração de uma geração contínua estendida, permitem intercalar UI real do KairyaQuest sem distorção de texto, mantêm ritmo *Calm-Sharp / Premium Dojo* e garantem sincronia frame a frame com áudio/legendas.
-4. **Recomposição vertical dedicada (`9:16`):** tanto na geração (`gemini-nano-banana-3` e `gemini-omni-1.2-flash` com `-i kairya_master_16x9.png`) quanto nos templates HyperFrames (`hero-30s-9x16` e `mission-short-9x16`), o quadro é recomposto dentro de `y=288..1248, x=120..888` com fonte `>= 28px`, nunca recortado lateralmente de `16:9`.
+4. **Recomposição vertical dedicada (`9:16`):** tanto na geração (`gemini-nano-banana-3` e `gemini-omni-1.2-flash` ancorados no visual-mestre aprovado `-i kairya_v1_crimson_classic.png`) quanto nos templates HyperFrames (`hero-30s-9x16` e `mission-short-9x16`), o quadro é recomposto dentro de `y=288..1248, x=120..888` com fonte `>= 28px`, nunca recortado lateralmente de `16:9`.
 5. **Pin explícito `hyperframes@0.10.43`:** o `plugin.json` local declara `"version": "1.0.0"` (inexistente no npm); toda invocação usa `npx --yes hyperframes@0.10.43 <comando>`.
 6. **Entrega SDR Rec.709 verificada no Chrome e `ffprobe`:** toda saída final passa por tagueamento explícito `bt709` (`color_primaries`, `color_transfer`, `color_space`), `yuv420p`, `+faststart` e normalização `-16 LUFS / -1 dBTP` (nunca validada no QuickTime devido ao bug de gama ~1.96).
 
@@ -89,8 +91,8 @@ O fluxo de produção separa o **estúdio de mídia (`media-studio/`)** do **bun
 - Documentação global (`~/.claude/knowledge/media-video-pipeline.md`), spec, plano, `docs/MEDIA_PIPELINE.md` e handoff.
 - Scripts reutilizáveis em `media-studio/scripts/` (`gen_images.py`, `gen_video_omni.py`, `postprocess_media.sh`) e manifesto auditado (`media-studio/manifests/spike-ab.json`).
 - 4 templates editáveis HyperFrames com fontes locais `Alegreya` e `Alegreya Sans` e variáveis parametrizadas (`check --json` com 0 erros).
-- **Spike A/B com teto rígido (`US$ 10–15` máx., alvo `~US$ 2,60`):**
-  - 5 imagens 2K HQ (`kairya_master_16x9.png`, `scene_quiz_16x9.png`, `scene_quiz_9x16.png`, `scene_missions_16x9.png`, `scene_missions_9x16.png`).
+- **Spike A/B + Audition Visual com teto rígido (`US$ 10–15` máx., gasto total `US$ 2,84`):**
+  - 5 imagens base 2K HQ (`kairya_master_16x9.png`, `scene_quiz_16x9.png`, `scene_quiz_9x16.png`, `scene_missions_16x9.png`, `scene_missions_9x16.png`) + 6 gerações 2K da audition visual (`V1–V4`), consolidando **`kairya_v1_crimson_classic.png` (`V1 Clássico`)** como visual-mestre aprovado.
   - 1 trilha `lyria-3.5` (~96 BPM) + comparativo de voz (`gemini-3.8-flash-tts` vs `ElevenLabs` `eleven_v4` + audition Voice Design).
   - 4 clipes `gemini-omni-1.2-flash` 1080p: `A1` (5s 16:9 PT nativo), `A2` (5s 9:16 EN nativo), `B` (6s 16:9 mudo para dublagem ElevenLabs) e `C` (5s 16:9 R2V com recorte 3s de `B`, ou 3 refs de imagem se houver bloqueio regional).
   - Renders reais comparativos (`spike-ab-16x9.mp4` e `spike-ab-9x16.mp4`) inspecionados via `snapshot` e `ffprobe`.
