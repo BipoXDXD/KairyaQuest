@@ -1,0 +1,752 @@
+{
+  "schema_version": 1,
+  "spike": "pipeline-midia-spike-fase-a",
+  "date": "2026-12-14",
+  "budget": {
+    "target_usd": 2.6,
+    "approved_max_usd": 15.0,
+    "hard_stop_usd": 12.0
+  },
+  "pricing_reference_usd": {
+    "gemini-nano-banana-3_2K": 0.0504,
+    "gemini-omni-1.2-flash_1080p_per_sec": 0.104,
+    "gemini-omni-1.2-flash_720p_per_sec": 0.07,
+    "lyria-3.5_track": 0.08,
+    "gemini-3.8-flash-tts_10s": 0.00225
+  },
+  "calls": [
+    {
+      "step_id": "img_kairya_master_16x9",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_ChdGNXdmYThfTUpONjZ4ZElQemZDZXlRZxIXRjV3ZmE4X01KTjY2eGRJUHpmQ2V5UWc",
+      "timestamp": "2026-12-14T07:35:21.667425+00:00",
+      "path": "media-studio/raw/images/kairya_master_16x9.png",
+      "mime_type": "image/png",
+      "size_bytes": 6663501,
+      "aspect_ratio": "16:9",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [],
+      "previous_interaction_id": null,
+      "prompt": "AAA realistic cinematic editorial portrait in 16:9 widescreen, SDR balanced dynamic range, filmic realism. Waist-up shot of an East Asian woman around 31 years old, striking serene facial features, calm enigmatic steady gaze looking directly at the camera, subtle dark eyeliner, muted deep wine-crimson lips resting calmly closed. Jet-black hair in an asymmetric chin-length bob with side-swept bangs held on one side by a small subtle green jade hair clip with a tiny matte amber-gold lantern charm. She wears a fitted high-neck sleeveless ribbed-knit tunic in deep crimson-burgundy (#8c1d2c), layered with a woven midnight-blue (#142030) cross-chest fabric harness and waist sash (pure woven cloth, strictly no leather or metal armor), a small flat matte-gold (#f2b950) embroidered paper lantern emblem on her left chest (matte thread stitching, no glow), and discreet dark charcoal woven fabric wraps around her forearms and hands. Setting: dusk interior of a quiet library-dojo in an old stone warehouse overlooking a harbor—dark slate-blue twilight (#0d1520) through tall mullioned windows behind wooden gallery bookshelves, tatami floor, and warm glowing amber rice-paper lanterns (#f2b950) casting gentle rim lighting across her hair and shoulders. Sharp 50mm cinema lens, shallow depth of field, clean natural skin texture, no text, no logos, no weapons, original character design.",
+      "estimated_cost_usd": 0.0504
+    },
+    {
+      "step_id": "img_scene_quiz_16x9",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_ChdjNXdmYTgzYkhyYS11TVlQbHJXMjZBNBIXYzV3ZmE4M2JIcmEtdU1ZUGxyVzI2QTQ",
+      "timestamp": "2026-12-14T07:36:51.670793+00:00",
+      "path": "media-studio/raw/images/scene_quiz_16x9.png",
+      "mime_type": "image/png",
+      "size_bytes": 10385884,
+      "aspect_ratio": "16:9",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [
+        "frontend/public/art/scenes/hq.webp"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "AAA realistic cinematic interior shot in 16:9 widescreen, SDR balanced dynamic range. Coherent with the library-dojo architecture, stone warehouse walls, wooden gallery railings, bookshelves, tatami floor, hanging amber paper lanterns, and dusk harbor view through tall mullioned windows shown in the reference image. In the quiet foreground on the tatami sits a low dark walnut study table holding a completely blank cream paper sheet (strictly empty paper with zero writing, zero letters, zero symbols), a calligraphy brush resting beside it, a brass-and-glass hourglass with fine golden sand, and a small warm glowing amber paper desk lantern (#f2b950) casting gentle warm light across the wood grain. Deep slate-blue evening ambiance (#0d1520, #142030), tranquil uncluttered composition, strictly no people, no human figures, no text, no logos, no weapons, original design.",
+      "estimated_cost_usd": 0.0504
+    },
+    {
+      "step_id": "img_scene_quiz_9x16_retry_note",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "cli_validation_error",
+      "timestamp": "2026-12-14T07:36:51.760217+00:00",
+      "aspect_ratio": "9:16",
+      "image_size": "2K",
+      "inputs": [
+        "media-studio/raw/images/kairya_master_16x9.png",
+        "media-studio/raw/images/scene_quiz_16x9.png"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Dedicated vertical 9:16 cinematic recomposition (NOT a crop of a horizontal frame), AAA realistic filmic style, SDR balanced dynamic range. Place the exact woman from the first image inside the library-dojo setting from the second image, seated or kneeling calmly beside the low dark walnut study table in the lower-middle third. Keep her face, upper torso, and the study table (blank cream paper sheet, calligraphy brush, brass hourglass, warm amber desk lantern #f2b950) centered within the safe middle vertical band (leaving generous calm negative space at the top 15% and bottom 30% of the frame for vertical UI overlays). Preserve every exact detail of her appearance from the first image: East Asian woman around 31, serene firm gaze toward the camera, subtle eyeliner, muted wine-crimson lips calmly closed, jet-black asymmetric chin-length bob with side bangs and green jade/amber lantern hair clip, deep crimson (#8c1d2c) high-neck ribbed-knit tunic, woven midnight-blue (#142030) cross-chest fabric harness and waist sash (no leather), small flat matte-gold (#f2b950) embroidered lantern on left chest, dark cloth forearm wraps. Tall mullioned harbor dusk window (#0d1520) and wooden bookshelves softly out of focus behind her. Strictly no text, no writing on the paper, no logos, original character design.",
+      "estimated_cost_usd": 0.0,
+      "error": "{\n  \"error\": \"--input[2] \\\"media-studio/raw/images/scene_quiz_16x9.png\\\": cumulative inline inputs (base64 included) exceed this CLI's 20 MB request budget\",\n  \"error_reason\": \"CLI_VALIDATION\",\n  \"error_type\": \"validation_error\",\n  \"exit_code\": 2,\n  \"hints\": [\n    \"Run the command with --help for runnable examples, or --usage for the machine-readable surface\",\n    \"Run \\\"gemini-api files upload media-studio/raw/images/scene_quiz_16x9.png\\\" and pass the returned files/\\u003cid\\u003e instead\"\n  ],\n  \"message\": \"--input[2] \\\"media-studio/raw/images/scene_quiz_16x9.png\\\": cumulative inline inputs (base64 included) exceed this CLI's 20 MB request budget\"\n}"
+    },
+    {
+      "step_id": "img_scene_quiz_9x16",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_ChcwWndmYTU2ekNyVGR5dE1QX0wzR29RRRIXMFp3ZmE1NnpDclRkeXRNUF9MM0dvUUU",
+      "timestamp": "2026-12-14T07:38:44.846821+00:00",
+      "path": "media-studio/raw/images/scene_quiz_9x16.png",
+      "mime_type": "image/png",
+      "size_bytes": 7131033,
+      "aspect_ratio": "9:16",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [
+        "files/y95ejuh3r269",
+        "files/d18mbicpwt3s"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Dedicated vertical 9:16 cinematic recomposition (NOT a crop of a horizontal frame), AAA realistic filmic style, SDR balanced dynamic range. Place the exact woman from the first image inside the library-dojo setting from the second image, seated or kneeling calmly beside the low dark walnut study table in the lower-middle third. Keep her face, upper torso, and the study table (blank cream paper sheet, calligraphy brush, brass hourglass, warm amber desk lantern #f2b950) centered within the safe middle vertical band (leaving generous calm negative space at the top 15% and bottom 30% of the frame for vertical UI overlays). Preserve every exact detail of her appearance from the first image: East Asian woman around 31, serene firm gaze toward the camera, subtle eyeliner, muted wine-crimson lips calmly closed, jet-black asymmetric chin-length bob with side bangs and green jade/amber lantern hair clip, deep crimson (#8c1d2c) high-neck ribbed-knit tunic, woven midnight-blue (#142030) cross-chest fabric harness and waist sash (no leather), small flat matte-gold (#f2b950) embroidered lantern on left chest, dark cloth forearm wraps. Tall mullioned harbor dusk window (#0d1520) and wooden bookshelves softly out of focus behind her. Strictly no text, no writing on the paper, no logos, original character design.",
+      "estimated_cost_usd": 0.0504
+    },
+    {
+      "step_id": "img_scene_missions_16x9",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_ChdCNTBmYTlYWkQ3V0Mxc2dQb3VmVTRBaxIXQjUwZmE5WFpEN1dDMXNnUG91ZlU0QWs",
+      "timestamp": "2026-12-14T07:39:27.042654+00:00",
+      "path": "media-studio/raw/images/scene_missions_16x9.png",
+      "mime_type": "image/png",
+      "size_bytes": 7095721,
+      "aspect_ratio": "16:9",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [
+        "files/y95ejuh3r269",
+        "frontend/public/art/scenes/hq.webp"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "AAA realistic cinematic shot in 16:9 widescreen, SDR balanced dynamic range. The exact woman from the first image stands on the raised wooden gallery walkway of the dusk library-dojo from the second image, overlooking the tatami hall and tall mullioned harbor windows (#0d1520). Framed in three-quarter medium waist-up profile facing diagonally down the wooden gallery study corridor while glancing calmly partway toward the viewer, holding a warm glowing amber wooden-and-rice-paper hand lantern (#f2b950) that casts golden amber light along a receding line of warm lanterns down the wooden bookshelf gallery path. Preserve every exact character detail from the first image: East Asian woman around 31, serene composed expression, muted wine-crimson lips closed, jet-black asymmetric chin-length bob with side bangs and green jade/amber lantern hair clip, deep crimson (#8c1d2c) high-neck ribbed-knit tunic, woven midnight-blue (#142030) cross-chest fabric harness and waist sash (no leather), small flat matte-gold (#f2b950) embroidered lantern on left chest, dark cloth forearm wraps. Deep slate-blue evening shadows balanced by warm amber lantern rim light, shallow cinematic depth of field, strictly no text, no logos, no weapons, original character design.",
+      "estimated_cost_usd": 0.0504
+    },
+    {
+      "step_id": "img_scene_missions_9x16",
+      "kind": "image",
+      "model": "gemini-nano-banana-3",
+      "status": "completed",
+      "response_id": "v1_ChdPcDBmYTVmeUN1M2h5dE1Qc3JfVzRRMBIXT3AwZmE1ZnlDdTNoeXRNUHNyX1c0UTA",
+      "timestamp": "2026-12-14T07:40:49.919785+00:00",
+      "path": "media-studio/raw/images/scene_missions_9x16.png",
+      "mime_type": "image/png",
+      "size_bytes": 6853044,
+      "aspect_ratio": "9:16",
+      "image_size": "2K",
+      "thinking_level": "high",
+      "inputs": [
+        "files/y95ejuh3r269",
+        "media-studio/raw/images/scene_missions_16x9.png"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Dedicated vertical 9:16 cinematic recomposition (NOT a crop), AAA realistic filmic style, SDR balanced dynamic range. Recompose the exact character from the first image and the wooden gallery study corridor scene from the second image for vertical 9:16 framing. Keep her upper body, calm face, and the warm glowing amber hand lantern (#f2b950) cleanly inside the middle vertical safe zone (leaving clean uncluttered dark slate-blue wooden ceiling/beams in the top 15% and wooden gallery floor/railing in the bottom 30% for vertical captions and UI). Preserve every exact character detail from the first image: East Asian woman around 31, serene confident gaze, muted wine-crimson lips closed, jet-black asymmetric chin-length bob with side bangs and green jade/amber lantern hair clip, deep crimson (#8c1d2c) high-neck ribbed-knit tunic, woven midnight-blue (#142030) cross-chest fabric harness and waist sash (no leather), small flat matte-gold (#f2b950) embroidered lantern on left chest, dark cloth forearm wraps. Tall bookshelves and hanging warm amber lanterns recede down the gallery corridor past dusk harbor windows (#0d1520). Strictly no text, no logos, no weapons, original character design.",
+      "estimated_cost_usd": 0.0504
+    },
+    {
+      "step_id": "vid_a1_omni_pt_16x9",
+      "kind": "video",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "v1_ChdHNTRmYTdHbER1THIxc2dQblpxZGdRbxIXRzU0ZmE3R2xEdUxyMXNnUG5acWRnUW8",
+      "timestamp": "2026-12-14T07:44:11.027373+00:00",
+      "path": "media-studio/raw/video/clip_a1_pt_16x9.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 7589396,
+      "aspect_ratio": "16:9",
+      "resolution": "1080p",
+      "requested_duration_s": 5,
+      "inputs": [
+        "files/y95ejuh3r269"
+      ],
+      "resolved_inputs": [
+        "files/y95ejuh3r269"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Use this image as the starting frame. Single continuous unbroken 16:9 cinematic shot with no scene cuts. Subtle slow camera push-in toward the woman as warm amber lantern light flickers gently in the dusk library-dojo behind her. She maintains calm, steady eye contact with natural micro-expressions and subtle blinking, speaking directly to the camera with accurate natural lip-sync in Brazilian Portuguese: \"Simulado aberto. Responde com calma, uma pergunta de cada vez.\" Voice: soft, grounded low-mid contralto female voice, measured and controlled unhurried cadence, dry quiet confidence and contained warmth. Audio: her clear spoken Portuguese voice, soft subtle lantern crackle and distant quiet harbor dusk ambiance only, no background music. Keep her face, asymmetric chin-length black bob, jade lantern hair clip, deep crimson ribbed-knit tunic, midnight-blue woven fabric harness, matte-gold embroidered lantern emblem, and dark cloth forearm wraps identical to the starting frame.",
+      "ffprobe": {
+        "duration_s": 5.034667,
+        "size_bytes": 7589396,
+        "bit_rate": 12059420,
+        "video": {
+          "codec": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.5236
+    },
+    {
+      "step_id": "vid_a2_omni_en_9x16",
+      "kind": "video",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "v1_ChdUWjRmYTc2VEhQek15dE1QbklpU2dRZxIXVFo0ZmE3NlRIUHpNeXRNUG5JaVNnUWc",
+      "timestamp": "2026-12-14T07:45:27.759405+00:00",
+      "path": "media-studio/raw/video/clip_a2_en_9x16.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 7409655,
+      "aspect_ratio": "9:16",
+      "resolution": "1080p",
+      "requested_duration_s": 5,
+      "inputs": [
+        "files/f79xzvmeejwd",
+        "files/y95ejuh3r269"
+      ],
+      "resolved_inputs": [
+        "files/f79xzvmeejwd",
+        "files/y95ejuh3r269"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Use the first image as the starting frame, and use the second image strictly as a character face and wardrobe consistency reference (not as an ending keyframe). Single continuous unbroken vertical 9:16 cinematic shot with no scene cuts. Subtle slow camera push-in across the low dark walnut study table as warm desk lantern light softly illuminates the blank paper, calligraphy brush, and brass hourglass. Keep her face and torso centered inside the middle vertical safe zone. She looks calmly toward the camera with poised, serene expression and natural blinking, speaking with clear accurate lip-sync in neutral North American English: \"Your practice test is open. Take it calmly, one question at a time.\" Voice: soft, grounded low-mid contralto female voice, measured unhurried pacing, dry quiet confidence and contained warmth. Audio: her clear spoken English voice and subtle warm lantern ambiance only, no background music.",
+      "ffprobe": {
+        "duration_s": 5.034667,
+        "size_bytes": 7409655,
+        "bit_rate": 11773815,
+        "video": {
+          "codec": "h264",
+          "width": 1080,
+          "height": 1920,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.5236
+    },
+    {
+      "step_id": "vid_b_omni_silent_16x9",
+      "kind": "video",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "v1_ChdtWjRmYS15QktaLWh1TVlQODhpTnFBOBIXbVo0ZmEteUJLWi1odU1ZUDg4aU5xQTg",
+      "timestamp": "2026-12-14T07:46:47.192588+00:00",
+      "path": "media-studio/raw/video/clip_b_silent_16x9.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 8993769,
+      "aspect_ratio": "16:9",
+      "resolution": "1080p",
+      "requested_duration_s": 6,
+      "inputs": [
+        "files/bh8mte8vuq9d",
+        "files/y95ejuh3r269"
+      ],
+      "resolved_inputs": [
+        "files/bh8mte8vuq9d",
+        "files/y95ejuh3r269"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Use the first image as the starting frame, and use the second image strictly as a character face and wardrobe consistency reference (not as an ending keyframe). Single continuous unbroken 16:9 cinematic shot with no scene cuts. Standing on the wooden gallery walkway of the dusk library-dojo holding the warm glowing amber hand lantern, she calmly turns her head and shoulders smoothly toward the camera, settling into a poised, quietly confident closed-lip half-smile with steady eyes and natural gentle breathing. Camera executes a smooth, slow lateral glide and subtle push-in as warm lantern light illuminates her face and hair. Strictly keep her mouth closed throughout—she does not speak. Audio: No dialogue. No speech. No music. Soft lantern crackle and distant night rain outside the harbor windows only.",
+      "ffprobe": {
+        "duration_s": 6.037333,
+        "size_bytes": 8993769,
+        "bit_rate": 11917539,
+        "video": {
+          "codec": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.6278
+    },
+    {
+      "step_id": "vid_c_omni_r2v_16x9",
+      "kind": "video",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "v1_ChdNcDhmYS1pLU5xR0ppTE1QeU5YRHFBdxIXTXA4ZmEtaS1OcUdKaUxNUHlOWERxQXc",
+      "timestamp": "2026-12-14T07:49:49.180414+00:00",
+      "path": "media-studio/raw/video/clip_c_r2v_16x9.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 7251184,
+      "aspect_ratio": "16:9",
+      "resolution": "1080p",
+      "requested_duration_s": 5,
+      "inputs": [
+        "files/y95ejuh3r269",
+        "media-studio/raw/video/clipB_ref3s.mp4"
+      ],
+      "resolved_inputs": [
+        "files/y95ejuh3r269",
+        "files/2r8n0eeltpwq"
+      ],
+      "previous_interaction_id": null,
+      "prompt": "Reference-to-video generation: the woman shown in the reference image walks calmly along the raised wooden gallery walkway of the dusk library-dojo carrying a warm glowing amber paper hand lantern, matching the smooth lateral camera glide, warm lantern illumination, and calm poised head turn from the reference video. Use the reference image and reference video strictly as character, wardrobe, lighting, and motion guides rather than literal starting frames. Single continuous unbroken 16:9 cinematic shot with no scene cuts. Preserve her exact face, jet-black asymmetric chin-length bob, jade/amber hair clip, deep crimson high-neck ribbed-knit tunic, midnight-blue woven fabric harness, matte-gold embroidered lantern emblem, and dark cloth forearm wraps. Audio: No dialogue. No speech. Soft wooden footsteps, gentle paper lantern ambiance, and quiet dusk harbor rain only.",
+      "ffprobe": {
+        "duration_s": 5.034667,
+        "size_bytes": 7251184,
+        "bit_rate": 11522007,
+        "video": {
+          "codec": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "audio_metrics": {
+        "integrated_lufs": -34.9,
+        "true_peak_dbfs": -9.1
+      },
+      "estimated_cost_usd": 0.5236
+    },
+    {
+      "step_id": "music_lyria_dojo_bed",
+      "kind": "music",
+      "model": "lyria-3.5",
+      "status": "completed",
+      "response_id": "v1_ChdRcHdmYTV1TEpLS2x5dE1Qam9ETmlROBIXUXB3ZmE1dUxKS0tseXRNUGpvRE5pUTg",
+      "timestamp": "2026-12-14T07:35:45+00:00",
+      "path": "media-studio/raw/audio/dojo_bed.mp3",
+      "mime_type": "audio/mpeg",
+      "note": "CLI --out dojo_bed.wav recebeu audio/mpeg (extension_mismatch); renomeado localmente para dojo_bed.mp3.",
+      "size_bytes": 3608905,
+      "ffprobe": {
+        "duration_s": 150.047292,
+        "codec": "mp3",
+        "sample_rate": 44100,
+        "channels": 2,
+        "bit_rate": 192414
+      },
+      "audio_metrics": {
+        "integrated_lufs": -11.8,
+        "true_peak_dbfs": 0.0
+      },
+      "prompt": "Calm nocturnal dojo-library ambient instrumental music, 96 BPM, warm plucked koto and soft felt piano, subtle wooden percussion and gentle low warm pad, tranquil focused study atmosphere, strictly instrumental, no vocals, no singing, clean studio mix",
+      "estimated_cost_usd": 0.08
+    },
+    {
+      "step_id": "tts_gemini_quizStart_pt",
+      "kind": "tts",
+      "model": "gemini-3.8-flash-tts",
+      "status": "completed",
+      "timestamp": "2026-12-14T07:35:52+00:00",
+      "path": "media-studio/raw/audio/tts_gemini_quizStart_pt.wav",
+      "mime_type": "audio/wav",
+      "size_bytes": 261200,
+      "language": "pt-BR",
+      "voice": "pt-br-tutor-10",
+      "style": "soft low-mid contralto register, measured and controlled pacing, dry quiet confidence, contained warmth",
+      "text": "Simulado aberto. Responde com calma, uma pergunta de cada vez.",
+      "usage": {
+        "prompt_tokens": 16,
+        "thoughts_tokens": 0,
+        "output_tokens": 132,
+        "total_tokens": 148
+      },
+      "ffprobe": {
+        "duration_s": 5.28,
+        "codec": "pcm_s16le",
+        "sample_rate": 24000,
+        "channels": 1
+      },
+      "audio_metrics": {
+        "integrated_lufs": -23.0,
+        "true_peak_dbfs": -4.6
+      },
+      "estimated_cost_usd": 0.00225
+    },
+    {
+      "step_id": "tts_gemini_quizStart_en",
+      "kind": "tts",
+      "model": "gemini-3.8-flash-tts",
+      "status": "completed",
+      "timestamp": "2026-12-14T07:35:59+00:00",
+      "path": "media-studio/raw/audio/tts_gemini_quizStart_en.wav",
+      "mime_type": "audio/wav",
+      "size_bytes": 266960,
+      "language": "en-US",
+      "voice": "en-us-assistant-1",
+      "style": "soft low-mid contralto register, measured and controlled pacing, dry quiet confidence, contained warmth",
+      "text": "Your practice test is open. Take it calmly, one question at a time.",
+      "usage": {
+        "prompt_tokens": 17,
+        "thoughts_tokens": 0,
+        "output_tokens": 135,
+        "total_tokens": 152
+      },
+      "ffprobe": {
+        "duration_s": 5.4,
+        "codec": "pcm_s16le",
+        "sample_rate": 24000,
+        "channels": 1
+      },
+      "audio_metrics": {
+        "integrated_lufs": -25.6,
+        "true_peak_dbfs": -7.0
+      },
+      "estimated_cost_usd": 0.00225
+    },
+    {
+      "step_id": "tts_gemini_quizDone1_pt",
+      "kind": "tts",
+      "model": "gemini-3.8-flash-tts",
+      "status": "completed",
+      "timestamp": "2026-12-14T07:36:06+00:00",
+      "path": "media-studio/raw/audio/tts_gemini_quizDone1_pt.wav",
+      "mime_type": "audio/wav",
+      "size_bytes": 193040,
+      "language": "pt-BR",
+      "voice": "pt-br-tutor-10",
+      "style": "soft low-mid contralto register, measured and controlled pacing, dry quiet confidence, contained warmth",
+      "text": "Simulado concluído. Agora você sabe o que já está firme.",
+      "usage": {
+        "prompt_tokens": 15,
+        "thoughts_tokens": 0,
+        "output_tokens": 97,
+        "total_tokens": 112
+      },
+      "ffprobe": {
+        "duration_s": 3.86,
+        "codec": "pcm_s16le",
+        "sample_rate": 24000,
+        "channels": 1
+      },
+      "audio_metrics": {
+        "integrated_lufs": -23.9,
+        "true_peak_dbfs": -6.8
+      },
+      "estimated_cost_usd": 0.00225
+    },
+    {
+      "step_id": "tts_gemini_quizDone1_en",
+      "kind": "tts",
+      "model": "gemini-3.8-flash-tts",
+      "status": "completed",
+      "timestamp": "2026-12-14T07:36:13+00:00",
+      "path": "media-studio/raw/audio/tts_gemini_quizDone1_en.wav",
+      "mime_type": "audio/wav",
+      "size_bytes": 200240,
+      "language": "en-US",
+      "voice": "en-us-assistant-1",
+      "style": "soft low-mid contralto register, measured and controlled pacing, dry quiet confidence, contained warmth",
+      "text": "Practice test done. Now you know what already holds.",
+      "usage": {
+        "prompt_tokens": 12,
+        "thoughts_tokens": 0,
+        "output_tokens": 101,
+        "total_tokens": 113
+      },
+      "ffprobe": {
+        "duration_s": 4.01,
+        "codec": "pcm_s16le",
+        "sample_rate": 24000,
+        "channels": 1
+      },
+      "audio_metrics": {
+        "integrated_lufs": -20.8,
+        "true_peak_dbfs": -4.4
+      },
+      "estimated_cost_usd": 0.00225
+    }
+  ],
+  "elevenlabs": {
+    "status": "completed_via_coordinator",
+    "flow_id": "tABNeT1fXkJXhWnNHyGC",
+    "total_credits": 158.0,
+    "items": [
+      {
+        "id": "el_kairya_pt_quizStart",
+        "model": "eleven_v4",
+        "voice_id": "ammaQj63LoLEE4PB1dxU",
+        "generation_id": "4P1m1sVWW11p3vdgky01",
+        "tags": "[deep voice] [softly]",
+        "credits": 42.0,
+        "path": "media-studio/raw/audio/el_kairya_pt_quizStart.mp3",
+        "duration_s": 5.36,
+        "size_bytes": 104104,
+        "integrated_lufs": -20.4,
+        "true_peak_dbfs": -3.7
+      },
+      {
+        "id": "el_kairya_pt_quizDone1",
+        "model": "eleven_v4",
+        "voice_id": "ammaQj63LoLEE4PB1dxU",
+        "generation_id": "8egeMxOAfcoMx5eoLbhG",
+        "tags": "[warmly] [softly]",
+        "credits": 37.0,
+        "path": "media-studio/raw/audio/el_kairya_pt_quizDone1.mp3",
+        "duration_s": 4.96,
+        "size_bytes": 97417,
+        "integrated_lufs": -19.9,
+        "true_peak_dbfs": -4.3
+      },
+      {
+        "id": "el_kairya_en_quizStart",
+        "model": "eleven_v4",
+        "voice_id": "nDPrY1ROoHMmgN9arroD",
+        "generation_id": "A7jdmZR6l086Hy7QezDt",
+        "tags": "[deep voice] [softly]",
+        "credits": 44.0,
+        "path": "media-studio/raw/audio/el_kairya_en_quizStart.mp3",
+        "duration_s": 5.12,
+        "size_bytes": 99924,
+        "integrated_lufs": -23.3,
+        "true_peak_dbfs": -4.4
+      },
+      {
+        "id": "el_kairya_en_quizDone1",
+        "model": "eleven_v4",
+        "voice_id": "nDPrY1ROoHMmgN9arroD",
+        "generation_id": "LUzWOHpCGJEu0vF3m1oX",
+        "tags": "[warmly] [softly]",
+        "credits": 35.0,
+        "path": "media-studio/raw/audio/el_kairya_en_quizDone1.mp3",
+        "duration_s": 4.4,
+        "size_bytes": 88640,
+        "integrated_lufs": -20.8,
+        "true_peak_dbfs": -7.6
+      },
+      {
+        "id": "el_audition_contralto_pt_0",
+        "model": "eleven_ttv_v3",
+        "kind": "voice_design_preview",
+        "generated_voice_id": "yxMsAWJwcoeNSU0pYE3Y",
+        "path": "media-studio/raw/audio/el_audition_contralto_pt_0.mp3",
+        "duration_s": 12.199167,
+        "size_bytes": 292824,
+        "integrated_lufs": -21.5,
+        "true_peak_dbfs": -4.2
+      },
+      {
+        "id": "el_audition_contralto_pt_1",
+        "model": "eleven_ttv_v3",
+        "kind": "voice_design_preview",
+        "generated_voice_id": "CpPNsoq6Tr74BwrtIaE0",
+        "path": "media-studio/raw/audio/el_audition_contralto_pt_1.mp3",
+        "duration_s": 15.490583,
+        "size_bytes": 371818,
+        "integrated_lufs": -19.5,
+        "true_peak_dbfs": -4.1
+      },
+      {
+        "id": "el_audition_contralto_pt_2",
+        "model": "eleven_ttv_v3",
+        "kind": "voice_design_preview",
+        "generated_voice_id": "zzGM3LdSbBjn8LZj0kok",
+        "path": "media-studio/raw/audio/el_audition_contralto_pt_2.mp3",
+        "duration_s": 14.680792,
+        "size_bytes": 352383,
+        "integrated_lufs": -19.4,
+        "true_peak_dbfs": -4.2
+      }
+    ]
+  },
+  "postprocessed": [
+    {
+      "kind": "r2v_ref_clip",
+      "path": "media-studio/raw/video/clipB_ref3s.mp4",
+      "duration_s": 3.0,
+      "resolution": "1280x720",
+      "size_bytes": 1774586
+    },
+    {
+      "kind": "webp_image",
+      "path": "media-studio/out/kairya_master_16x9.webp",
+      "resolution": "1600x900",
+      "size_bytes": 106998,
+      "metadata_profiles": "none"
+    },
+    {
+      "kind": "webp_image",
+      "path": "media-studio/out/scene_quiz_16x9.webp",
+      "resolution": "1600x900",
+      "size_bytes": 194058,
+      "metadata_profiles": "none"
+    },
+    {
+      "kind": "webp_image",
+      "path": "media-studio/out/scene_quiz_9x16.webp",
+      "resolution": "900x1600",
+      "size_bytes": 171822,
+      "metadata_profiles": "none"
+    },
+    {
+      "kind": "webp_image",
+      "path": "media-studio/out/scene_missions_16x9.webp",
+      "resolution": "1600x900",
+      "size_bytes": 181406,
+      "metadata_profiles": "none"
+    },
+    {
+      "kind": "webp_image",
+      "path": "media-studio/out/scene_missions_9x16.webp",
+      "resolution": "900x1600",
+      "size_bytes": 145416,
+      "metadata_profiles": "none"
+    },
+    {
+      "kind": "contact_sheet",
+      "path": "media-studio/out/clip_a1_pt_16x9_sheet.png",
+      "grid": "4x3",
+      "size_bytes": 2339134
+    },
+    {
+      "kind": "contact_sheet",
+      "path": "media-studio/out/clip_a2_en_9x16_sheet.png",
+      "grid": "4x3",
+      "size_bytes": 7321274
+    },
+    {
+      "kind": "contact_sheet",
+      "path": "media-studio/out/clip_b_silent_16x9_sheet.png",
+      "grid": "4x3",
+      "size_bytes": 2762193
+    },
+    {
+      "kind": "contact_sheet",
+      "path": "media-studio/out/clip_c_r2v_16x9_sheet.png",
+      "grid": "4x3",
+      "size_bytes": 2518584
+    },
+    {
+      "kind": "video_master_rec709",
+      "path": "media-studio/out/clip_a1_pt_16x9_master.mp4",
+      "resolution": "1920x1080",
+      "duration_s": 5.1,
+      "size_bytes": 6067007,
+      "color_space": "bt709",
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_range": "tv",
+      "integrated_lufs": -15.5,
+      "true_peak_dbfs": -2.3
+    },
+    {
+      "kind": "video_web_rec709",
+      "path": "media-studio/out/clip_a1_pt_16x9_web.mp4",
+      "resolution": "1280x720",
+      "duration_s": 5.1,
+      "size_bytes": 851978,
+      "color_space": "bt709",
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_range": "tv"
+    },
+    {
+      "kind": "video_audio_norm16",
+      "path": "media-studio/out/clip_a1_pt_16x9_norm16.mp4",
+      "resolution": "1920x1080",
+      "duration_s": 5.1,
+      "size_bytes": 6610456
+    },
+    {
+      "kind": "audio_inapp_norm18_batch",
+      "dir": "media-studio/out/audio/",
+      "count": 8,
+      "files": {
+        "el_kairya_pt_quizStart_norm18.mp3": { "size_bytes": 40333, "integrated_lufs": -17.3, "true_peak_dbfs": -1.9 },
+        "el_kairya_pt_quizDone1_norm18.mp3": { "size_bytes": 36780, "integrated_lufs": -18.0, "true_peak_dbfs": -2.9 },
+        "el_kairya_en_quizStart_norm18.mp3": { "size_bytes": 38661, "integrated_lufs": -17.7, "true_peak_dbfs": -2.0 },
+        "el_kairya_en_quizDone1_norm18.mp3": { "size_bytes": 31973, "integrated_lufs": -18.2, "true_peak_dbfs": -5.5 },
+        "tts_gemini_quizStart_pt_norm18.mp3": { "size_bytes": 42422, "integrated_lufs": -17.9, "true_peak_dbfs": -1.7 },
+        "tts_gemini_quizDone1_pt_norm18.mp3": { "size_bytes": 31137, "integrated_lufs": -18.4, "true_peak_dbfs": -1.8 },
+        "tts_gemini_quizStart_en_norm18.mp3": { "size_bytes": 43258, "integrated_lufs": -18.2, "true_peak_dbfs": -1.9 },
+        "tts_gemini_quizDone1_en_norm18.mp3": { "size_bytes": 31973, "integrated_lufs": -18.1, "true_peak_dbfs": -1.9 }
+      }
+    }
+  ],
+  "character_audition_v1_v4": {
+    "model": "gemini-nano-banana-3",
+    "image_size": "2K",
+    "aspect_ratio": "9:16",
+    "thinking_level": "high",
+    "reference_views_count": 4,
+    "calls_succeeded": 6,
+    "estimated_cost_usd": 0.3024,
+    "approved_variant": "V1 Clássico",
+    "approved_master": "media-studio/raw/images/kairya_v1_crimson_classic.png",
+    "calls": [
+      {
+        "step_id": "audition_v1_initial",
+        "response_id": "v1_ChdWc1VmYTVfR0NkMjdpTE1QcTdLOW1BSRIXVnNVZmE1X0dDZDI3aUxNUHE3SzltQUk",
+        "status": "completed_superseded",
+        "size_bytes": 5444230,
+        "estimated_cost_usd": 0.0504
+      },
+      {
+        "step_id": "audition_v2_noir_trench",
+        "response_id": "v1_ChdZTVVmYTVHb0JweWdvX1VQb3Z1TjRRNBIXWU1VZmE1R29CcHlnb19VUG92dU40UTQ",
+        "status": "completed",
+        "path": "media-studio/raw/images/kairya_v2_noir_trench.png",
+        "resolution": "1530x2720",
+        "size_bytes": 5050085,
+        "estimated_cost_usd": 0.0504
+      },
+      {
+        "step_id": "audition_v3_initial",
+        "response_id": "v1_ChdhY1VmYS1mT0ZJM1cwX2dQeE1xRmdBZxIXYWNVZmEtZk9GSTNXMF9nUHhNcUZnQWc",
+        "status": "completed_superseded",
+        "size_bytes": 5512304,
+        "estimated_cost_usd": 0.0504
+      },
+      {
+        "step_id": "audition_v4_obsidian_ruby",
+        "response_id": "v1_ChdjOFVmYThEUUd2U2x5dE1QanJHa2dRTRIXYzhVZmE4RFFHdlNseXRNUGpyR2tnUU0",
+        "status": "completed",
+        "path": "media-studio/raw/images/kairya_v4_obsidian_ruby.png",
+        "resolution": "1530x2720",
+        "size_bytes": 5241236,
+        "estimated_cost_usd": 0.0504
+      },
+      {
+        "step_id": "audition_v1_crimson_classic_approved",
+        "response_id": "v1_Chc4OFVmYThLWkhkT3N1TVlQdmV1NGtBWRIXODhVZmE4S1pIZE9zdU1ZUHZldTRrQVk",
+        "status": "completed_approved_master",
+        "path": "media-studio/raw/images/kairya_v1_crimson_classic.png",
+        "resolution": "1530x2720",
+        "size_bytes": 5209988,
+        "estimated_cost_usd": 0.0504
+      },
+      {
+        "step_id": "audition_v3_imperial_crimson",
+        "response_id": "v1_ChdfY1VmYTZ2MEhNdUR5dE1QM052S2tBVRIXX2NVZmE2djBITXVEeXRNUDNOdktrQVU",
+        "status": "completed",
+        "path": "media-studio/raw/images/kairya_v3_imperial_crimson.png",
+        "resolution": "1530x2720",
+        "size_bytes": 5140640,
+        "estimated_cost_usd": 0.0504
+      }
+    ]
+  },
+  "totals": {
+    "gemini_calls_succeeded": 20,
+    "gemini_calls_cli_validation_error": 1,
+    "gemini_estimated_cost_usd": 2.842,
+    "gemini_breakdown_usd": {
+      "images_11x_2k": 0.5544,
+      "music_1x_lyria": 0.08,
+      "tts_4x_flash": 0.009,
+      "video_4x_omni_1080p_actual_duration": 2.1986
+    },
+    "elevenlabs_credits": 158.0,
+    "within_target_usd": true,
+    "hard_stop_usd": 12.0,
+    "updated_at": "2026-12-14T10:42:00+00:00"
+  }
+}

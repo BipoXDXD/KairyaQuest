@@ -1,0 +1,263 @@
+<!doctype html>
+<html
+  lang="pt-BR"
+  data-composition-variables='[
+    {"id":"brand_name","type":"string","label":"Marca","default":"KairyaQuest"},
+    {"id":"color_canvas","type":"color","label":"Fundo Canvas","default":"#0d1520"},
+    {"id":"color_surface","type":"color","label":"Superfície","default":"#142030"},
+    {"id":"color_raised","type":"color","label":"Superfície Elevada","default":"#1c2b3d"},
+    {"id":"color_lantern","type":"color","label":"Lanterna Âmbar","default":"#f2b950"},
+    {"id":"color_jade","type":"color","label":"Jade Sucesso","default":"#6fd3a8"},
+    {"id":"color_crimson","type":"color","label":"Carmim Kairya","default":"#8c1d2c"},
+    {"id":"color_ink","type":"color","label":"Texto Principal","default":"#e6ebf1"},
+    {"id":"color_muted","type":"color","label":"Texto Secundário","default":"#a9b6c6"},
+    {"id":"sfx_hook_src","type":"string","label":"SFX Abertura","default":"assets/audio/lantern_lit.mp3"},
+    {"id":"sfx_ui_src","type":"string","label":"SFX Interface","default":"assets/audio/panel_open.mp3"},
+    {"id":"sfx_xp_src","type":"string","label":"SFX Ganho XP","default":"assets/audio/level_up.mp3"},
+    {"id":"voiceover_src","type":"string","label":"Voz Kairya","default":"assets/audio/greet_morning_1.mp3"},
+    {"id":"sfx_end_src","type":"string","label":"SFX Encerramento","default":"assets/audio/focus_chime.mp3"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>KairyaQuest — Hero 30s (9:16)</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      @font-face {
+        font-family: "Alegreya";
+        font-style: normal;
+        font-weight: 500 700;
+        font-display: swap;
+        src: url("assets/fonts/alegreya-latin-ext.woff2") format("woff2");
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+      @font-face {
+        font-family: "Alegreya";
+        font-style: normal;
+        font-weight: 500 700;
+        font-display: swap;
+        src: url("assets/fonts/alegreya-latin.woff2") format("woff2");
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      @font-face {
+        font-family: "Alegreya Sans";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("assets/fonts/alegreya-sans-400-latin-ext.woff2") format("woff2");
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+      @font-face {
+        font-family: "Alegreya Sans";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("assets/fonts/alegreya-sans-400-latin.woff2") format("woff2");
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      @font-face {
+        font-family: "Alegreya Sans";
+        font-style: normal;
+        font-weight: 700;
+        font-display: swap;
+        src: url("assets/fonts/alegreya-sans-700-latin-ext.woff2") format("woff2");
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+      @font-face {
+        font-family: "Alegreya Sans";
+        font-style: normal;
+        font-weight: 700;
+        font-display: swap;
+        src: url("assets/fonts/alegreya-sans-700-latin.woff2") format("woff2");
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: #0d1520;
+        color: #e6ebf1;
+        font-family: "Alegreya Sans", system-ui, sans-serif;
+      }
+
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        background: #0d1520;
+        overflow: hidden;
+      }
+
+      .clip {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="30"
+      data-fps="30"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="hook"
+        class="clip"
+        data-composition-id="hook"
+        data-composition-src="compositions/hook.html"
+        data-start="0"
+        data-duration="4"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 1"
+      ></div>
+
+      <div
+        id="dojo-world"
+        class="clip"
+        data-composition-id="dojo-world"
+        data-composition-src="compositions/dojo-world.html"
+        data-start="4"
+        data-duration="5"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 2"
+      ></div>
+
+      <div
+        id="ui-proof"
+        class="clip"
+        data-composition-id="ui-proof"
+        data-composition-src="compositions/ui-proof.html"
+        data-start="9"
+        data-duration="10"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 3"
+      ></div>
+
+      <div
+        id="kairya-payoff"
+        class="clip"
+        data-composition-id="kairya-payoff"
+        data-composition-src="compositions/kairya-payoff.html"
+        data-start="19"
+        data-duration="6"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 4"
+      ></div>
+
+      <div
+        id="end-card"
+        class="clip"
+        data-composition-id="end-card"
+        data-composition-src="compositions/end-card.html"
+        data-start="25"
+        data-duration="5"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 5"
+      ></div>
+
+      <div
+        id="captions"
+        class="clip"
+        data-composition-id="captions"
+        data-composition-src="compositions/captions.html"
+        data-start="0"
+        data-duration="30"
+        data-track-index="1"
+        data-track-kind="captions"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 20; pointer-events: none"
+      ></div>
+
+      <audio
+        id="sfx-hook"
+        class="clip"
+        src="assets/audio/lantern_lit.mp3"
+        data-var-src="sfx_hook_src"
+        data-start="0.15"
+        data-duration="1.75"
+        data-volume="0.55"
+        data-fade-out="0.2"
+        data-track-index="2"
+      ></audio>
+
+      <audio
+        id="sfx-ui"
+        class="clip"
+        src="assets/audio/panel_open.mp3"
+        data-var-src="sfx_ui_src"
+        data-start="9.1"
+        data-duration="1.45"
+        data-volume="0.55"
+        data-track-index="2"
+      ></audio>
+
+      <audio
+        id="sfx-xp"
+        class="clip"
+        src="assets/audio/level_up.mp3"
+        data-var-src="sfx_xp_src"
+        data-start="14.0"
+        data-duration="2.0"
+        data-volume="0.6"
+        data-track-index="2"
+      ></audio>
+
+      <audio
+        id="sfx-end"
+        class="clip"
+        src="assets/audio/focus_chime.mp3"
+        data-var-src="sfx_end_src"
+        data-start="25.1"
+        data-duration="2.0"
+        data-volume="0.6"
+        data-fade-out="0.3"
+        data-track-index="2"
+      ></audio>
+
+      <audio
+        id="voice-kairya"
+        class="clip"
+        src="assets/audio/greet_morning_1.mp3"
+        data-var-src="voiceover_src"
+        data-start="19.3"
+        data-duration="2.9"
+        data-volume="0.95"
+        data-track-index="3"
+      ></audio>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

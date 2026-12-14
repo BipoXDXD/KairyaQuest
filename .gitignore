@@ -67,3 +67,10 @@ assets-src/audio/raw/
 # Instruções locais de agentes (não versionadas no repositório).
 AGENTS.md
 GEMINI.md
+
+# ---- Media Studio (ativos brutos, saídas, renders e caches locais) ----
+media-studio/raw/
+media-studio/out/
+media-studio/renders/
+media-studio/.hyperframes/
+media-studio/node_modules/

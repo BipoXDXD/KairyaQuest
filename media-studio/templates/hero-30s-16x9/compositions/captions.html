@@ -1,0 +1,107 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Alegreya Sans";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-sans-700-latin-ext.woff2") format("woff2");
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "Alegreya Sans";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-sans-700-latin.woff2") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: visible;
+      background: transparent;
+      font-family: "Alegreya Sans", system-ui, sans-serif;
+    }
+
+    .cap-group {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 84px;
+      display: flex;
+      justify-content: center;
+      overflow: visible;
+    }
+
+    .cap-pill {
+      max-width: 1480px;
+      padding: 12px 28px;
+      border-radius: 10px;
+      background: rgba(13, 21, 32, 0.88);
+      border: 1px solid #2a3b50;
+      color: #e6ebf1;
+      font-size: 36px;
+      font-weight: 700;
+      line-height: 1.25;
+      text-align: center;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="captions"
+    data-width="1920"
+    data-height="1080"
+    data-composition-variables='[
+      {"id":"cap_1_text","type":"string","label":"Legenda 1 (PT/EN)","default":"Estudar é treinar: postura, repetição e descanso."},
+      {"id":"cap_2_text","type":"string","label":"Legenda 2 (PT/EN)","default":"Sem sobrecarga — apenas o passo de hoje na trilha."},
+      {"id":"cap_3_text","type":"string","label":"Legenda 3 (PT/EN)","default":"Conclua missões, ganhe XP real e teste com simulados."},
+      {"id":"cap_4_text","type":"string","label":"Legenda 4 (PT/EN)","default":"Kairya acompanha o ritmo com clareza e sem culpa."}
+    ]'
+  >
+    <div id="cap-g1" class="cap-group">
+      <span class="cap-pill" data-var-text="cap_1_text">Estudar é treinar: postura, repetição e descanso.</span>
+    </div>
+    <div id="cap-g2" class="cap-group">
+      <span class="cap-pill" data-var-text="cap_2_text">Sem sobrecarga — apenas o passo de hoje na trilha.</span>
+    </div>
+    <div id="cap-g3" class="cap-group">
+      <span class="cap-pill" data-var-text="cap_3_text">Conclua missões, ganhe XP real e teste com simulados.</span>
+    </div>
+    <div id="cap-g4" class="cap-group">
+      <span class="cap-pill" data-var-text="cap_4_text">Kairya acompanha o ritmo com clareza e sem culpa.</span>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const cues = [
+      { id: "#cap-g1", start: 0.3, end: 3.7 },
+      { id: "#cap-g2", start: 4.3, end: 8.7 },
+      { id: "#cap-g3", start: 9.4, end: 18.6 },
+      { id: "#cap-g4", start: 19.3, end: 24.6 },
+    ];
+
+    for (const cue of cues) {
+      gsap.set(cue.id, { opacity: 0, visibility: "hidden" });
+      tl.set(cue.id, { visibility: "visible" }, cue.start);
+      tl.fromTo(
+        cue.id,
+        { opacity: 0 },
+        { opacity: 1, duration: 0.18, ease: "power2.out" },
+        cue.start
+      );
+      tl.to(
+        cue.id,
+        { opacity: 0, duration: 0.12, ease: "power2.in" },
+        cue.end - 0.12
+      );
+      tl.set(cue.id, { opacity: 0, visibility: "hidden" }, cue.end);
+    }
+
+    window.__timelines = window.__timelines || {};
+    window.__timelines["captions"] = tl;
+  </script>
+</template>

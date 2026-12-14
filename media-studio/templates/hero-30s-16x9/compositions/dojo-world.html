@@ -1,0 +1,304 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Alegreya";
+      font-style: normal;
+      font-weight: 500 700;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-latin-ext.woff2") format("woff2");
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "Alegreya";
+      font-style: normal;
+      font-weight: 500 700;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-latin.woff2") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: "Alegreya Sans";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-sans-400-latin-ext.woff2") format("woff2");
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "Alegreya Sans";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-sans-400-latin.woff2") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: "Alegreya Sans";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-sans-700-latin-ext.woff2") format("woff2");
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "Alegreya Sans";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-sans-700-latin.woff2") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0d1520;
+      color: #e6ebf1;
+      font-family: "Alegreya Sans", system-ui, sans-serif;
+    }
+
+    .world-stage {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    .world-bg-wrap {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    .world-bg-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .world-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        105deg,
+        rgba(13, 21, 32, 0.94) 0%,
+        rgba(20, 32, 48, 0.82) 45%,
+        rgba(13, 21, 32, 0.25) 100%
+      );
+    }
+
+    .world-panel {
+      position: absolute;
+      left: 120px;
+      top: 220px;
+      width: 820px;
+      display: flex;
+      flex-direction: column;
+      gap: 26px;
+      z-index: 2;
+    }
+
+    .world-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      align-self: flex-start;
+      padding: 8px 20px;
+      border-radius: 999px;
+      background: #142030;
+      border: 1px solid #6fd3a8;
+      color: #6fd3a8;
+      font-size: 28px;
+      font-weight: 700;
+    }
+
+    .world-title {
+      font-family: "Alegreya", Georgia, serif;
+      font-weight: 700;
+      font-size: 74px;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      color: #e6ebf1;
+    }
+
+    .world-accent {
+      color: #f2b950;
+    }
+
+    .world-trail {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      margin-top: 8px;
+      padding: 20px 26px;
+      background: #142030;
+      border: 1px solid #2a3b50;
+      border-radius: 10px;
+    }
+
+    .trail-step {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 28px;
+      font-weight: 700;
+      color: #e6ebf1;
+    }
+
+    .trail-node {
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      background: #1c2b3d;
+      border: 2px solid #697b91;
+    }
+
+    .trail-node--done {
+      background: #6fd3a8;
+      border-color: #6fd3a8;
+    }
+
+    .trail-node--active {
+      background: #f2b950;
+      border-color: #f9dc9c;
+    }
+
+    .trail-line {
+      width: 48px;
+      height: 3px;
+      background: #2a3b50;
+      border-radius: 999px;
+    }
+
+    .world-dip {
+      position: absolute;
+      inset: 0;
+      background: #0d1520;
+      z-index: 6;
+      pointer-events: none;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="dojo-world"
+    data-width="1920"
+    data-height="1080"
+    data-composition-variables='[
+      {"id":"world_bg_src","type":"image","label":"Cenário Trilha","default":"assets/art/campaigns.webp"},
+      {"id":"world_tag","type":"string","label":"Selo Trilha","default":"Campanhas · Trilha de 7 dias"},
+      {"id":"world_headline","type":"string","label":"Título Trilha","default":"Sem culpa. Sem ruído."},
+      {"id":"world_accent","type":"string","label":"Complemento Trilha","default":"Só o plano da semana."},
+      {"id":"step_1_label","type":"string","label":"Marco 1","default":"Hoje"},
+      {"id":"step_2_label","type":"string","label":"Marco 2","default":"Revisão"},
+      {"id":"step_3_label","type":"string","label":"Marco 3","default":"Marco 3x"}
+    ]'
+  >
+    <div id="world-stage" class="world-stage">
+      <div id="world-bg-wrap" class="world-bg-wrap" data-layout-allow-overflow>
+        <img
+          id="world-bg-img"
+          class="world-bg-img"
+          src="assets/art/campaigns.webp"
+          data-var-src="world_bg_src"
+          alt="Trilha de pedra iluminada por lanternas de papel rumo ao porto"
+        />
+      </div>
+      <div class="world-scrim"></div>
+
+      <div class="world-panel">
+        <div id="world-tag" class="world-tag" data-var-text="world_tag">Campanhas · Trilha de 7 dias</div>
+        <h2 id="world-title" class="world-title">
+          <span data-var-text="world_headline">Sem culpa. Sem ruído.</span><br />
+          <span class="world-accent" data-var-text="world_accent">Só o plano da semana.</span>
+        </h2>
+        <div id="world-trail" class="world-trail">
+          <div id="tstep-1" class="trail-step">
+            <span class="trail-node trail-node--done"></span>
+            <span data-var-text="step_1_label">Hoje</span>
+          </div>
+          <div class="trail-line"></div>
+          <div id="tstep-2" class="trail-step">
+            <span id="tnode-2" class="trail-node trail-node--active"></span>
+            <span data-var-text="step_2_label">Revisão</span>
+          </div>
+          <div class="trail-line"></div>
+          <div id="tstep-3" class="trail-step">
+            <span id="tnode-3" class="trail-node"></span>
+            <span data-var-text="step_3_label">Marco 3x</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="world-dip" class="world-dip"></div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Entrada via wipe horizontal Calm-Sharp
+    tl.fromTo(
+      "#world-stage",
+      { clipPath: "inset(0 100% 0 0)" },
+      { clipPath: "inset(0 0% 0 0)", duration: 0.45, ease: "expo.out" },
+      0
+    );
+
+    tl.fromTo(
+      "#world-bg-wrap",
+      { scale: 1.0, x: 14 },
+      { scale: 1.07, x: -20, duration: 5.0, ease: "power2.inOut" },
+      0
+    );
+
+    tl.fromTo(
+      "#world-tag",
+      { opacity: 0, x: -24 },
+      { opacity: 1, x: 0, duration: 0.4, ease: "power4.out" },
+      0.2
+    );
+
+    tl.fromTo(
+      "#world-title",
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.45, ease: "expo.out" },
+      0.4
+    );
+
+    tl.fromTo(
+      "#world-trail",
+      { opacity: 0, y: 20 },
+      { opacity: 1, y: 0, duration: 0.45, ease: "power4.out" },
+      1.15
+    );
+
+    // Marco 2 acende para jade no meio da cena
+    tl.fromTo(
+      "#tnode-2",
+      { backgroundColor: "#f2b950", borderColor: "#f9dc9c" },
+      { backgroundColor: "#6fd3a8", borderColor: "#6fd3a8", duration: 0.3, ease: "power2.out" },
+      2.6
+    );
+
+    // Marco 3 destaca como próximo objetivo em lanterna
+    tl.fromTo(
+      "#tnode-3",
+      { backgroundColor: "#1c2b3d", borderColor: "#697b91" },
+      { backgroundColor: "#f2b950", borderColor: "#f9dc9c", duration: 0.3, ease: "power2.out" },
+      3.1
+    );
+
+    // Dip breve (35%) antes da transição para UI Proof
+    tl.fromTo(
+      "#world-dip",
+      { opacity: 0 },
+      { opacity: 0.35, duration: 0.2, ease: "power3.in" },
+      4.8
+    );
+
+    window.__timelines = window.__timelines || {};
+    window.__timelines["dojo-world"] = tl;
+  </script>
+</template>

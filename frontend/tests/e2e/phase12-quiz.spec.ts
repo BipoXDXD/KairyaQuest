@@ -350,6 +350,10 @@ for (const { name, width, height } of VIEWPORTS) {
         // Diário mostra a linha de simulados e Kairya recebe recent_quizzes sem perguntas/gabaritos.
         await page.getByTestId('nav-journal').click()
         const weekSummary = page.getByTestId('week-summary')
+        // Às segundas-feiras o Diário abre em "Semana passada" (weekly.py); garante "Esta semana".
+        const thisWeekButton = weekSummary.getByRole('button', { name: 'Esta semana' })
+        await thisWeekButton.click()
+        await expect(thisWeekButton).toHaveAttribute('aria-pressed', 'true')
         await expect(weekSummary).toContainText('1 simulado: 7 certas, 2 parciais e 1 errada')
         await expectFitsAndAccessible(page)
 

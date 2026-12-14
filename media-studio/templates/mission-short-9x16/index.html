@@ -1,0 +1,151 @@
+<!doctype html>
+<html
+  lang="pt-BR"
+  data-composition-variables='[
+    {"id":"brand_name","type":"string","label":"Marca","default":"KairyaQuest"},
+    {"id":"sfx_open_src","type":"string","label":"SFX Abertura","default":"assets/audio/panel_open.mp3"},
+    {"id":"sfx_cta_src","type":"string","label":"SFX CTA","default":"assets/audio/lantern_lit.mp3"},
+    {"id":"voiceover_src","type":"string","label":"Voz Missão","default":"assets/audio/mission_done_1.mp3"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>KairyaQuest — Mission Short (9:16)</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: #0d1520;
+      }
+
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        background: #0d1520;
+        overflow: hidden;
+      }
+
+      .clip {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="10"
+      data-fps="30"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="mission-stage"
+        class="clip"
+        data-composition-id="mission-stage"
+        data-composition-src="compositions/mission-stage.html"
+        data-start="0"
+        data-duration="7.5"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 1"
+      ></div>
+
+      <div
+        id="cta-end"
+        class="clip"
+        data-composition-id="cta-end"
+        data-composition-src="compositions/cta-end.html"
+        data-start="7.5"
+        data-duration="2.5"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 2"
+      ></div>
+
+      <div
+        id="lower-third"
+        class="clip"
+        data-composition-id="lower-third"
+        data-composition-src="compositions/lower-third.html"
+        data-start="0.4"
+        data-duration="6.9"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 10; pointer-events: none"
+      ></div>
+
+      <div
+        id="captions"
+        class="clip"
+        data-composition-id="captions"
+        data-composition-src="compositions/captions.html"
+        data-start="0"
+        data-duration="10"
+        data-track-index="2"
+        data-track-kind="captions"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 20; pointer-events: none"
+      ></div>
+
+      <audio
+        id="sfx-open"
+        class="clip"
+        src="assets/audio/panel_open.mp3"
+        data-var-src="sfx_open_src"
+        data-start="0.35"
+        data-duration="1.45"
+        data-volume="0.55"
+        data-track-index="3"
+      ></audio>
+
+      <audio
+        id="sfx-cta"
+        class="clip"
+        src="assets/audio/lantern_lit.mp3"
+        data-var-src="sfx_cta_src"
+        data-start="7.55"
+        data-duration="1.75"
+        data-volume="0.6"
+        data-fade-out="0.25"
+        data-track-index="3"
+      ></audio>
+
+      <audio
+        id="voice-mission"
+        class="clip"
+        src="assets/audio/mission_done_1.mp3"
+        data-var-src="voiceover_src"
+        data-start="0.6"
+        data-duration="3.0"
+        data-volume="0.95"
+        data-track-index="4"
+      ></audio>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,155 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Alegreya";
+      font-style: normal;
+      font-weight: 500 700;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-latin-ext.woff2") format("woff2");
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "Alegreya";
+      font-style: normal;
+      font-weight: 500 700;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-latin.woff2") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: "Alegreya Sans";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-sans-400-latin-ext.woff2") format("woff2");
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "Alegreya Sans";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-sans-400-latin.woff2") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: "Alegreya Sans";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-sans-700-latin-ext.woff2") format("woff2");
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "Alegreya Sans";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("assets/fonts/alegreya-sans-700-latin.woff2") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: transparent;
+      font-family: "Alegreya Sans", system-ui, sans-serif;
+    }
+
+    /* Posicionado acima da faixa de legendas (bottom 84px) */
+    .lt-card {
+      position: absolute;
+      left: 96px;
+      bottom: 184px;
+      display: flex;
+      align-items: stretch;
+      background: rgba(20, 32, 48, 0.94);
+      border: 1px solid #697b91;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .lt-bar {
+      width: 10px;
+      background: linear-gradient(180deg, #f2b950 0%, #8c1d2c 100%);
+      flex-shrink: 0;
+    }
+
+    .lt-body {
+      padding: 20px 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .lt-title {
+      font-family: "Alegreya", Georgia, serif;
+      font-weight: 700;
+      font-size: 44px;
+      line-height: 1.12;
+      color: #e6ebf1;
+    }
+
+    .lt-sub {
+      font-size: 30px;
+      color: #f2b950;
+      font-weight: 700;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="lower-third"
+    data-width="1920"
+    data-height="1080"
+    data-composition-variables='[
+      {"id":"lt_title","type":"string","label":"Título Lower-Third","default":"Missão do Dia: Revisão Ativa"},
+      {"id":"lt_subtitle","type":"string","label":"Subtítulo Lower-Third","default":"Bloco focado de 25 min · Critério claro e verificável"}
+    ]'
+  >
+    <div id="lt-card" class="lt-card" data-layout-allow-caption-zone>
+      <div id="lt-bar" class="lt-bar"></div>
+      <div class="lt-body">
+        <h2 id="lt-title" class="lt-title" data-var-text="lt_title">Missão do Dia: Revisão Ativa</h2>
+        <p id="lt-sub" class="lt-sub" data-var-text="lt_subtitle">
+          Bloco focado de 25 min · Critério claro e verificável
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    tl.fromTo(
+      "#lt-card",
+      { clipPath: "inset(0 100% 0 0)", opacity: 0 },
+      { clipPath: "inset(0 0% 0 0)", opacity: 1, duration: 0.45, ease: "expo.out" },
+      0
+    );
+
+    tl.fromTo(
+      "#lt-title",
+      { opacity: 0, x: -16 },
+      { opacity: 1, x: 0, duration: 0.38, ease: "power4.out" },
+      0.14
+    );
+
+    tl.fromTo(
+      "#lt-sub",
+      { opacity: 0 },
+      { opacity: 1, duration: 0.35, ease: "power2.out" },
+      0.32
+    );
+
+    tl.to(
+      "#lt-card",
+      { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.28, ease: "power3.in" },
+      6.55
+    );
+
+    window.__timelines = window.__timelines || {};
+    window.__timelines["lower-third"] = tl;
+  </script>
+</template>
