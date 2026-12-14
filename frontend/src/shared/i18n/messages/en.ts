@@ -85,6 +85,13 @@ export const en = {
   'kairya.lines.checkin_prompt_1': 'How about one short step right now to pick up the pace?',
   'kairya.lines.journal_milestone_1':
     'Another milestone logged in the journal. You can see the progress.',
+  'kairya.lines.quiz_start_1': 'Practice test open. Take it calmly, one question at a time.',
+  'kairya.lines.quiz_time_up_1': "Time's up. Let's look at what you've already built.",
+  'kairya.lines.quiz_grading_1':
+    'Now compare with the answers. Mark yourself honestly, not harshly.',
+  'kairya.lines.quiz_done_1': 'Practice test done. Now you know what already holds.',
+  'kairya.lines.quiz_done_2': 'Done. Every answer today shows where to go next.',
+  'kairya.lines.quiz_requeued_1': "Those cards are back today. One at a time, they'll settle.",
   'kairya.face.neutral': 'Kairya, calm, hands joined in front',
   'kairya.face.listening': 'Kairya listens, head tilted, hand on her chin',
   'kairya.face.thinking': 'Kairya thinks, eyes up, fingers on her jade clip',

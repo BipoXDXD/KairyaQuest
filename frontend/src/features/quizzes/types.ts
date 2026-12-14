@@ -9,6 +9,7 @@ import type { CardRead } from '../flashcards'
 
 export type QuizMark = 'correct' | 'partial' | 'wrong'
 export type QuizQuestionCount = 10 | 20 | 30
+export type QuizMoment = 'quizStart' | 'quizTimeUp' | 'quizGrading' | 'quizDone' | 'quizRequeued'
 
 export interface QuizCounts {
   correct: number
@@ -140,5 +141,6 @@ export interface QuizPanelProps {
   onReward: () => void
   onCreateCards: () => void
   onOpenSubjects: () => void
+  onMoment?: (moment: QuizMoment) => void
   ref?: Ref<QuizPanelHandle>
 }

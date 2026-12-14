@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import {
   CardEditor,
@@ -12,7 +12,8 @@ import {
   type FlashcardsStudyStatus,
   type FlashcardsSyncStatus,
 } from '../features/flashcards'
-import { QuizPanel, type QuizPanelHandle } from '../features/quizzes'
+import { useKairya } from '../features/kairya'
+import { QuizPanel, type QuizMoment, type QuizPanelHandle } from '../features/quizzes'
 import { useAiQuota } from '../shared/ai'
 import { useT } from '../shared/i18n/useT'
 import type { SessionScope } from '../shared/types/account'
@@ -71,6 +72,11 @@ export function Flashcards({
   ref,
 }: FlashcardsPageProps) {
   const t = useT()
+  const { dispatch } = useKairya()
+  const handleQuizMoment = useCallback(
+    (topic: QuizMoment) => dispatch({ type: 'say', topic }),
+    [dispatch],
+  )
   const [section, setSection] = useState<FlashcardsSection>(
     initialSection ?? (initialDeckId !== null ? 'study' : 'library'),
   )
@@ -180,7 +186,7 @@ export function Flashcards({
   return (
     <section data-testid="flashcards" className="min-w-0">
       <AreaHero
-        scene="flashcards"
+        scene={section === 'quiz' ? 'quiz' : 'flashcards'}
         headingId={FLASHCARDS_HEADING_ID}
         title={t('flashcards.page.title')}
         note={t('flashcards.page.subtitle')}
@@ -388,6 +394,7 @@ export function Flashcards({
               // O rascunho do editor fica como está: pode haver um cartão pela metade.
               onCreateCards={() => openSection('editor')}
               onOpenSubjects={() => onOpenSubjects?.()}
+              onMoment={handleQuizMoment}
             />
           </div>
         )}

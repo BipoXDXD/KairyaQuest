@@ -79,6 +79,16 @@
       url('/art/scenes/flashcards.webp');
   }
 
+  .area-hero--quiz {
+    background-image:
+      linear-gradient(
+        90deg,
+        color-mix(in oklab, var(--ink-950) 90%, transparent),
+        color-mix(in oklab, var(--ink-950) 20%, transparent)
+      ),
+      url('/art/scenes/quiz.webp');
+  }
+
   .area-hero--subjects {
     background-image:
       linear-gradient(

@@ -8,7 +8,7 @@ import type {
 } from './events'
 
 /**
- * As 47 falas gravadas, por grupo. A ordem dos grupos define a de `LINE_IDS`;
+ * As 53 falas gravadas, por grupo. A ordem dos grupos define a de `LINE_IDS`;
  * o texto de cada id mora no catálogo, em `kairya.lines.<id>`.
  */
 export const LINE_GROUPS = {
@@ -38,6 +38,11 @@ export const LINE_GROUPS = {
   cosmeticEquipped: ['cosmetic_equipped_1'],
   checkinPrompt: ['checkin_prompt_1'],
   journalMilestone: ['journal_milestone_1'],
+  quizStart: ['quiz_start_1'],
+  quizTimeUp: ['quiz_time_up_1'],
+  quizGrading: ['quiz_grading_1'],
+  quizDone: ['quiz_done_1', 'quiz_done_2'],
+  quizRequeued: ['quiz_requeued_1'],
 } as const satisfies Record<string, readonly [string, ...string[]]>
 
 export type LineGroup = keyof typeof LINE_GROUPS
@@ -93,6 +98,11 @@ const SAY_GROUP: Readonly<Record<SayTopic, LineGroup>> = {
   cosmeticEquipped: 'cosmeticEquipped',
   checkinPrompt: 'checkinPrompt',
   journalMilestone: 'journalMilestone',
+  quizStart: 'quizStart',
+  quizTimeUp: 'quizTimeUp',
+  quizGrading: 'quizGrading',
+  quizDone: 'quizDone',
+  quizRequeued: 'quizRequeued',
 }
 
 /** A chave do catálogo com o texto da fala. */

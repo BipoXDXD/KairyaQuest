@@ -17,6 +17,7 @@ export const ART = {
     hq: '/art/scenes/hq.webp',
     campaigns: '/art/scenes/campaigns.webp',
     flashcards: '/art/scenes/flashcards.webp',
+    quiz: '/art/scenes/quiz.webp',
     subjects: '/art/scenes/subjects.webp',
     journal: '/art/scenes/journal.webp',
     drafts: '/art/scenes/drafts.webp',

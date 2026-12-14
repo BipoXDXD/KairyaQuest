@@ -38,7 +38,8 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 | M1.2      | `eleven_v4` | Kairya EN | 06/12/2026 | `focus_paused_1`, `focus_resumed_1`, `flashcards_done_1`, `flashcards_done_2` | 1 por fala | 251       |
 | F3        | `eleven_v4` | Kairya EN | 06/12/2026 | `deck_imported_1`, `prefs_saved_1`                                            | 1 por fala | 149       |
 | Fase 7    | `eleven_v4` | Kairya EN | 08/12/2026 | `subject_unlocked_1`, `subject_mastered_1`, `cosmetic_equipped_1`, `checkin_prompt_1`, `journal_milestone_1` | 1 por fala | 315       |
-| **Total** |             |           |            | **47**                                                                        |            | **2.729** |
+| Fase 12 (B.1) | `eleven_v4` | Kairya EN | 14/12/2026 | `quiz_start_1`, `quiz_time_up_1`, `quiz_grading_1`, `quiz_done_1`, `quiz_done_2`, `quiz_requeued_1` | 1 por fala | 192       |
+| **Total** |             |           |            | **53**                                                                        |            | **2.921** |
 
 - **Texto:** o de `kairya.lines.<id>` no catálogo EN, com a tag de direção
   `[warmly]` no início, que combina com a §6 de `docs/kairya/voz.md`. A tag
@@ -54,6 +55,7 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 - **Arquivos:** `frontend/public/audio/en/<id>.mp3`, um por `LineId`.
 - **Lote F3 (06/12/2026, `eleven_v4`, `[warmly]`):** `deck_imported_1` (gen `IOnIti1mdvgmA6ZcKzsZ`, flow `SzpzTOZ07SWS3EOJT4wH`, 75 cr, 4,18 s / 33.436 bytes após `encode-audio.sh` com `trim`); `prefs_saved_1` (gen `dDqyLi8srdRzBHbPZEbo`, flow `I0gUsDNbDByA2mQXMAEh`, 74 cr, 4,55 s / 36.362 bytes após `encode-audio.sh` com `trim`).
 - **Lote Fase 7 (08/12/2026, `eleven_v4`, `[warmly]`):** `subject_unlocked_1` (gen `RoXbqOVMWBab7dSZDOtU`, flow `GGLghoWvW0Ncb05kaYFn`, 63 cr, 29.048 bytes), `subject_mastered_1` (gen `1gAnKtT5pqZjUV91JHSp`, flow `PEjTuyvCpAniuT6boDLW`, 66 cr, 35.526 bytes), `cosmetic_equipped_1` (gen `waPVJkvuSXUFA5nlHawg`, flow `mJMLhAk5v3BejwHVZQrJ`, 47 cr, 24.659 bytes), `checkin_prompt_1` (gen `zBaAcvMUfqRTJGL74cOh`, flow `dJCoC5iaSwwZm7y57nzc`, 64 cr, 29.884 bytes), `journal_milestone_1` (gen `0GKSkj6TWh25D5OI0iGO`, flow `13qkhWIO40p4Y6jfFRu1`, 75 cr, 32.391 bytes).
+- **Lote Fase 12 / B.1 (14/12/2026, `eleven_v4`, `[warmly]`, flow `aNum0eK9HsTxN7QQfVGO`):** medição prévia com `quiz_start_1` (gen `5FiexgqV4OobSAGfv49y`, 34 cr, 4,57 s / 36.571 bytes) seguida das 5 restantes: `quiz_time_up_1` (gen `v8RazURY9mg72nCWf1XF`, 30 cr, 3,11 s / 24.868 bytes), `quiz_grading_1` (gen `6LaqZW9J98473xsPWZzL`, 37 cr, 4,78 s / 38.243 bytes), `quiz_done_1` (gen `64eoD5vIydfOeUo5HVkE`, 30 cr, 4,00 s / 31.973 bytes), `quiz_done_2` (gen `Uqr0fLX4gxVzWy9jpIY3`, 28 cr, 3,71 s / 29.675 bytes) e `quiz_requeued_1` (gen `q6HgdXfRzLhzVB0MqzcR`, 33 cr, 3,94 s / 31.555 bytes). QA automática (`creative_transcribe_audio`, `eleven_scribe_v1`, 0 cr) aprovou 6/6 na primeira tomada, sem refação.
 - **Escuta do dono:** pendente, uma amostra por categoria.
 
 ### 2.2 Falas PT
@@ -65,12 +67,13 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 | M1.2      | `eleven_v4` | Kairya PT | 06/12/2026 | `focus_paused_1`, `focus_resumed_1`, `flashcards_done_1`, `flashcards_done_2` | 1 por fala | 232       |
 | F3        | `eleven_v4` | Kairya PT | 06/12/2026 | `deck_imported_1`, `prefs_saved_1`                                            | 1 por fala | 170       |
 | Fase 7    | `eleven_v4` | Kairya PT | 08/12/2026 | `subject_unlocked_1`, `subject_mastered_1`, `cosmetic_equipped_1`, `checkin_prompt_1`, `journal_milestone_1` | 1 por fala | 326       |
-| **Total** |             |           |            | **47**                                                                        |            | **2.640** |
+| Fase 12 (B.1) | `eleven_v4` | Kairya PT | 14/12/2026 | `quiz_start_1`, `quiz_time_up_1`, `quiz_grading_1`, `quiz_done_1`, `quiz_done_2`, `quiz_requeued_1` | 1 por fala | 196       |
+| **Total** |             |           |            | **53**                                                                        |            | **2.836** |
 
 - **Texto:** o de `kairya.lines.<id>` no catálogo PT, com uma tag de direção no
   início. `[excited]` nas comemorações (`mission_done_*`,
   `weekly_trial_done_*`, `level_up_*`, `achievement_*`, `streak_kept_*`,
-  `flashcards_done_*`), para
+  `flashcards_done_*`, `quiz_done_*`), para
   a empolgação real que o dono pediu na §6.2 de `docs/kairya/voz.md`;
   `[warmly]` em todas as outras (`focus_paused_1`, `focus_resumed_1` inclusas). A tag entra na contagem de caracteres cobrada.
 - **Autorização:** o dono deu o OK da medição e do lote junto com a escolha da
@@ -87,8 +90,9 @@ com o modelo de TTS, a data, o custo real e os arquivos produzidos.
 - **Arquivos:** `frontend/public/audio/pt-BR/<id>.mp3`, um por `LineId`.
 - **Lote F3 (06/12/2026, `eleven_v4`, `[warmly]`):** `deck_imported_1` (gen `DLXjpgso1bMqHP6p3bLi`, flow `fYp8Izud6raC1JhxTTAs`, 87 cr, 4,83 s / 38.661 bytes após `encode-audio.sh` com `trim`); `prefs_saved_1` (gen `Z1yGMbym2glELGDz0KXn`, flow `tWnPrAHUWmT8GibKHmK2`, 83 cr, 5,22 s / 41.795 bytes após `encode-audio.sh` com `trim`).
 - **Lote Fase 7 (08/12/2026, `eleven_v4`, `[warmly]` / `[excited]` em `subject_mastered_1`):** `subject_unlocked_1` (gen `m3IKOxgy2ADJnGs4HAvb`, flow `rkBVyqYEXfB7iDOpayiO`, 68 cr, 40.542 bytes), `subject_mastered_1` (gen `jEZXpJqFlkvNpv7bA4D0`, flow `hCxEvBW6sHL2Cg8bURi2`, 63 cr, 34.063 bytes), `cosmetic_equipped_1` (gen `eKYYgjLlHAIyiHHDLvsJ`, flow `8Toy9PHLGHAwqTfHvj82`, 53 cr, 27.794 bytes), `checkin_prompt_1` (gen `yeqoh79iAe2VDPX73ZwU`, flow `KoiDvuvswl764GN3KUze`, 59 cr, 24.868 bytes), `journal_milestone_1` (gen `82zWsl4FonyKYxkTftld`, flow `1V7ODLh5xw3sGimK310T`, 68 cr, 34.481 bytes).
+- **Lote Fase 12 / B.1 (14/12/2026, `eleven_v4`, `[warmly]` / `[excited]` em `quiz_done_*`, flow `aNum0eK9HsTxN7QQfVGO`):** medição prévia com `quiz_start_1` (gen `1b5YZNcFOGwM3LKpy3uI`, 35 cr, 4,68 s / 37.407 bytes) seguida das 5 restantes: `quiz_time_up_1` (gen `TgDGRqJlRo1bRX6l6TGL`, 29 cr, 3,27 s / 26.122 bytes), `quiz_grading_1` (gen `M8JA83gnuOfgbNyHMoCf`, 36 cr, 4,83 s / 38.661 bytes), `quiz_done_1` (gen `1qPy5e2tLWnlfAaim7v9`, 33 cr, 4,34 s / 34.690 bytes, `[excited]`), `quiz_done_2` (gen `faXRugknFFALnhWMComT`, 31 cr, 3,71 s / 29.675 bytes, `[excited]`) e `quiz_requeued_1` (gen `MW3DD6UnCufXWLkDzXrS`, 32 cr, 4,13 s / 33.018 bytes). QA automática (`creative_transcribe_audio`, `eleven_scribe_v1`, 0 cr) aprovou 6/6 na primeira tomada, sem refação.
 - **Escuta do dono:** feita em 10/11/2026, uma amostra por categoria. As 36
-  falas PT foram aprovadas.
+  falas PT foram aprovadas (escuta das 6 falas do simulado pendente).
 
 ### 2.3 Efeitos
 
@@ -161,6 +165,6 @@ conquista, depois o efeito do tipo da missão (`lantern_lit` na diária,
 
 | Item     | Créditos |
 | -------- | -------- |
-| Falas EN | 2.729    |
-| Falas PT | 2.640    |
+| Falas EN | 2.921    |
+| Falas PT | 2.836    |
 | Efeitos  | 544      |

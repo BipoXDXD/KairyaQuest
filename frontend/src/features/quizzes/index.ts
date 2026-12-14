@@ -6,6 +6,7 @@ export type {
   QuizCompleted,
   QuizCompletion,
   QuizGrading,
+  QuizMoment,
   QuizOptions,
   QuizPanelHandle,
   QuizPanelProps,

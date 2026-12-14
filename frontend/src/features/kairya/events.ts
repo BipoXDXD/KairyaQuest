@@ -27,6 +27,11 @@ export type SayTopic =
   | 'cosmeticEquipped'
   | 'checkinPrompt'
   | 'journalMilestone'
+  | 'quizStart'
+  | 'quizTimeUp'
+  | 'quizGrading'
+  | 'quizDone'
+  | 'quizRequeued'
 
 /**
  * O detalhe que só a legenda mostra. Números e nomes ficam fora da fala

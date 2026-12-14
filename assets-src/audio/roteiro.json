@@ -284,6 +284,42 @@
       "file": "frontend/public/audio/pt-BR/journal_milestone_1.mp3"
     },
     {
+      "id": "quiz_start_1",
+      "locale": "pt-BR",
+      "text": "Simulado aberto. Responde com calma, uma pergunta de cada vez.",
+      "file": "frontend/public/audio/pt-BR/quiz_start_1.mp3"
+    },
+    {
+      "id": "quiz_time_up_1",
+      "locale": "pt-BR",
+      "text": "O tempo acabou. Vamos ver o que você já construiu.",
+      "file": "frontend/public/audio/pt-BR/quiz_time_up_1.mp3"
+    },
+    {
+      "id": "quiz_grading_1",
+      "locale": "pt-BR",
+      "text": "Agora compara com o gabarito. Marca com honestidade, sem dureza.",
+      "file": "frontend/public/audio/pt-BR/quiz_grading_1.mp3"
+    },
+    {
+      "id": "quiz_done_1",
+      "locale": "pt-BR",
+      "text": "Simulado concluído. Agora você sabe o que já está firme.",
+      "file": "frontend/public/audio/pt-BR/quiz_done_1.mp3"
+    },
+    {
+      "id": "quiz_done_2",
+      "locale": "pt-BR",
+      "text": "Feito. Cada resposta de hoje mostra por onde seguir.",
+      "file": "frontend/public/audio/pt-BR/quiz_done_2.mp3"
+    },
+    {
+      "id": "quiz_requeued_1",
+      "locale": "pt-BR",
+      "text": "Esses cartões voltam hoje. Um de cada vez, eles firmam.",
+      "file": "frontend/public/audio/pt-BR/quiz_requeued_1.mp3"
+    },
+    {
       "id": "greet_morning_1",
       "locale": "en",
       "text": "Good morning. What's today's first step?",
@@ -564,6 +600,42 @@
       "locale": "en",
       "text": "Another milestone logged in the journal. You can see the progress.",
       "file": "frontend/public/audio/en/journal_milestone_1.mp3"
+    },
+    {
+      "id": "quiz_start_1",
+      "locale": "en",
+      "text": "Practice test open. Take it calmly, one question at a time.",
+      "file": "frontend/public/audio/en/quiz_start_1.mp3"
+    },
+    {
+      "id": "quiz_time_up_1",
+      "locale": "en",
+      "text": "Time's up. Let's look at what you've already built.",
+      "file": "frontend/public/audio/en/quiz_time_up_1.mp3"
+    },
+    {
+      "id": "quiz_grading_1",
+      "locale": "en",
+      "text": "Now compare with the answers. Mark yourself honestly, not harshly.",
+      "file": "frontend/public/audio/en/quiz_grading_1.mp3"
+    },
+    {
+      "id": "quiz_done_1",
+      "locale": "en",
+      "text": "Practice test done. Now you know what already holds.",
+      "file": "frontend/public/audio/en/quiz_done_1.mp3"
+    },
+    {
+      "id": "quiz_done_2",
+      "locale": "en",
+      "text": "Done. Every answer today shows where to go next.",
+      "file": "frontend/public/audio/en/quiz_done_2.mp3"
+    },
+    {
+      "id": "quiz_requeued_1",
+      "locale": "en",
+      "text": "Those cards are back today. One at a time, they'll settle.",
+      "file": "frontend/public/audio/en/quiz_requeued_1.mp3"
     }
   ],
   "sfx": [
