@@ -11,9 +11,10 @@ registro deixa de gerar conflito de merge a cada PR que entra na `main`.
   segredos e sem caminhos pessoais.
 - Pendência nova recebe um rótulo provisório `P-<branch>-<n>`, por exemplo
   `P-f3-tutoring-1`, porque dois PRs em paralelo não sabem qual é o próximo
-  número. A consolidação troca o rótulo pelo número definitivo.
+  número. Na consolidação, os rótulos `P-*` permanecem estáveis (IDs numéricos
+  antigos em `docs/HANDOFF.md` são históricos e não se reciclam).
 - Um PR que resolve uma pendência do `docs/HANDOFF.md` diz isso no seu
-  arquivo, citando o número. A consolidação a risca lá.
+  arquivo, citando o número ou rótulo. A consolidação a risca lá.
 - O gate garante a regra: `make check-handoff` (job `check-handoff` do CI)
   reprova a branch cujo diff contra a `main` toca `docs/HANDOFF.md`.
 - Consolidação: um PR próprio, só de documentação, numa branch
@@ -21,8 +22,10 @@ registro deixa de gerar conflito de merge a cada PR que entra na `main`.
 - O nome da branch vem de `FQ_HANDOFF_BRANCH`; sem ele, de `GITHUB_HEAD_REF`,
   `GITHUB_REF_NAME` ou do `HEAD`. No `pre-push`, o `scripts/check-push.sh`
   passa o nome da ref enviada, porque o gate roda num worktree destacado.
-  Ele move os arquivos desta pasta para o `docs/HANDOFF.md` (o mais recente
-  no topo), renumera as pendências provisórias e apaga os arquivos movidos.
-  Este `README.md` fica.
+- A consolidação leva o resumo dos fragmentos novos, decisões vigentes e
+  pendências atualizadas para o `docs/HANDOFF.md` (o mais recente no topo) e
+  **mantém** os arquivos de `docs/handoff/` no repositório, preservando as
+  referências citadas no código, nos testes, no CI e na documentação
+  (`docs/QUALITY.md`, `docs/ARCHITECTURE.md`).
 
 Leitura do estado corrente: `docs/HANDOFF.md` mais os arquivos desta pasta.
