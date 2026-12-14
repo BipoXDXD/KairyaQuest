@@ -15,9 +15,9 @@ import {
 } from './lines'
 
 describe('catálogo de falas da Kairya', () => {
-  it('há exatamente 47 ids, sem repetição', () => {
-    expect(LINE_IDS).toHaveLength(47)
-    expect(new Set(LINE_IDS).size).toBe(47)
+  it('há exatamente 53 ids, sem repetição', () => {
+    expect(LINE_IDS).toHaveLength(53)
+    expect(new Set(LINE_IDS).size).toBe(53)
   })
 
   it.each<[LineGroup, number]>([
@@ -47,6 +47,11 @@ describe('catálogo de falas da Kairya', () => {
     ['cosmeticEquipped', 1],
     ['checkinPrompt', 1],
     ['journalMilestone', 1],
+    ['quizStart', 1],
+    ['quizTimeUp', 1],
+    ['quizGrading', 1],
+    ['quizDone', 2],
+    ['quizRequeued', 1],
   ])('o grupo %s tem %d falas (spec §4)', (group, n) => {
     expect(LINE_GROUPS[group]).toHaveLength(n)
   })
@@ -143,6 +148,11 @@ describe('catálogo de falas da Kairya', () => {
     [{ type: 'say', topic: 'flashcardsDone' }, 'flashcardsDone'],
     [{ type: 'say', topic: 'deckImported' }, 'deckImported'],
     [{ type: 'say', topic: 'prefsSaved' }, 'prefsSaved'],
+    [{ type: 'say', topic: 'quizStart' }, 'quizStart'],
+    [{ type: 'say', topic: 'quizTimeUp' }, 'quizTimeUp'],
+    [{ type: 'say', topic: 'quizGrading' }, 'quizGrading'],
+    [{ type: 'say', topic: 'quizDone' }, 'quizDone'],
+    [{ type: 'say', topic: 'quizRequeued' }, 'quizRequeued'],
   ])('linesFor(%o) devolve o grupo %s', (event, group) => {
     expect(linesFor(event)).toEqual(LINE_GROUPS[group])
   })

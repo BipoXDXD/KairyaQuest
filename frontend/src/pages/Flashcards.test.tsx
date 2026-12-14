@@ -4,12 +4,14 @@ import axe from 'axe-core'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveDownload } from '../features/flashcards'
+import { KairyaBubble } from '../features/kairya'
 import { setSessionContext } from '../shared/api/sessionContext'
 import { openLocalDatabase, type LocalDatabase } from '../shared/storage/localDatabase'
 import type { SessionScope } from '../shared/types/account'
 import type { ActivityPort, ActivitySnapshot } from '../shared/types/activity'
 import { requestsTo, routeFetch } from '../test/fetchRoutes'
 import { renderWithI18n } from '../test/i18n'
+import { ANSWERING, OPTIONS } from '../test/quizServer'
 import { stubViewport } from '../test/viewport'
 import { Flashcards, type FlashcardsPageProps } from './Flashcards'
 import { FLASHCARDS_HEADING_ID } from './headings'
@@ -520,5 +522,58 @@ describe('pages/Flashcards', () => {
     fireEvent.click(within(nav).getByRole('button', { name: 'Estudar' }))
     expect(await screen.findByTestId('flashcards-review-session')).toBeVisible()
     expect((await axe.run(view.container)).violations).toEqual([])
+  })
+
+  it('troca a cena do AreaHero para quiz ao abrir Simulado e restaura flashcards ao sair', async () => {
+    routeFetch({
+      'GET /api/flashcards/decks': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+      'GET /api/quizzes/options': () => Response.json({ subjects: [], open: null, latest: null }),
+    })
+
+    renderWithI18n(<Flashcards scope={scope} />)
+    await screen.findByText('Nenhum baralho encontrado')
+    const heading = screen.getByRole('heading', { level: 1 })
+    const header = heading.closest('header')
+    expect(header).toHaveClass('area-hero', 'area-hero--flashcards')
+    expect(header).not.toHaveClass('area-hero--quiz')
+
+    const nav = screen.getByRole('navigation', { name: 'Seções de flashcards' })
+    await act(async () => {
+      fireEvent.click(within(nav).getByRole('button', { name: 'Simulado' }))
+    })
+    expect(header).toHaveClass('area-hero', 'area-hero--quiz')
+    expect(header).not.toHaveClass('area-hero--flashcards')
+
+    await act(async () => {
+      fireEvent.click(within(nav).getByRole('button', { name: 'Baralhos' }))
+    })
+    expect(header).toHaveClass('area-hero', 'area-hero--flashcards')
+    expect(header).not.toHaveClass('area-hero--quiz')
+  })
+
+  it('despacha momentos do simulado para a KairyaPresenceProvider', async () => {
+    routeFetch({
+      'GET /api/flashcards/decks': () =>
+        Response.json({ items: [], next_cursor: null, total_decks: 0 }),
+      'GET /api/quizzes/options': () => Response.json({ ...OPTIONS, open: null }),
+      'POST /api/quizzes': () => Response.json({ ...ANSWERING, deadline_at: null }),
+    })
+
+    renderWithI18n(
+      <>
+        <KairyaBubble />
+        <Flashcards scope={scope} initialSection="quiz" />
+      </>,
+    )
+
+    const startButton = await screen.findByRole('button', { name: 'Começar simulado' })
+    await act(async () => {
+      fireEvent.click(startButton)
+    })
+
+    expect(
+      await screen.findByText('Simulado aberto. Responde com calma, uma pergunta de cada vez.'),
+    ).toBeVisible()
   })
 })

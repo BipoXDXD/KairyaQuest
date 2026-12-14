@@ -63,8 +63,9 @@ Datas em UTC, no envio da tarefa. Bytes medidos com `ls -l` no repositório.
 | `emblems/steel-quill.webp` | 512×512 | 34.612 | Emblema 3D `emblem_steel_quill` (Fase 7) | Concept `8d712126-e8ad-4dcc-9b76-e9e06146508a` + Tripo `4cdcc46a-4c42-43c8-855a-bbf43d69dfd5` | 2026-12-08T04:23:00Z | gpt_image_2_6 (2k) + tripo v3.1 PBR + Blender 5.3.0 Eevee + cwebp q=86 | 60 cr Tripo |
 | `emblems/kairya-crest.webp` | 512×512 | 39.604 | Emblema 3D `emblem_kairya_crest` (Fase 7) | Concept `9335e7ce-85b4-44fc-90b0-a247e03612a4` + Tripo `71ba3376-29a4-4475-8ce5-15b2621a2c41` | 2026-12-08T04:23:05Z | gpt_image_2_6 (2k) + tripo v3.1 PBR + Blender 5.3.0 Eevee + cwebp q=82 | 60 cr Tripo |
 | `emblems/star-seal.webp` | 512×512 | 37.358 | Emblema 3D `emblem_star_seal` (Fase 7) | Concept `e0848534-6a24-483d-92e1-fc4428e2d94e` + Tripo `ef264710-7a8d-4642-bf5f-5ea2ee2558df` | 2026-12-08T04:23:09Z | gpt_image_2_6 (2k) + tripo v3.1 PBR + Blender 5.3.0 Eevee + cwebp q=82 | 60 cr Tripo |
+| `scenes/quiz.webp` | 1600×900 | 194.058 | Hero da aba Simulado (`.area-hero--quiz`, Fase 12 / B.1) | Gemini API `v1_ChdjNXdmYTgzYkhyYS11TVlQbHJXMjZBNBIXYzV3ZmE4M2JIcmEtdU1ZUGxyVzI2QTQ` (ref `scenes/hq.webp`; promovida do Spike A/B) | 2026-12-14T07:36:51Z | gemini-nano-banana-3 (2K, high) + postprocess_media.sh webp | $0,0504 no Spike A/B ($0 adicional) |
 
-Total: 32 arquivos, 2.486.186 bytes. O maior é `scenes/drafts.webp` (203.650 bytes, q=78); todos os WebP cabem em `<= 204.800` bytes sem metadados (`EXIF`/`XMP`/`ICC`), os 6 emblemas 3D PBR cabem em `<= 40.960` bytes e `focus/lantern-loop.webm` em `75.024` bytes (`<= 184.320` bytes).
+Total: 33 arquivos, 2.680.244 bytes. O maior é `scenes/drafts.webp` (203.650 bytes, q=78); todos os WebP cabem em `<= 204.800` bytes sem metadados (`EXIF`/`XMP`/`ICC`), os 6 emblemas 3D PBR cabem em `<= 40.960` bytes e `focus/lantern-loop.webm` em `75.024` bytes (`<= 184.320` bytes).
 
 As expressões (`neutral`, `listening`, `thinking`, `celebrating`,
 `concerned`) e a prova da semana são edições image-to-image que têm o
@@ -238,6 +239,14 @@ Clean 3D asset reference render, front three-quarter view, single isolated tradi
 ### `kairya/turntable.webm` e `kairya/turntable.webp`
 
 Referência 2D aprovada (`frontend/public/art/kairya/portrait.webp`) convertida em malha 3D PBR via `hi3d-studio` OAuth (`quote_generation` `quote_MucFsO7MXFaiLfQzs4u1qxVyYNtrHTjkX7X99QY3N9M` / `create_generation`, `v3.0`, `model_type: "high_quality"`, `generation_type: "model_with_texture"`, `pbr: true`, `license: "private"`, task `af1e528c57eb4048b35f8b436c7fad21`, 45 pontos da assinatura principal; GLB bruto `47.239.280` bytes mantido fora do git em `/tmp/kairya-3d/kairya.glb` conforme política de `assets-src/3d/`). Renderização local em Blender 5.3.0 headless via `scripts/kairya_turntable.py` (`BLENDER_EEVEE`, 72 quadros em órbita completa 360°, luz de três pontos, fundo `#142030`, altura-alvo `1,7 m`, decimação com teto de `80.000` faces, `480×600`, custo zero de nuvem) e codificação via `scripts/encode-turntable.sh` (`libvpx-vp9`, `crf=36`, `yuv420p`, `24 fps`, sem áudio → `135.366` bytes; quadro 0 em WebP `quality=82` com `magick -strip` → `7.860` bytes, sem metadados).
+
+### `scenes/quiz.webp`
+
+Gerada originalmente no Spike A/B (2026-12-14, `media-studio/manifests/spike-ab.json`, step `img_scene_quiz_16x9`, `gemini-nano-banana-3`, `2K`, `thinking_level=high`, referência `frontend/public/art/scenes/hq.webp`, `$0,0504` já contabilizados na Fase A) e promovida sem novo custo de geração via `media-studio/scripts/postprocess_media.sh webp` (`1600×900`, `194.058` bytes, chunk único `VP8 `, zero `EXIF`/`XMP`/`ICC`).
+
+```text
+AAA realistic cinematic interior shot in 16:9 widescreen, SDR balanced dynamic range. Coherent with the library-dojo architecture, stone warehouse walls, wooden gallery railings, bookshelves, tatami floor, hanging amber paper lanterns, and dusk harbor view through tall mullioned windows shown in the reference image. In the quiet foreground on the tatami sits a low dark walnut study table holding a completely blank cream paper sheet (strictly empty paper with zero writing, zero letters, zero symbols), a calligraphy brush resting beside it, a brass-and-glass hourglass with fine golden sand, and a small warm glowing amber paper desk lantern (#f2b950) casting gentle warm light across the wood grain. Deep slate-blue evening ambiance (#0d1520, #142030), tranquil uncluttered composition, strictly no people, no human figures, no text, no logos, no weapons, original design.
+```
 
 ## Arte aposentada
 

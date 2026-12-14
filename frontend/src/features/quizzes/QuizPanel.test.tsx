@@ -1,17 +1,24 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setSessionContext } from '../../shared/api/sessionContext'
-import { jsonBody, requestsTo } from '../../test/fetchRoutes'
+import { audioSrc } from '../../shared/audio/audioSrc'
+import { useAudio } from '../../shared/audio/useAudio'
+import { fakeAudio, memoryStorage } from '../../test/audioDoubles'
+import { jsonBody, requestsTo, routeFetch } from '../../test/fetchRoutes'
+import { renderWithI18n } from '../../test/i18n'
 import {
   ANSWERING,
   COMPLETED,
   COMPLETION,
   GRADING,
   OPTIONS,
+  QUIZ_SCOPE,
+  REQUEUE,
   quizError,
 } from '../../test/quizServer'
 import { renderPanel, renderQuiz, settle } from '../../test/renderQuiz'
-import type { QuizOptions } from './types'
+import { QuizPanel } from './QuizPanel'
+import type { QuizMoment, QuizOptions } from './types'
 
 const LIST = 'GET /api/quizzes/options'
 const FREE: QuizOptions = { ...OPTIONS, open: null }
@@ -359,4 +366,340 @@ it('a página pode esperar o texto ser salvo', async () => {
   await act(async () => ref.current?.flush())
   expect(requestsTo(fetchMock, 'PUT /api/quizzes/7/responses/3')).toHaveLength(1)
   expect(ref.current?.hasPendingWrites()).toBe(false)
+})
+
+describe('momentos da Kairya', () => {
+  const CLOSE = 'POST /api/quizzes/7/close'
+  const COMPLETE = 'POST /api/quizzes/7/complete'
+  const REQUEUE_ROUTE = 'POST /api/quizzes/7/requeue'
+  const UNTIMED_ANSWERING = { ...ANSWERING, deadline_at: null }
+  const UNTIMED_GRADING = { ...GRADING, deadline_at: null }
+  const ALL_MARKED = {
+    ...UNTIMED_GRADING,
+    items: UNTIMED_GRADING.items.map((item) => ({ ...item, mark: 'correct' as const })),
+  }
+
+  it('quizStart toca 1x ao iniciar e não repete ao trocar pergunta ou digitar', async () => {
+    const onMoment = vi.fn<(moment: QuizMoment) => void>()
+    await renderPanel({
+      props: { onMoment },
+      routes: {
+        ...options(FREE),
+        'POST /api/quizzes': () => Response.json(UNTIMED_ANSWERING),
+        'PUT /api/quizzes/7/responses/3': () =>
+          Response.json({ position: 3, saved_at: '2026-12-12T14:03:00Z' }),
+      },
+    })
+    expect(onMoment).not.toHaveBeenCalled()
+
+    click('Começar simulado')
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart'])
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Resposta' } })
+    click('Próxima')
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart'])
+  })
+
+  it('digitar na resposta interrompe a voz de quizStart uma única vez', async () => {
+    setSessionContext({ scope: QUIZ_SCOPE, csrfToken: 'csrf' })
+    routeFetch({
+      [LIST]: () => Response.json({ ...OPTIONS, open: { ...OPTIONS.open, id: 7 } }),
+      'GET /api/quizzes/7': () => Response.json(UNTIMED_ANSWERING),
+      'PUT /api/quizzes/7/responses/3': () =>
+        Response.json({ position: 3, saved_at: '2026-12-12T14:03:00Z' }),
+    })
+
+    const voicePlayer = fakeAudio()
+    const moments: QuizMoment[] = []
+
+    function Harness() {
+      const { playVoice } = useAudio()
+      return (
+        <QuizPanel
+          isOffline={false}
+          readOnly={false}
+          initialSubjectId={null}
+          onBeforeRequeue={() => Promise.resolve(true)}
+          onRequeued={() => Promise.resolve()}
+          onReward={() => undefined}
+          onCreateCards={() => undefined}
+          onOpenSubjects={() => undefined}
+          onMoment={(moment) => {
+            moments.push(moment)
+            if (moment === 'quizStart') playVoice(audioSrc('/audio/pt-BR/quiz_start_1.mp3'))
+          }}
+        />
+      )
+    }
+
+    renderWithI18n(<Harness />, {
+      audio: {
+        storage: memoryStorage({
+          'kairyaquest.soundInvite': '1',
+          'kairyaquest.sound': JSON.stringify({ voice: true, sfx: false }),
+        }),
+        createElement: () => voicePlayer,
+      },
+    })
+    await settle()
+
+    click('Continuar')
+    await settle()
+    expect(moments).toEqual(['quizStart'])
+    expect(voicePlayer.play).toHaveBeenCalledOnce()
+
+    voicePlayer.pause.mockClear()
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'a' } })
+    expect(voicePlayer.pause).toHaveBeenCalledOnce()
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ab' } })
+    expect(voicePlayer.pause).toHaveBeenCalledOnce()
+  })
+
+  it('terminar manualmente dispara quizGrading 1x e não repete ao marcar questões', async () => {
+    const onMoment = vi.fn<(moment: QuizMoment) => void>()
+    await renderQuiz(UNTIMED_ANSWERING, {
+      props: { onMoment },
+      routes: {
+        [CLOSE]: () => Response.json(UNTIMED_GRADING),
+        'PUT /api/quizzes/7/marks': () => Response.json(ALL_MARKED),
+      },
+    })
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart'])
+
+    click('Terminar e corrigir')
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Terminar e corrigir' }),
+    )
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizGrading'])
+
+    click('Marcar as que faltam como erradas')
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizGrading'])
+  })
+
+  it('fim do tempo por relógio dispara somente quizTimeUp e nunca quizGrading', async () => {
+    const onMoment = vi.fn<(moment: QuizMoment) => void>()
+    await renderQuiz(ANSWERING, {
+      props: { onMoment },
+      routes: {
+        [CLOSE]: () => Response.json(GRADING),
+        'PUT /api/quizzes/7/marks': () => Response.json(ALL_MARKED),
+      },
+    })
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart'])
+
+    await settle(150_000)
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizTimeUp'])
+
+    click('Marcar as que faltam como erradas')
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizTimeUp'])
+  })
+
+  it('fim do tempo via reread (deadlinePassed) dispara somente quizTimeUp e nunca quizGrading', async () => {
+    const onMoment = vi.fn<(moment: QuizMoment) => void>()
+    await renderQuiz(ANSWERING, {
+      props: { onMoment },
+      routes: {
+        'GET /api/quizzes/7': (_i, call) => Response.json(call === 1 ? ANSWERING : GRADING),
+        'PUT /api/quizzes/7/responses/3': () => quizError(409, 'quiz_not_answering'),
+      },
+    })
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart'])
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'tarde demais' } })
+    await settle(2000)
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizTimeUp'])
+  })
+
+  it('concluir (grading → completed) dispara quizDone 1x; abrir resultado antigo do setup não dispara', async () => {
+    const onMoment = vi.fn<(moment: QuizMoment) => void>()
+    await renderQuiz(ALL_MARKED, {
+      props: { onMoment },
+      routes: { [COMPLETE]: () => Response.json(COMPLETION) },
+    })
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizGrading'])
+
+    click('Concluir simulado')
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizGrading', 'quizDone'])
+
+    const setupMoment = vi.fn<(moment: QuizMoment) => void>()
+    await renderPanel({
+      props: { onMoment: setupMoment },
+      routes: {
+        ...options(FREE),
+        'GET /api/quizzes/7': () => Response.json(COMPLETED),
+      },
+    })
+    click('Ver respostas do último')
+    await settle()
+    expect(setupMoment).not.toHaveBeenCalled()
+  })
+
+  it('trazer errados com requeued > 0 dispara quizRequeued 1x e não repete no retry local; requeued === 0 não dispara', async () => {
+    const onMoment = vi.fn<(moment: QuizMoment) => void>()
+    const onRequeued = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('falha local'))
+      .mockResolvedValueOnce(undefined)
+
+    const { update } = await renderPanel({
+      props: { onMoment, onRequeued },
+      routes: {
+        ...options(FREE),
+        'GET /api/quizzes/7': () => Response.json(COMPLETED),
+        [REQUEUE_ROUTE]: () => Response.json(REQUEUE),
+      },
+    })
+    click('Ver respostas do último')
+    await settle()
+    expect(onMoment).not.toHaveBeenCalled()
+
+    click('Trazer 2 errados para hoje')
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizRequeued'])
+
+    click('Atualizar este aparelho')
+    await settle()
+    expect(onRequeued).toHaveBeenCalledTimes(2)
+    update({ onMoment: (moment) => onMoment(moment) })
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizRequeued'])
+
+    const zeroMoment = vi.fn<(moment: QuizMoment) => void>()
+    await renderPanel({
+      props: { onMoment: zeroMoment },
+      routes: {
+        ...options(FREE),
+        'GET /api/quizzes/7': () => Response.json(COMPLETED),
+        [REQUEUE_ROUTE]: () => Response.json({ ...REQUEUE, requeued: 0, skipped: 2, cards: [] }),
+      },
+    })
+    click('Ver respostas do último')
+    await settle()
+    click('Trazer 2 errados para hoje')
+    await settle()
+    expect(zeroMoment).not.toHaveBeenCalled()
+  })
+
+  it('novo simulado (novo id) reinicia o controle e permite novo ciclo de momentos', async () => {
+    const onMoment = vi.fn<(moment: QuizMoment) => void>()
+    const SECOND_ANSWERING = { ...UNTIMED_ANSWERING, id: 8 }
+    const SECOND_GRADING = { ...UNTIMED_GRADING, id: 8 }
+    let listCalls = 0
+
+    await renderPanel({
+      props: { onMoment },
+      routes: {
+        [LIST]: () => {
+          listCalls += 1
+          return Response.json(FREE)
+        },
+        'POST /api/quizzes': (_i, call) =>
+          Response.json(call === 1 ? UNTIMED_ANSWERING : SECOND_ANSWERING),
+        'POST /api/quizzes/7/discard': () => Response.json({ id: 7, state: 'abandoned' }),
+        'POST /api/quizzes/8/close': () => Response.json(SECOND_GRADING),
+      },
+    })
+
+    click('Começar simulado')
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart'])
+
+    click('Descartar simulado')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Descartar' }))
+    await settle()
+    expect(listCalls).toBe(2)
+
+    click('Começar simulado')
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizStart'])
+
+    click('Terminar e corrigir')
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Terminar e corrigir' }),
+    )
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizStart', 'quizGrading'])
+  })
+
+  it('corrida expire() após finish(): não emite quizTimeUp depois de quizGrading já ter saído', async () => {
+    const onMoment = vi.fn<(moment: QuizMoment) => void>()
+    const pendingCloses: ((res: Response) => void)[] = []
+
+    await renderQuiz(ANSWERING, {
+      props: { onMoment },
+      routes: {
+        [CLOSE]: () => new Promise((resolve) => pendingCloses.push(resolve)),
+      },
+    })
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart'])
+
+    await settle(149_000)
+    click('Terminar e corrigir')
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Terminar e corrigir' }),
+    )
+    await settle()
+    expect(pendingCloses).toHaveLength(1)
+
+    // O relógio expira enquanto finish() ainda está em voo.
+    await settle(1000)
+    expect(pendingCloses).toHaveLength(2)
+
+    // finish() resolve primeiro em grading → emite quizGrading.
+    await act(async () => pendingCloses[0]!(Response.json(GRADING)))
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizGrading'])
+
+    // expire() resolve depois e marca timeUp → não pode emitir quizTimeUp.
+    await act(async () => pendingCloses[1]!(Response.json(GRADING)))
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizGrading'])
+  })
+
+  it('reread de answering direto para completed com deadlinePassed emite quizDone e depois quizRequeued', async () => {
+    const onMoment = vi.fn<(moment: QuizMoment) => void>()
+    await renderQuiz(ANSWERING, {
+      props: { onMoment },
+      routes: {
+        'GET /api/quizzes/7': (_i, call) => Response.json(call === 1 ? ANSWERING : COMPLETED),
+        'PUT /api/quizzes/7/responses/3': () => quizError(409, 'quiz_not_answering'),
+        [REQUEUE_ROUTE]: () => Response.json(REQUEUE),
+      },
+    })
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart'])
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'outra aba concluiu' } })
+    await settle(2000)
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizDone'])
+
+    click('Trazer 2 errados para hoje')
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizDone', 'quizRequeued'])
+  })
+
+  it('concluir após timeUp emite quizTimeUp e depois quizDone, sem jamais emitir quizGrading', async () => {
+    const onMoment = vi.fn<(moment: QuizMoment) => void>()
+    await renderQuiz(ANSWERING, {
+      props: { onMoment },
+      routes: {
+        [CLOSE]: () => Response.json(GRADING),
+        'PUT /api/quizzes/7/marks': () => Response.json(ALL_MARKED),
+        [COMPLETE]: () => Response.json(COMPLETION),
+      },
+    })
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart'])
+
+    await settle(150_000)
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizTimeUp'])
+
+    click('Marcar as que faltam como erradas')
+    await settle()
+    click('Concluir simulado')
+    await settle()
+    expect(onMoment.mock.calls.map(([m]) => m)).toEqual(['quizStart', 'quizTimeUp', 'quizDone'])
+  })
 })

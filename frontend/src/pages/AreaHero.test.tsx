@@ -13,6 +13,7 @@ const SCENES: readonly AreaScene[] = [
   'hq',
   'campaigns',
   'flashcards',
+  'quiz',
   'subjects',
   'journal',
   'drafts',

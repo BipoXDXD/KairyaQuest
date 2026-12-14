@@ -22,9 +22,17 @@ interface QuizAnsweringProps {
   titleId: string
   readOnly: boolean
   blockedBy: string | null
+  onTyping: () => void
 }
 
-export function QuizAnswering({ quiz, session, titleId, readOnly, blockedBy }: QuizAnsweringProps) {
+export function QuizAnswering({
+  quiz,
+  session,
+  titleId,
+  readOnly,
+  blockedBy,
+  onTyping,
+}: QuizAnsweringProps) {
   const t = useT()
   const { locale } = useLocale()
   const questionId = useId()
@@ -74,7 +82,10 @@ export function QuizAnswering({ quiz, session, titleId, readOnly, blockedBy }: Q
                 maxLength={RESPONSE_MAX}
                 value={item.response ?? ''}
                 readOnly={readOnly || action !== null}
-                onChange={(event) => session.setResponse(event.target.value)}
+                onChange={(event) => {
+                  onTyping()
+                  session.setResponse(event.target.value)
+                }}
               />
             )}
           </Field>

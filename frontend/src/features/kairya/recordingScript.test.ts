@@ -15,9 +15,9 @@ test('lineSrc separa por idioma', () => {
   expect(lineSrc('en', 'farewell_2')).toBe('/audio/en/farewell_2.mp3')
 })
 
-test('o roteiro tem 94 falas, o texto do catálogo e o arquivo de cada uma', () => {
+test('o roteiro tem 106 falas, o texto do catálogo e o arquivo de cada uma', () => {
   const { lines } = buildRecordingScript()
-  expect(lines).toHaveLength(94)
+  expect(lines).toHaveLength(106)
   expect(lines[0]).toEqual({
     id: 'greet_morning_1',
     locale: 'pt-BR',
