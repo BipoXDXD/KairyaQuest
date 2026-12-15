@@ -172,4 +172,19 @@ Spike executado integralmente na branch `wt/pipeline-midia-spike` dentro da meta
 - **Estratégia híbrida recomendada:**
   - **Usar Braço B (clipe Omni mudo + ElevenLabs `eleven_v4` + trilha Lyria em `0.14`) como padrão principal** em trailers multi-plano e vídeos de produto: preserva identidade vocal única entre cenas e com o app in-app, evita variação de sotaque PT-BR, libera câmera/enquadramento em movimento (como caminhada com lanterna na galeria) e dá controle exato de corte, ducking e transcrição.
   - **Reservar Braço A (Omni áudio + lip-sync nativo) para planos curtos (3–6s) de fala direta à câmera**, especialmente em **EN-US** (onde o Omni tem suporte pleno), reduzindo atrito de sincronia labial quando o rosto ocupa o plano principal.
-  - **Pendente de escuta humana do responsável:** audição comparativa entre `el_kairya_pt_quizStart.mp3` (voz atual `ammaQj63LoLEE4PB1dxU`), as 3 prévias de Voice Design (`el_audition_contralto_pt_{0,1,2}.mp3`), `tts_gemini_quizStart_pt.wav` e `clip_a1_pt_16x9.mp4` para homologar a voz PT-BR definitiva antes da Fase B.
+
+---
+
+## 6. Fase B.3 — Masters SDR Rec.709 (Hero 30s e Mission Short 12s)
+
+Concluída em **2026-12-14** no ciclo combinado com a atualização do Turntable 3D (Cycles Metal GPU), seguindo o **Braço B** homologado acima:
+
+- **Provedor de vídeo (`gemini-omni-1.2-flash`, 1080p, silencioso):** como o Google AI Studio atingiu o limite diário do Tier 1 (40 req/dia), a geração dos 8 clipes-base (`4× 16:9` + `4× 9:16`) foi executada via **Vertex AI** (`location=global`, Interactions API `v1beta1`), registrada integralmente em `media-studio/manifests/b3-videos-v1.json` (`$4,29` reais dentro do teto aprovado de `$9,00`). Os clipes brutos descartáveis foram removidos após a aprovação dos 8 masters editados.
+- **Narração (`ElevenLabs eleven_v4`) e trilha:** 16 falas dedicadas gravadas nas vozes oficiais (`Kairya PT` `ammaQj63LoLEE4PB1dxU` e `Kairya EN` `nDPrY1ROoHMmgN9arroD`, 2 takes por fala = `910` créditos dentro do teto de `3.000`), auditadas via `hyperframes@0.10.43 transcribe` (`--model small --language pt` para PT-BR; `--model small.en` para EN-US), mixadas sobre `dojo_bed.mp3` (`0.14`) e SFX reais do app (`lantern_lit`, `panel_open`, `level_up`, `focus_chime`).
+- **UI real (zero mockup):** capturas 2× DPR da aplicação real em execução (`1440×900` e `390×844`), em PT-BR e EN-US, mostrando o Quartel-General com `V1 Clássico` e o Simulado (Fase 12).
+- **Templates atualizados:** os 4 `assets/art/portrait.webp` em `media-studio/templates/{hero-30s,mission-short}-{16x9,9x16}/` foram sincronizados com `frontend/public/art/kairya/portrait.webp` (`V1 Clássico`, `134.940` B).
+- **8 masters SDR Rec.709 aprovados (salvos localmente em `media-studio/renders/final/`, fora do Git e fora do bundle Docker):**
+  - `hero-30s-16x9-{pt,en}.mp4` (`1920×1080`, `30.00s`, `30 fps`, `yuv420p`, `bt709/bt709/bt709`, `-16.4` / `-16.5 LUFS`, TP `<= -1.4 dBFS`).
+  - `hero-30s-9x16-{pt,en}.mp4` (`1080×1920`, `30.00s`, `30 fps`, `yuv420p`, `bt709/bt709/bt709`, `-16.4` / `-16.5 LUFS`, TP `<= -1.4 dBFS`, texto/legendas abaixo do busto/fecho e end-card centralizado).
+  - `mission-short-16x9-{pt,en}.mp4` (`1920×1080`, `12.00s`, `30 fps`, `yuv420p`, `bt709/bt709/bt709`, `-16.8` / `-16.4 LUFS`, TP `<= -2.3 dBFS`).
+  - `mission-short-9x16-{pt,en}.mp4` (`1080×1920`, `12.00s`, `30 fps`, `yuv420p`, `bt709/bt709/bt709`, `-16.8` / `-16.4 LUFS`, TP `<= -2.3 dBFS`).
