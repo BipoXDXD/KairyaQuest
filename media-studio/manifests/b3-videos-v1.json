@@ -1,0 +1,411 @@
+{
+  "schema_version": 1,
+  "provider": "vertex-ai",
+  "budget": {
+    "target_usd": 4.37,
+    "approved_max_usd": 9.0,
+    "hard_stop_usd": 9.0
+  },
+  "calls": [
+    {
+      "step_id": "hero_hook_16x9",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "ChA4ZTE1Yjk2ODZiOWYxZTgyEAgaAmNmKgRtYWlu",
+      "timestamp": "2026-12-14T22:25:46.296194+00:00",
+      "path": "media-studio/raw/video/b3/hero_hook_16x9.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 7344530,
+      "aspect_ratio": "16:9",
+      "resolution": "1080p",
+      "requested_duration_s": 4,
+      "inputs": [
+        "hq.webp"
+      ],
+      "prompt": "AAA realistic cinematic establishing shot in 16:9 widescreen, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Inside the quiet dusk library-dojo from the reference image: dark walnut bookshelves, tatami mats, tall mullioned windows overlooking the calm slate-blue evening harbor. A warm amber paper lantern hanging near the center softly ignites and brightens with a steady golden glow, casting gentle warm light across the wooden beams and tatami floor while fine dust motes drift slowly in the air. Smooth slow cinematic dolly-in camera movement. Strictly no people, no text, no logos, no watermark.",
+      "ffprobe": {
+        "duration_s": 4.032,
+        "size_bytes": 7344530,
+        "bit_rate": 14572480,
+        "video": {
+          "codec": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.4193
+    },
+    {
+      "step_id": "hero_dojo_16x9",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "ChAxZDdjZDdiMjc3MjEyZDJlEAgaAmFmKgRtYWlu",
+      "timestamp": "2026-12-14T22:27:23.478639+00:00",
+      "path": "media-studio/raw/video/b3/hero_dojo_16x9.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 4390642,
+      "aspect_ratio": "16:9",
+      "resolution": "1080p",
+      "requested_duration_s": 5,
+      "inputs": [
+        "kairya_portrait.png",
+        "hq.webp"
+      ],
+      "prompt": "AAA realistic 3D cinematic medium shot in 16:9 widescreen, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Depict the exact East Asian woman from the first reference image inside the dusk library-dojo from the second reference image. Preserve every exact detail of her face, glossy jet-black chin-length asymmetric bob with clean side-swept bangs and no hair clip, deep crimson ribbed-knit long-sleeved qipao sweater-dress with black-trimmed Mandarin collar, small flat matte-gold clasp emblem without glow, diagonal black frog-knot buttons, slim black leather waist belt, and glossy black leather gloves. Framed on the right half of the composition leaving clean dark dusk background space on the left. She stands calmly by a wooden study gallery, turns her gaze gently toward the camera with a composed serene half-smile, and makes a subtle welcoming gesture with one gloved hand as warm amber hanging lanterns softly illuminate her hair and shoulders. Smooth subtle cinematic push-in. Strictly no weapons, no hair clip, no text, no logos, no watermark.",
+      "ffprobe": {
+        "duration_s": 5.034667,
+        "size_bytes": 4390642,
+        "bit_rate": 6976655,
+        "video": {
+          "codec": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.5236
+    },
+    {
+      "step_id": "hero_payoff_16x9",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "ChBiMDVmNzQzODQ1ZjFjMTNjEAgaAjc5KgRtYWlu",
+      "timestamp": "2026-12-14T22:28:33.817629+00:00",
+      "path": "media-studio/raw/video/b3/hero_payoff_16x9.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 4347897,
+      "aspect_ratio": "16:9",
+      "resolution": "1080p",
+      "requested_duration_s": 6,
+      "inputs": [
+        "kairya_portrait.png",
+        "hq.webp"
+      ],
+      "prompt": "AAA realistic 3D cinematic medium close-up in 16:9 widescreen, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Depict the exact East Asian woman from the first reference image inside the dusk library-dojo from the second reference image. Preserve every exact detail of her face, glossy jet-black chin-length asymmetric bob with no hair clip, deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem without glow, diagonal black frog-knot buttons, slim black leather waist belt, and glossy black leather gloves. Framed slightly to the right with clean dark dusk background space on the left. She listens calmly for a moment, then gives a warm confident encouraging smile and a gentle affirmative nod as the warm amber paper lanterns behind her softly brighten, bathing her shoulders and hair in golden evening rim light. Smooth cinematic subtle orbit camera. Strictly no weapons, no hair clip, no text, no logos, no watermark.",
+      "ffprobe": {
+        "duration_s": 6.037333,
+        "size_bytes": 4347897,
+        "bit_rate": 5761347,
+        "video": {
+          "codec": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.6279
+    },
+    {
+      "step_id": "short_mission_16x9",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "ChBkZWU1MDY3M2U4MWFkMjJkEAgaAjQ3KgRtYWlu",
+      "timestamp": "2026-12-14T22:29:46.374978+00:00",
+      "path": "media-studio/raw/video/b3/short_mission_16x9.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 6442800,
+      "aspect_ratio": "16:9",
+      "resolution": "1080p",
+      "requested_duration_s": 6,
+      "inputs": [
+        "kairya_v1_crimson_classic.png",
+        "hq.webp"
+      ],
+      "prompt": "AAA realistic 3D cinematic medium-wide shot in 16:9 widescreen, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Depict the exact East Asian woman from the first reference image inside the dusk library-dojo from the second reference image. Preserve every exact detail of her face, glossy jet-black asymmetric bob with no hair clip, deep crimson ribbed-knit long-sleeved qipao dress, black-trimmed Mandarin collar, slim black leather waist belt, and glossy black leather gloves. Standing calmly beside a low dark walnut study table with a warm glowing amber desk lantern and blank cream study flashcards in the dusk dojo, she looks up toward the camera with poised encouraging confidence and a subtle warm smile. Smooth gentle cinematic dolly-in with shallow depth of field. Strictly no weapons, no readable text on cards, no logos, no watermark.",
+      "ffprobe": {
+        "duration_s": 6.037333,
+        "size_bytes": 6442800,
+        "bit_rate": 8537279,
+        "video": {
+          "codec": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.6279
+    },
+    {
+      "step_id": "hero_hook_9x16",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "ChAyZmU3OTI5YjA4NTY4MjU1EAgaAmJlKgRtYWlu",
+      "timestamp": "2026-12-14T22:30:50.890007+00:00",
+      "path": "media-studio/raw/video/b3/hero_hook_9x16.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 3735827,
+      "aspect_ratio": "9:16",
+      "resolution": "1080p",
+      "requested_duration_s": 4,
+      "inputs": [
+        "hq.webp"
+      ],
+      "prompt": "AAA realistic cinematic vertical establishing shot in 9:16 portrait framing, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Inside the quiet dusk library-dojo from the reference image: tall dark walnut bookshelves, tatami mats below, tall mullioned windows showing deep slate-blue evening sky. A warm amber paper lantern hanging in the upper-middle third softly ignites and brightens with a steady golden glow while fine dust motes drift slowly in the dusk light, leaving the lower half clean and dark for vertical composition balance. Smooth slow vertical cinematic push-in. Strictly no people, no text, no logos, no watermark.",
+      "ffprobe": {
+        "duration_s": 4.032,
+        "size_bytes": 3735827,
+        "bit_rate": 7412355,
+        "video": {
+          "codec": "h264",
+          "width": 1080,
+          "height": 1920,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.4193
+    },
+    {
+      "step_id": "hero_dojo_9x16",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "ChA4YzAxN2EzYjVmY2UyYzdjEAgaAjUyKgRtYWlu",
+      "timestamp": "2026-12-14T22:32:03.468435+00:00",
+      "path": "media-studio/raw/video/b3/hero_dojo_9x16.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 5689269,
+      "aspect_ratio": "9:16",
+      "resolution": "1080p",
+      "requested_duration_s": 5,
+      "inputs": [
+        "kairya_portrait.png",
+        "hq.webp"
+      ],
+      "prompt": "AAA realistic 3D cinematic vertical medium shot in 9:16 portrait framing, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Depict the exact East Asian woman from the first reference image inside the dusk library-dojo from the second reference image. Preserve every exact detail of her face, glossy jet-black chin-length asymmetric bob with no hair clip, deep crimson ribbed-knit long-sleeved qipao sweater-dress with black-trimmed Mandarin collar, small flat matte-gold clasp emblem without glow, diagonal black frog-knot buttons, slim black leather waist belt, and glossy black leather gloves. Composed in native 9:16 portrait with her face and shoulders clearly framed in the upper-middle third and darker blurred wooden gallery space below the waist. She turns her gaze calmly toward the camera with a composed serene half-smile and warm amber hanging lanterns glowing softly behind her. Smooth subtle cinematic push-in. Strictly no weapons, no hair clip, no text, no logos, no watermark.",
+      "ffprobe": {
+        "duration_s": 5.034667,
+        "size_bytes": 5689269,
+        "bit_rate": 9040151,
+        "video": {
+          "codec": "h264",
+          "width": 1080,
+          "height": 1920,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.5236
+    },
+    {
+      "step_id": "hero_payoff_9x16",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "failed",
+      "response_id": "ChBkZThlZTdlYWRkZGZjNjZjEAgaAmEzKgRtYWlu",
+      "timestamp": "2026-12-14T22:32:41.061256+00:00",
+      "aspect_ratio": "9:16",
+      "resolution": "1080p",
+      "requested_duration_s": 6,
+      "inputs": [
+        "kairya_portrait.png",
+        "hq.webp"
+      ],
+      "prompt": "AAA realistic 3D cinematic vertical medium close-up in 9:16 portrait framing, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Depict the exact East Asian woman from the first reference image inside the dusk library-dojo from the second reference image. Preserve every exact detail of her face, glossy jet-black chin-length asymmetric bob with no hair clip, deep crimson ribbed-knit long-sleeved qipao sweater-dress, black-trimmed Mandarin collar with small flat matte-gold clasp emblem without glow, diagonal black frog-knot buttons, slim black leather waist belt, and glossy black leather gloves. Composed in native 9:16 portrait with her head and shoulders framed cleanly in the upper-middle third and darker blurred evening dojo space at the bottom. She gives a warm confident encouraging smile and a gentle affirmative nod as warm golden-amber lanterns softly brighten behind her shoulders. Smooth subtle cinematic orbit. Strictly no weapons, no hair clip, no text, no logos, no watermark.",
+      "estimated_cost_usd": 0.0,
+      "error": "[{\"message\": \"Unable to show the generated video. The output contains reputational harms to photorealistic individuals that violate Google's Responsible AI practices. Try rephrasing the prompt. If you think this was an error, send feedback.\", \"code\": \"prohibited_content\"}]"
+    },
+    {
+      "step_id": "hero_payoff_9x16",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "ChAxM2Q5ZTg3YTdlZTZhZDliEAgaAjJhKgRtYWlu",
+      "timestamp": "2026-12-14T22:34:23.366554+00:00",
+      "path": "media-studio/raw/video/b3/hero_payoff_9x16.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 6496433,
+      "aspect_ratio": "9:16",
+      "resolution": "1080p",
+      "requested_duration_s": 6,
+      "inputs": [
+        "kairya_portrait.png",
+        "hq.webp"
+      ],
+      "prompt": "Cinematic 3D video game character animation in 9:16 vertical portrait framing, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Animate the original fictional 3D study mentor character from the first reference illustration inside the dusk library-dojo from the second reference illustration. Preserve her exact character design: glossy jet-black chin-length asymmetric bob with no hair clip, deep crimson ribbed-knit long-sleeved Mandarin-collar sweater-dress with small flat matte-gold clasp, diagonal black frog-knot buttons, slim black belt, and black gloves. Framed in native 9:16 portrait with her head and shoulders in the upper-middle third and darker blurred wooden bookshelves below. She gives a warm confident encouraging smile and a gentle affirmative nod as warm amber hanging paper lanterns softly brighten behind her shoulders. Smooth subtle camera push-in. Strictly no weapons, no text, no logos, no watermark.",
+      "ffprobe": {
+        "duration_s": 6.037333,
+        "size_bytes": 6496433,
+        "bit_rate": 8608348,
+        "video": {
+          "codec": "h264",
+          "width": 1080,
+          "height": 1920,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.6279
+    },
+    {
+      "step_id": "short_mission_9x16",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "failed",
+      "response_id": "ChA5M2QxM2EyZTRiYjNhNzM2EAgaAmM4KgRtYWlu",
+      "timestamp": "2026-12-14T22:35:00.862456+00:00",
+      "aspect_ratio": "9:16",
+      "resolution": "1080p",
+      "requested_duration_s": 6,
+      "inputs": [
+        "kairya_v1_crimson_classic.png",
+        "hq.webp"
+      ],
+      "prompt": "Cinematic 3D video game character animation in 9:16 vertical portrait framing, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Animate the original fictional 3D study mentor character from the first reference illustration inside the dusk library-dojo from the second reference illustration. Preserve her exact character design: glossy jet-black asymmetric bob with no hair clip, deep crimson ribbed-knit long-sleeved Mandarin-collar dress, slim black waist belt, and black gloves. Framed in native 9:16 portrait standing calmly beside a low dark walnut study desk with a warm glowing amber paper desk lantern and blank study flashcards in the dusk library-dojo, looking calmly toward the camera with an encouraging smile. Smooth gentle cinematic dolly-in. Strictly no weapons, no text, no logos, no watermark.",
+      "estimated_cost_usd": 0.0,
+      "error": "[{\"message\": \"Unable to show the generated video. The output contains reputational harms to photorealistic individuals that violate Google's Responsible AI practices. Try rephrasing the prompt. If you think this was an error, send feedback.\", \"code\": \"prohibited_content\"}]"
+    },
+    {
+      "step_id": "short_mission_9x16",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "failed",
+      "response_id": "ChA3ZjczOGE0MzM2MmJjOWM0EAgaAjI4KgRtYWlu",
+      "timestamp": "2026-12-14T22:36:22.051650+00:00",
+      "aspect_ratio": "9:16",
+      "resolution": "1080p",
+      "requested_duration_s": 6,
+      "inputs": [
+        "kairya_portrait.png",
+        "hq.webp"
+      ],
+      "prompt": "Cinematic 3D video game character animation in 9:16 vertical portrait framing, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Animate the original fictional 3D study mentor character from the first reference illustration inside the dusk library-dojo from the second reference illustration. Preserve her exact character design: glossy jet-black chin-length asymmetric bob with no hair clip, deep crimson ribbed-knit long-sleeved Mandarin-collar sweater-dress with small flat matte-gold clasp, diagonal black frog-knot buttons, slim black belt, and black gloves. Composed in native 9:16 vertical waist-up framing beside a low dark walnut study desk holding a warm glowing amber desk lantern and neat blank cream study flashcards in the dusk library-dojo. She looks down briefly at the study flashcards, then looks directly toward the camera with poised encouraging focus and a calm confident smile. Smooth gentle cinematic dolly-in. Strictly no weapons, no text, no logos, no watermark.",
+      "estimated_cost_usd": 0.0,
+      "error": "[{\"message\": \"Unable to show the generated video. The output contains reputational harms to photorealistic individuals that violate Google's Responsible AI practices. Try rephrasing the prompt. If you think this was an error, send feedback.\", \"code\": \"prohibited_content\"}]"
+    },
+    {
+      "step_id": "short_mission_9x16",
+      "kind": "video",
+      "provider": "vertex-ai",
+      "location": "global",
+      "model": "gemini-omni-1.2-flash",
+      "status": "completed",
+      "response_id": "ChAzYTk3YzI1NTExNjNhYWIxEAgaAjViKgRtYWlu",
+      "timestamp": "2026-12-14T22:39:56.924823+00:00",
+      "path": "media-studio/raw/video/b3/short_mission_9x16.mp4",
+      "mime_type": "video/mp4",
+      "size_bytes": 6308324,
+      "aspect_ratio": "9:16",
+      "resolution": "1080p",
+      "requested_duration_s": 5,
+      "inputs": [
+        "kairya_portrait.png",
+        "quiz.webp"
+      ],
+      "prompt": "Cinematic 3D video game character animation in 9:16 vertical portrait framing, SDR balanced dynamic range, completely silent video with no speech and no sound effects. Animate the original fictional 3D study mentor character from the first reference illustration inside the quiet dusk study alcove from the second reference illustration with wooden study table, brass hourglass, and warm glowing amber paper lantern. Preserve her exact character design: glossy jet-black chin-length asymmetric bob, deep crimson ribbed-knit long-sleeved Mandarin-collar sweater-dress, slim black belt, and black gloves. Composed in native 9:16 portrait with her head and shoulders in the upper-middle third and the warm amber desk lantern softly glowing in the dusk study room. She makes a calm encouraging hand gesture toward the study desk and smiles serenely. Smooth subtle push-in camera. Strictly no text, no logos, no watermark.",
+      "ffprobe": {
+        "duration_s": 5.034667,
+        "size_bytes": 6308324,
+        "bit_rate": 10023819,
+        "video": {
+          "codec": "h264",
+          "width": 1080,
+          "height": 1920,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "24/1",
+          "color_space": "smpte170m",
+          "color_primaries": "bt709",
+          "color_transfer": "iec61966-2-1"
+        },
+        "audio": {
+          "codec": "aac",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      },
+      "estimated_cost_usd": 0.5236
+    }
+  ],
+  "assets": {},
+  "totals": {
+    "estimated_cost_usd": 4.2931,
+    "call_count": 11,
+    "updated_at": "2026-12-14T22:39:56.925046+00:00"
+  }
+}

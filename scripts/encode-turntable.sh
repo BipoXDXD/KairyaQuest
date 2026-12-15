@@ -14,7 +14,7 @@ set -euo pipefail
 # FRAMES e FPS espelham turntable_params.FRAMES e turntable_params.FPS.
 readonly FRAMES=72
 readonly FPS=24
-readonly CRF=36
+readonly CRF=26
 readonly MAX_WEBM_BYTES=1572864
 readonly MAX_POSTER_BYTES=204800
 
@@ -44,10 +44,11 @@ tmp_poster_dir=$(mktemp -d "$(dirname "$out_poster")/.turntable-tmp.XXXXXX")
 trap 'rm -rf "$tmp_webm_dir" "$tmp_poster_dir"' EXIT
 
 ffmpeg -nostdin -y -loglevel error -framerate "$FPS" -i "$frames_dir/frame_%04d.png" \
+  -vf "scale=480:600:flags=lanczos,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv" \
   -c:v libvpx-vp9 -b:v 0 -crf "$CRF" -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
   -an -r "$FPS" \
   "$tmp_webm_dir/out.webm"
-magick "$frames_dir/frame_0000.png" -quality 82 "$tmp_poster_dir/poster.webp"
+magick "$frames_dir/frame_0000.png" -strip -filter Lanczos -resize 480x600! -quality 88 "$tmp_poster_dir/poster.webp"
 
 webm_bytes=$(wc -c <"$tmp_webm_dir/out.webm" | tr -d ' ')
 poster_bytes=$(wc -c <"$tmp_poster_dir/poster.webp" | tr -d ' ')

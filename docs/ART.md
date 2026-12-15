@@ -8,8 +8,12 @@ Blender e Gemini API). Em **2026-12-14 (Fase B.2)**, os 7 retratos 2D da Kairya
 aprovado **`V1 Clássico`** (`docs/MEDIA_PIPELINE.md` §1.1) via Google AI Studio
 (`gemini-nano-banana-3`, `2K High`, `3:4`, manifesto
 `media-studio/manifests/b2-kairya-v1.json`, custo real **`$0,3024`** em 6
-gerações, aprovadas pelo responsável em 2 checkpoints visuais). O turntable 3D
-(`kairya/turntable.{webm,webp}`) segue da Fase F3/#208 até PR próprio. Cada
+gerações, aprovadas pelo responsável em 2 checkpoints visuais). No mesmo ciclo
+(`V1 Clássico`), o turntable 3D (`kairya/turntable.{webm,webp}`) também foi
+atualizado a partir de 4 vistas 2K (`media-studio/raw/images/kairya_4views_2k/`,
+geradas no `gemini-nano-banana-3`) via Hi3D Studio `v3.0` (`quality`, multi-view,
+PBR, `private`, `45` pontos) e Blender `5.3.0` Cycles Metal GPU (`AgX - Medium
+High Contrast`, supersampling 2×). Cada
 prompt termina com a cláusula "Original design, not based on any existing
 character or franchise." Nenhuma imagem foi extraída de jogo ou obra existente.
 
@@ -52,8 +56,8 @@ Datas em UTC, no envio da tarefa. Bytes medidos com `ls -l` no repositório.
 | `scenes/flashcards.webp` | 1600×900 | 193.548 | Hero da área de Flashcards (M1.1) | Higgsfield `95b71238-c485-4ef3-98b1-1fba20ec353e` (ref `scenes/hq.webp`) | 2026-12-06T05:07:22Z | nano_banana_pro (2k), text+image | 2 |
 | `empty/flashcards.webp` | 1600×1600 | 28.448 | Estado vazio da fila de Flashcards (M1.1) | Higgsfield `e10e4a97-0c9a-464d-93e8-3f787f1e04e0` (ref `empty/plan.webp`) | 2026-12-06T05:08:01Z | nano_banana_pro (2k), text+image | 2 |
 | `focus/lantern-still.webp` | 960×960 | 17.886 | Lanterna de Foco 3D estática / fallback `prefers-reduced-motion` (M1.3) | Hi3D OAuth `9527a0b41ccd410483373dd57a8e889e` (ref Higgsfield `4f92c638-1e07-42df-95b2-18bbe00b2e6b`) | 2026-12-06T05:10:02Z | hi3d v3.0 quality PBR + Blender 5.3 Cycles Metal | 45 pts Hi3D + 2 cr Higgsfield |
-| `kairya/turntable.webm` | 480×600 | 135.366 | Turntable 3D da Kairya na recompensa de nível novo (`KairyaTurntable`, F3 / #208) | Hi3D OAuth `af1e528c57eb4048b35f8b436c7fad21` (ref `kairya/portrait.webp`) | 2026-12-07T00:38:02Z | hi3d v3.0 high_quality PBR + Blender 5.3.0 Eevee (72 quadros, VP9 crf=36) | 45 pts Hi3D |
-| `kairya/turntable.webp` | 480×600 | 7.860 | Poster do turntable / fallback `prefers-reduced-motion` (`KairyaTurntable`, F3 / #208) | Hi3D OAuth `af1e528c57eb4048b35f8b436c7fad21` (quadro 0 de `turntable.webm`) | 2026-12-07T00:38:02Z | hi3d v3.0 high_quality PBR + Blender 5.3.0 Eevee + `magick -quality 82 -strip` | 0 adicional |
+| `kairya/turntable.webm` | 480×600 | 335.655 | Turntable 3D da Kairya na recompensa de nível novo (`KairyaTurntable`, multi-view 4 vistas) | Hi3D OAuth `597d34bd5e0142f18100c28deda0f825` (4 vistas 2K `kairya_4views_2k/{front,left,back,right}.png`) | 2026-12-14T23:31:24Z | hi3d v3.0 quality PBR + Blender 5.3.0 Cycles Metal (960×1200 → 480×600 Lanczos, 72 quadros, VP9 crf=26) | 45 pts Hi3D |
+| `kairya/turntable.webp` | 480×600 | 14.594 | Poster do turntable / fallback `prefers-reduced-motion` (`KairyaTurntable`, multi-view 4 vistas) | Hi3D OAuth `597d34bd5e0142f18100c28deda0f825` (quadro 0 de `turntable.webm`) | 2026-12-14T23:31:24Z | hi3d v3.0 quality PBR + Blender 5.3.0 Cycles Metal + `magick -strip -filter Lanczos -resize 480x600! -quality 88` | 0 adicional |
 | `scenes/subjects.webp` | 1600×905 | 189.412 | Hero da área de Matérias (`.area-hero--subjects`, Fase 7) | Higgsfield `5ba7d804-f78f-4b0a-9002-6c6e4f6b159a` (ref `scenes/hq.webp`) | 2026-12-08T03:59:37Z | gpt_image_2_6 (2k, high) + cwebp q=76 | n/d |
 | `scenes/journal.webp` | 1600×905 | 188.486 | Hero da área de Diário (`.area-hero--journal`, Fase 7) | Higgsfield `15a6acea-ae73-485f-94a2-c1a882edac0d` (ref `scenes/hq.webp`) | 2026-12-08T03:59:38Z | gpt_image_2_6 (2k, high) + cwebp q=84 | n/d |
 | `scenes/drafts.webp` | 1600×905 | 203.650 | Hero da área de Rascunhos (`.area-hero--drafts`, Fase 7) | Higgsfield `e88a99b7-15ac-4023-8d7c-8295b63d047a` (ref `scenes/hq.webp`) | 2026-12-08T03:59:37Z | gpt_image_2_6 (2k, high) + cwebp q=78 | n/d |
@@ -70,7 +74,7 @@ Datas em UTC, no envio da tarefa. Bytes medidos com `ls -l` no repositório.
 | `emblems/star-seal.webp` | 512×512 | 37.358 | Emblema 3D `emblem_star_seal` (Fase 7) | Concept `e0848534-6a24-483d-92e1-fc4428e2d94e` + Tripo `ef264710-7a8d-4642-bf5f-5ea2ee2558df` | 2026-12-08T04:23:09Z | gpt_image_2_6 (2k) + tripo v3.1 PBR + Blender 5.3.0 Eevee + cwebp q=82 | 60 cr Tripo |
 | `scenes/quiz.webp` | 1600×900 | 194.058 | Hero da aba Simulado (`.area-hero--quiz`, Fase 12 / B.1) | Gemini API `v1_ChdjNXdmYTgzYkhyYS11TVlQbHJXMjZBNBIXYzV3ZmE4M2JIcmEtdU1ZUGxyVzI2QTQ` (ref `scenes/hq.webp`; promovida do Spike A/B) | 2026-12-14T07:36:51Z | gemini-nano-banana-3 (2K, high) + postprocess_media.sh webp | $0,0504 no Spike A/B ($0 adicional) |
 
-Total: 33 arquivos, 3.194.806 bytes. O maior é `scenes/drafts.webp` (203.650 bytes, q=78); todos os WebP cabem em `<= 204.800` bytes sem metadados (`EXIF`/`XMP`/`ICC`), os 6 emblemas 3D PBR cabem em `<= 40.960` bytes e `focus/lantern-loop.webm` em `75.024` bytes (`<= 184.320` bytes).
+Total: 33 arquivos, 3.401.829 bytes. O maior WebP é `scenes/drafts.webp` (203.650 bytes, q=78); todos os WebP cabem em `<= 204.800` bytes sem metadados (`EXIF`/`XMP`/`ICC`), os 6 emblemas 3D PBR cabem em `<= 40.960` bytes e `focus/lantern-loop.webm` em `75.024` bytes (`<= 184.320` bytes).
 
 Na Fase B.2 (`V1 Clássico`), `neutral.webp` reutiliza diretamente a mesma fonte
 aprovada de `portrait.webp` (broche fosco sem brilho), enquanto as demais
@@ -205,9 +209,9 @@ Referência 2D (Higgsfield `nano_banana_pro` 1k, job `4f92c638-1e07-42df-95b2-18
 Clean 3D asset reference render, front three-quarter view, single isolated traditional Japanese study dojo desk lantern centered on a plain uniform neutral light-grey studio background, no table, no floor, no environment. Dark walnut wood frame with four vertical pillars, sturdy stepped dark wood base, warm cream rice-paper shade glowing softly with warm amber light from within, subtle matte brass top cap and suspension ring, a tiny jade bead accent on the latch. Crisp clear silhouette, symmetric craftsmanship, realistic PBR wood and paper textures, soft even studio lighting. Original design, not based on any existing character or franchise.
 ```
 
-### `kairya/turntable.webm` e `kairya/turntable.webp`
+### `kairya/turntable.webm` e `kairya/turntable.webp` (Multi-view 4 vistas + Cycles Metal)
 
-Referência 2D aprovada (`frontend/public/art/kairya/portrait.webp`) convertida em malha 3D PBR via `hi3d-studio` OAuth (`quote_generation` `quote_MucFsO7MXFaiLfQzs4u1qxVyYNtrHTjkX7X99QY3N9M` / `create_generation`, `v3.0`, `model_type: "high_quality"`, `generation_type: "model_with_texture"`, `pbr: true`, `license: "private"`, task `af1e528c57eb4048b35f8b436c7fad21`, 45 pontos da assinatura principal; GLB bruto `47.239.280` bytes mantido fora do git em `/tmp/kairya-3d/kairya.glb` conforme política de `assets-src/3d/`). Renderização local em Blender 5.3.0 headless via `scripts/kairya_turntable.py` (`BLENDER_EEVEE`, 72 quadros em órbita completa 360°, luz de três pontos, fundo `#142030`, altura-alvo `1,7 m`, decimação com teto de `80.000` faces, `480×600`, custo zero de nuvem) e codificação via `scripts/encode-turntable.sh` (`libvpx-vp9`, `crf=36`, `yuv420p`, `24 fps`, sem áudio → `135.366` bytes; quadro 0 em WebP `quality=82` com `magick -strip` → `7.860` bytes, sem metadados).
+Quatro vistas 2K (`media-studio/raw/images/kairya_4views_2k/{front,left,back,right}.png`, geradas no `gemini-nano-banana-3`, `1530×2720`, fora do Git) convertidas em malha 3D PBR multi-view via `hi3d-studio` OAuth (`quote_generation` `quote_Z0pfe2i7Ajtzm9VFh9xunlCEVI1SXwGN3yju9gr8IaA` / `create_generation`, `v3.0`, `model_type: "quality"`, `generation_type: "model_with_texture"`, `pbr: true`, `license: "private"`, task `597d34bd5e0142f18100c28deda0f825`, 45 pontos da assinatura principal; GLB bruto `48.362.732` bytes / 2M polígonos / texturas 8K mantido fora do git em `media-studio/raw/3d/kairya_v2_4views.glb`). Renderização local em Blender 5.3.0 headless via `scripts/kairya_turntable.py` (`CYCLES` Metal GPU, 36 amostras + denoiser, malha e texturas 8K preservadas sem decimação destrutiva, 72 quadros em órbita completa 360°, lente 68 mm, estúdio de seis pontos + ambiente especular separado do fundo `#142030` via `Light Path`, `AgX - Medium High Contrast`, supersampling 2× `960×1200`, custo zero de nuvem) e codificação via `scripts/encode-turntable.sh` (`scale=480:600:flags=lanczos`, `libvpx-vp9`, `crf=26`, `yuv420p`, `bt709`, `24 fps`, sem áudio → `335.655` bytes; quadro 0 em WebP `quality=88` com `magick -strip -filter Lanczos -resize 480x600!` → `14.594` bytes, sem metadados).
 
 ### `scenes/quiz.webp`
 
