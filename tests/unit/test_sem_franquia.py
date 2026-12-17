@@ -24,9 +24,17 @@ TERMOS_PROIBIDOS = re.compile(
     re.IGNORECASE,
 )
 
-PASTAS_VARRIDAS = ("src", "frontend/src", "docs")
-ARQUIVOS_VARRIDOS = ("README.md",)
+PASTAS_VARRIDAS = (
+    "src",
+    "frontend/src",
+    "docs",
+    "media-studio/scripts",
+    "media-studio/templates",
+    "media-studio/manifests",
+)
+ARQUIVOS_VARRIDOS = ("README.md", "media-studio/README.md")
 PASTA_DE_NOMES_PUBLICOS = "frontend/public"
+PARTES_IGNORADAS = frozenset({"__pycache__", ".hyperframes", "node_modules"})
 
 # Conteudo binario nao e texto do produto: so o nome desses arquivos e checado.
 SUFIXOS_BINARIOS = frozenset(
@@ -39,9 +47,14 @@ SUFIXOS_BINARIOS = frozenset(
         ".ico",
         ".woff",
         ".woff2",
+        ".ttf",
         ".mp3",
         ".ogg",
         ".wav",
+        ".mp4",
+        ".webm",
+        ".mov",
+        ".glb",
         ".pdf",
     }
 )
@@ -155,6 +168,46 @@ def test_termo_inteiro_na_linha_seguinte_nao_acusa_a_anterior() -> None:
     assert _numeros_com_citacao(linhas) == [2]
 
 
+def test_media_studio_entra_na_varredura_e_hyperframes_fica_fora(
+    tmp_path: Path,
+) -> None:
+    caminhos_reais = {a.relative_to(RAIZ).as_posix() for a in _arquivos_varridos()}
+    assert "media-studio/README.md" in caminhos_reais
+    assert any(c.startswith("media-studio/scripts/") for c in caminhos_reais)
+    assert any(c.startswith("media-studio/templates/") for c in caminhos_reais)
+    assert any(c.startswith("media-studio/manifests/") for c in caminhos_reais)
+
+    for pasta in PASTAS_VARRIDAS:
+        (tmp_path / pasta).mkdir(parents=True, exist_ok=True)
+    for arquivo_raiz in ARQUIVOS_VARRIDOS:
+        alvo = tmp_path / arquivo_raiz
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        alvo.write_text("ok\n", encoding="utf-8")
+
+    (tmp_path / "media-studio/scripts/qa.py").write_text("ok\n", encoding="utf-8")
+    (tmp_path / "media-studio/manifests/m.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "media-studio/templates/hero").mkdir(parents=True)
+    (tmp_path / "media-studio/templates/hero/index.html").write_text(
+        "<html/>\n", encoding="utf-8"
+    )
+    cache = tmp_path / "media-studio/templates/hero/.hyperframes/cache"
+    cache.mkdir(parents=True)
+    (cache / "check.json").write_text("{}", encoding="utf-8")
+    nm = tmp_path / "media-studio/templates/hero/node_modules/pkg"
+    nm.mkdir(parents=True)
+    (nm / "index.js").write_text("export {};\n", encoding="utf-8")
+
+    varridos = {
+        a.relative_to(tmp_path).as_posix() for a in _arquivos_varridos(tmp_path)
+    }
+    assert "media-studio/README.md" in varridos
+    assert "media-studio/scripts/qa.py" in varridos
+    assert "media-studio/templates/hero/index.html" in varridos
+    assert "media-studio/manifests/m.json" in varridos
+    assert all(".hyperframes" not in c for c in varridos)
+    assert all("node_modules" not in c for c in varridos)
+
+
 def _cita_franquia(texto: str) -> bool:
     return TERMOS_PROIBIDOS.search(texto) is not None
 
@@ -206,16 +259,16 @@ def _ocorrencias_em_nomes_binarios() -> list[str]:
     return [f"{c} (nome de arquivo)" for c in caminhos if _cita_franquia(c)]
 
 
-def _arquivos_varridos() -> list[Path]:
-    arquivos = [RAIZ / nome for nome in ARQUIVOS_VARRIDOS]
+def _arquivos_varridos(raiz: Path = RAIZ) -> list[Path]:
+    arquivos = [raiz / nome for nome in ARQUIVOS_VARRIDOS]
     for pasta in PASTAS_VARRIDAS:
-        assert (RAIZ / pasta).is_dir(), pasta
+        assert (raiz / pasta).is_dir(), pasta
         arquivos.extend(
             arquivo
-            for arquivo in (RAIZ / pasta).rglob("*")
-            if arquivo.is_file() and "__pycache__" not in arquivo.parts
+            for arquivo in (raiz / pasta).rglob("*")
+            if arquivo.is_file() and not (PARTES_IGNORADAS & set(arquivo.parts))
         )
-    return sorted(a for a in arquivos if not _excluido(a.relative_to(RAIZ).as_posix()))
+    return sorted(a for a in arquivos if not _excluido(a.relative_to(raiz).as_posix()))
 
 
 def _excluido(caminho: str) -> bool:

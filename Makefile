@@ -71,7 +71,7 @@ check-api: ## Ruff, mypy e pytest com cobertura no backend
 # banco e as migracoes escrevem DDL -- codigo onde um erro de tipo custa
 # dados, nao um traceback. O Ruff ja o cobria via `ruff check .`; deixar o
 # mypy de fora era a unica assimetria.
-	uv run mypy src tests alembic scripts/verify_image_platforms.py scripts/promote_images.py scripts/check_wheel.py scripts/turntable_params.py scripts/varrer_traces.py scripts/picomatch_backport.py
+	uv run mypy src tests alembic scripts/verify_image_platforms.py scripts/promote_images.py scripts/check_wheel.py scripts/turntable_params.py scripts/varrer_traces.py scripts/picomatch_backport.py media-studio/scripts/media_common.py media-studio/scripts/gen_images.py media-studio/scripts/gen_video_omni.py media-studio/scripts/run_batch_manifest.py media-studio/scripts/qa_media.py
 	uv run pytest --cov --cov-report=term-missing --cov-report=html --cov-report=xml
 
 check-proxy: ## Testa a autenticacao HTTP e as rotas de saude no Nginx em containers

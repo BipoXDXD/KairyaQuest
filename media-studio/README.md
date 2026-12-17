@@ -10,10 +10,15 @@ Workspace local para geração, pós-processamento e composição de ativos 2D, 
 media-studio/
 ├── README.md
 ├── manifests/
-│   └── spike-ab.json            # registro auditável de chamadas pagas, IDs, ffprobe e custos
+│   ├── spike-ab.json            # registro auditável do Spike A/B
+│   ├── b2-kairya-v1.json        # registro auditável dos retratos V1 Clássico
+│   └── b3-videos-v1.json        # registro auditável dos clipes-base B.3 (Vertex AI)
 ├── scripts/
-│   ├── gen_images.py            # geração/edição 2K HQ via gemini-api (gemini-nano-banana-3)
-│   ├── gen_video_omni.py        # geração/edição/R2V 1080p via gemini-api (gemini-omni-1.2-flash)
+│   ├── media_common.py          # utilitários compartilhados (manifesto, SHA-256, Vertex/HTTP)
+│   ├── gen_images.py            # geração/edição 2K (AI Studio, --batch 50% off e --backend vertex)
+│   ├── gen_video_omni.py        # geração/edição/R2V 1080p (AI Studio e --backend vertex)
+│   ├── run_batch_manifest.py    # orquestrador idempotente por SHA-256 com trava de orçamento
+│   ├── qa_media.py              # auditoria mecânica de WebP, MP4 Rec.709/LUFS e HyperFrames
 │   └── postprocess_media.sh     # WebP sem metadados, Rec.709 bt709, loudnorm e contact-sheet
 ├── templates/                   # templates editáveis do HyperFrames (16:9 e 9:16)
 ├── raw/                         # (gitignored) brutos gerados: images/, audio/, video/
@@ -115,6 +120,38 @@ media-studio/scripts/postprocess_media.sh normalize-video-audio \
 media-studio/scripts/postprocess_media.sh contact-sheet \
   media-studio/raw/video/clip_a1_pt_16x9.mp4 \
   media-studio/out/clip_a1_pt_16x9_sheet.png 4 3
+```
+
+### 5. Lotes com Batch API (50% desc.), Vertex AI e QA (`Fase C`)
+
+```bash
+# Dry-run de imagem em Batch API (50% de desconto no AI Studio, sem chamada real)
+uv run python media-studio/scripts/gen_images.py \
+  --batch --dry-run --aspect-ratio 3:4 --image-size 2K \
+  --out media-studio/raw/images/teste.png \
+  --prompt "Portrait study..."
+
+# Dry-run de vídeo via Vertex AI (location=global, entrega opcional via GCS)
+uv run python media-studio/scripts/gen_video_omni.py \
+  --backend vertex --project meu-projeto-gcp --location global \
+  --gcs-uri gs://meu-bucket-temp/kairya/ \
+  --dry-run --duration 5 --resolution 1080p \
+  --out media-studio/raw/video/teste.mp4 \
+  --prompt "Single continuous silent shot..."
+
+# Orquestrador idempotente por manifesto (pula itens com SHA-256 íntegro)
+uv run python media-studio/scripts/run_batch_manifest.py \
+  --plan media-studio/raw/plano-lote.json \
+  --manifest media-studio/manifests/lote.json \
+  --max-budget-usd 5.0 --concurrency 1 --dry-run
+
+# QA mecânico de WebP, MP4 Rec.709/LUFS e templates HyperFrames (limpa .hyperframes/)
+uv run python media-studio/scripts/qa_media.py webp frontend/public/art
+uv run python media-studio/scripts/qa_media.py video media-studio/renders/final
+uv run python media-studio/scripts/qa_media.py templates media-studio/templates
+uv run python media-studio/scripts/qa_media.py all \
+  --webp-dir frontend/public/art \
+  --templates-dir media-studio/templates --json
 ```
 
 ## Orçamento e governança
