@@ -36,10 +36,13 @@ O workspace `media-studio/` separa ferramentas de produção de vídeo e geraç�
 
 - **Versionado no Git:**
   - `media-studio/README.md` — guia de uso e pré-requisitos locais.
-  - `media-studio/scripts/gen_images.py` — geração/edição 2K (`gemini-nano-banana-3`, bloqueando `4K`), upload automático via Files API acima de `10 MB` inline, trava de orçamento (`--budget-cap`, padrão `US$ 12,00`) e registro atômico no manifesto.
-  - `media-studio/scripts/gen_video_omni.py` — geração/edição/R2V 1080p (`gemini-omni-1.2-flash`), envio de `response_format.duration` (`"3s"`–`"15s"`), `--upload-videos` / upload acima de `12 MB`, trava de orçamento e coleta automática de `ffprobe`.
+  - `media-studio/scripts/media_common.py` — base compartilhada (manifesto atômico thread-safe, cálculo de gasto, SHA-256, sanitização de segredos em erros, validação anti-SSRF de URLs HTTPS/`gs://` e resolução de token `gcloud`).
+  - `media-studio/scripts/gen_images.py` — geração/edição 2K (`gemini-nano-banana-3`, bloqueando `4K`), modo `--batch` (50% de desconto via Gemini Batch API), suporte opcional `--backend vertex` (`v1beta1/interactions`), upload automático via Files API acima de `10 MB` inline, trava de orçamento (`--budget-cap`, padrão `US$ 12,00`) e registro atômico com `sha256` no manifesto.
+  - `media-studio/scripts/gen_video_omni.py` — geração/edição/R2V 1080p (`gemini-omni-1.2-flash`), envio de `response_format.duration` (`"3s"`–`"15s"`), `--upload-videos` / upload acima de `12 MB`, suporte opcional `--backend vertex` (`background=True` + polling assíncrono), trava de orçamento e coleta automática de `ffprobe` + `sha256`.
+  - `media-studio/scripts/run_batch_manifest.py` — orquestrador idempotente por manifesto JSON: pula itens já verificados por `sha256`, impõe trava pré-execução `max_budget_usd`, agrupa imagens em lote Batch API (`50%` desc.), recusa `batch=True` em vídeo Omni e executa vídeos com concorrência controlada (`--concurrency 1..3`, padrão `1`).
+  - `media-studio/scripts/qa_media.py` — validador mecânico sob demanda (`webp`, `video`, `templates`, `all`, saída humana ou `--json`): parser RIFF/WebP puro (`<= 204.800` B, dimensões e zero `EXIF`/`XMP `/`ICCP`), `ffprobe` (`h264`, `yuv420p`, `bt709`, FPS constante, áudio) + `ebur128` (`-17.0` a `-13.5 LUFS`, TP `<= -1.0 dBTP`) e `hyperframes@0.10.43 check --json --strict` em série com remoção garantida de `.hyperframes/`.
   - `media-studio/scripts/postprocess_media.sh` — subcomandos `webp` (Lanczos + `cwebp -metadata none <= 204.800 B`), `video-master` (`libx264` CRF 18 `yuv420p` + `setparams=bt709` + `+faststart` + `loudnorm -16 LUFS`), `video-web` (CRF 24 `1280px` + `bt709`), `normalize-video-audio` e `contact-sheet`.
-  - `media-studio/manifests/spike-ab.json` — registro auditável de chamadas, `response_id`, métricas `ffprobe`/`ebur128` e custos.
+  - `media-studio/manifests/` — registros auditáveis de chamadas (`spike-ab.json`, `b2-kairya-v1.json`, `b3-videos-v1.json`), `response_id`, métricas `ffprobe`/`ebur128` e custos.
   - `media-studio/templates/` — 4 templates editáveis e autocontidos (`hero-30s-16x9`, `hero-30s-9x16`, `mission-short-16x9`, `mission-short-9x16`) + `shared/fonts/` (`Alegreya` e `Alegreya Sans` `.woff2` de `frontend/public/fonts/`).
 - **Ignorado pelo Git (`.gitignore`):** `media-studio/raw/`, `media-studio/out/`, `media-studio/renders/`, `media-studio/.hyperframes/` e `media-studio/node_modules/`.
 - **Separação da IA de tutoria do produto:** a tutora em produção (`src/kairyaquest/modules/tutoring/groq_provider.py`) opera exclusivamente em **Groq Free** (`openai/gpt-oss-20b`), sem chaves ou chamadas da API Gemini/ElevenLabs em runtime no backend. Toda geração de mídia é offline/editorial, disparada via CLI sob aprovação explícita de orçamento.
@@ -188,3 +191,36 @@ Concluída em **2026-12-14** no ciclo combinado com a atualização do Turntable
   - `hero-30s-9x16-{pt,en}.mp4` (`1080×1920`, `30.00s`, `30 fps`, `yuv420p`, `bt709/bt709/bt709`, `-16.4` / `-16.5 LUFS`, TP `<= -1.4 dBFS`, texto/legendas abaixo do busto/fecho e end-card centralizado).
   - `mission-short-16x9-{pt,en}.mp4` (`1920×1080`, `12.00s`, `30 fps`, `yuv420p`, `bt709/bt709/bt709`, `-16.8` / `-16.4 LUFS`, TP `<= -2.3 dBFS`).
   - `mission-short-9x16-{pt,en}.mp4` (`1080×1920`, `12.00s`, `30 fps`, `yuv420p`, `bt709/bt709/bt709`, `-16.8` / `-16.4 LUFS`, TP `<= -2.3 dBFS`).
+
+
+---
+
+## 7. Fase C — Escala Batch, QA Mecânico e Opção Vertex AI
+
+Todas as capacidades abaixo usam exclusivamente a biblioteca padrão do Python 3.14 (sem adicionar `google-genai` ou outras dependências ao `pyproject.toml`/`uv.lock` da aplicação), preservando a separação total em relação ao backend de tutoria em produção (`ProvedorGroq` em Groq Free).
+
+### 7.1 Batch API (50% de desconto) & Orquestração Idempotente
+
+- **Imagens em lote (`gen_images.py --batch`):** usa o endpoint REST `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:batchGenerateContent` no Google AI Studio com **50% de desconto** (`2K`: `$0.0252/imagem`, `1K`: `$0.0168`, `512`: `$0.0126`). Suporta `--dry-run` (sem chave nem rede), `--batch-no-wait` (envio assíncrono) e polling até `JOB_STATE_SUCCEEDED`. Não é permitido combinar `--batch` com `--backend vertex` ou `--previous-interaction-id`.
+- **Orquestrador por manifesto (`run_batch_manifest.py`):**
+  - Lê um plano JSON (`--plan`) e um manifesto de estado (`--manifest`), conferindo o hash **SHA-256** de cada arquivo já existente no disco contra registros `status == "completed"` (ou `expected_sha256`): arquivos íntegros são pulados (`skipped_verified`, custo `$0`), evitando regerações acidentais.
+  - Calcula o gasto acumulado + custo estimado dos pendentes antes de disparar qualquer chamada; se ultrapassar `max_budget_usd` (ou `--max-budget-usd`), aborta com código `3`.
+  - Agrupa imagens pendentes elegíveis em **um único job Batch API** quando `backend="ai-studio"` e `batch_images=true`.
+  - Recusa explicitamente `batch=true` em itens de vídeo (`gemini-omni-1.2-flash` não suporta Batch API) e executa vídeos com concorrência controlada (`--concurrency 1..3`, padrão `1` para respeitar máquinas de 16 GB RAM).
+
+### 7.2 QA Mecânico Automatizado (`qa_media.py`)
+
+Ferramenta CLI sob demanda (`uv run python media-studio/scripts/qa_media.py <webp|video|templates|all> ...`, com `--json` opcional):
+
+- **`webp`:** parser binário RIFF/WebP puro (sem exigir `exiftool` ou `magick`) que valida assinatura `RIFF`/`WEBP`, teto de tamanho (`<= 204.800` B padrão), dimensões (`VP8X`/`VP8 `/`VP8L` dentro de `--max-width`/`--max-height`) e ausência absoluta de chunks `EXIF`, `XMP `, `ICCP` e das flags equivalentes em `VP8X`.
+- **`video`:** executa `ffprobe` (`h264`, `yuv420p`, `bt709` em `color_primaries`/`color_transfer`/`color_space`, FPS constante com desvio `<= 0.05` e presença de stream de áudio salvo `--allow-silent`) e `ffmpeg -af ebur128=peak=true` validando loudness integrado em **`-17.0` a `-13.5 LUFS`** (calibrado para absorver a variação natural de single-pass `loudnorm -16` observada nos masters B.3, ajustável via `--min-lufs`/`--max-lufs`) e True Peak **`<= -1.0 dBTP`**.
+- **`templates`:** descobre projetos com `index.html` e executa `npx --yes hyperframes@0.10.43 check --json --strict` **em série**, removendo `.hyperframes/` dentro de `try/finally` mesmo em falha para não deixar hashes hex que disparam falso positivo no `gitleaks`.
+
+### 7.3 Configuração Enterprise — Vertex AI (`--backend vertex`)
+
+Tanto `gen_images.py` quanto `gen_video_omni.py` (e `run_batch_manifest.py`) aceitam `--backend vertex --project <id> --location global` (ou região específica, como `us-central1`) e `--gcs-uri gs://<bucket>/<prefixo>` opcional:
+
+- **Endpoint:** `https://aiplatform.googleapis.com/v1beta1/projects/{project}/locations/global/interactions` (para `global`) ou `https://{location}-aiplatform.googleapis.com/v1beta1/projects/{project}/locations/{location}/interactions` (para regiões dedicadas), validados contra allowlist HTTPS em `media_common.py`.
+- **Autenticação:** token OAuth2 de curta duração via `GOOGLE_CLOUD_ACCESS_TOKEN` ou `gcloud auth print-access-token` (nunca gravado em manifesto e sanitizado em mensagens de erro).
+- **IAM mínimo:** papel `roles/aiplatform.user` no projeto GCP; quando `--gcs-uri` (`delivery="uri"`) for usado para saídas grandes, conceder `roles/storage.objectAdmin` (ou `objectCreator` + `objectViewer`) restrito ao bucket temporário dedicado com política de ciclo de vida curta (ex.: exclusão após 7 dias).
+- **Governança e compliance:** compatível com **VPC Service Controls (VPC-SC)**, Private Service Connect, CMEK e SLA contratual do Google Cloud; dados enviados à Vertex AI não são usados para treinar modelos Google. Em produção, a aplicação continua usando apenas `ProvedorGroq` (Groq Free), sem credenciais GCP ou Gemini no contêiner da API.
